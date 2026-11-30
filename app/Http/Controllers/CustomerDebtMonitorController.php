@@ -125,6 +125,7 @@ class CustomerDebtMonitorController extends Controller
             $editPurchases = $editing && ($editing['by_purchase_days'] ?? !empty($editing['purchase_days']));
             $purchaseDays = $vouchers->purchaseDays($selected, $editPurchases ? $rows->except($editing['id']) : $rows);
             $heldAmount = $purchaseDays->sum('held');
+            $debtReviews = $vouchers->reviews($selected);
             if ($editPurchases) {
                 foreach ($editing['purchase_days'] as $date => $amount) {
                     if ($day = $purchaseDays->get($date)) {
@@ -148,7 +149,8 @@ class CustomerDebtMonitorController extends Controller
                 'totalReceivable' => max(0, collect($history)->where('date', '<=', $today)
                     ->sum(fn ($entry) => $service->movement($entry))),
                 'heldAmount' => $heldAmount,
-                'debtReviews' => $vouchers->reviews($selected),
+                'reviewTotal' => collect($debtReviews)->whereNull('released_at')->sum('amount'),
+                'debtReviews' => $debtReviews,
                 'cutoffAmounts' => $editing ? [] : $purchaseDays->where('selectable', true)->pluck('remaining', 'date'),
                 'purchases' => new \Illuminate\Pagination\LengthAwarePaginator(
                     $purchaseDays->forPage($purchasePage, $purchaseSize)->values(), $purchaseDays->count(), $purchaseSize, $purchasePage,
@@ -518,11 +520,12 @@ class CustomerDebtMonitorController extends Controller
         abort_unless($request->user()->canManageCustomerDebt(), 403);
         $data = $request->validate($this->detailCustomerRules() + [
             'review_id' => 'nullable|uuid',
-            'review_dates' => 'required_without:review_id|array|list|min:1|max:100',
+            'review_date' => 'nullable|date_format:Y-m-d|before_or_equal:today',
+            'review_dates' => 'required_without_all:review_id,review_date|array|list|min:1|max:100',
             'review_dates.*' => 'required|date_format:Y-m-d|distinct',
-            'review_amount' => 'required_without:review_id|integer|min:1|max:999999999999999',
-            'review_type' => 'required_without:review_id|in:review,discount,recover',
-            'review_note' => 'required_without:review_id|string|max:1000',
+            'review_amount' => 'required_without_all:review_id,review_date|integer|min:1|max:999999999999999',
+            'review_type' => 'required_without_all:review_id,review_date|in:review,discount,recover',
+            'review_note' => 'required_without_all:review_id,review_date|string|max:1000',
         ]);
         Cache::lock('customer-debt-load', 60)->block(5, function () use ($request, $sheets, $vouchers, $data) {
             $customer = $this->detailCustomer($this->debtContext($request, $sheets), $data);

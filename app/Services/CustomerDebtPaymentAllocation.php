@@ -8,7 +8,7 @@ use Illuminate\Support\Str;
 
 class CustomerDebtPaymentAllocation
 {
-    public function reconcile(array $entries, string $method, ?int $customerId = null, array $changes = [], array $manual = [], ?string $firstChangeDate = null, bool $applyTransfers = true): array
+    public function reconcile(array $entries, string $method, ?int $customerId = null, array $changes = [], array $manual = [], ?string $firstChangeDate = null, bool $applyTransfers = true, array $reviewCredits = []): array
     {
         $sales = collect($entries)->where('type', 'sale')->sortBy([['date', 'asc'], ['row', 'asc']]);
         $payments = collect($entries)->where('type', 'payment')->sortBy([['date', 'asc'], ['row', 'asc']]);
@@ -20,7 +20,7 @@ class CustomerDebtPaymentAllocation
             unset($changes[$changeDate]);
             $earlierEntries = array_values(array_filter($entries, fn ($entry) => $entry['date'] < $changeDate));
             $earlierManual = array_filter($manual, fn ($record) => ($record['date'] ?? $changeDate) < $changeDate);
-            $previous = $this->reconcile($earlierEntries, $method, $customerId, $changes, $earlierManual, $firstChangeDate, false);
+            $previous = $this->reconcile($earlierEntries, $method, $customerId, $changes, $earlierManual, $firstChangeDate, false, $reviewCredits);
             $manual = array_diff_key($manual, $previous['confirmedApplied'], $previous['manualApplied']);
             $payments = $payments->where('date', '>=', $changeDate);
         }
@@ -137,6 +137,22 @@ class CustomerDebtPaymentAllocation
             if ($left > 0) {
                 $unmatched[$key] = ['amount' => $left, 'reason' => 'Số thu vượt phần còn phải thu của Bill đã ghi'];
             }
+        }
+
+        if ($reviewCredits !== []) {
+            $creditsLeft = $reviewCredits;
+            foreach ($lines as &$line) {
+                $date = $line['date'];
+                if (!isset($creditsLeft[$date])) {
+                    continue;
+                }
+                $creditsLeft[$date] -= $line['held'] ?? 0;
+                $held = min(max(0, $line['remaining']), max(0, $creditsLeft[$date]));
+                $line['held'] = ($line['held'] ?? 0) + $held;
+                $line['remaining'] -= $held;
+                $creditsLeft[$date] -= $held;
+            }
+            unset($line);
         }
 
         $legacyTargets = array_keys(array_filter($lines, fn ($line) => $line['legacy']));

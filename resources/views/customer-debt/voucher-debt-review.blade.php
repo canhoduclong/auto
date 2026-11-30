@@ -1,8 +1,8 @@
-<details class="border rounded p-3 mb-3" @if($voucherRegister['heldAmount'] || $errors->hasAny(['review', 'review_dates', 'review_amount', 'review_type', 'review_note'])) open @endif>
-    <summary class="fw-semibold">Công nợ cần xác định · {{ $currency($voucherRegister['heldAmount']) }}</summary>
+<details class="border rounded p-3 mb-3" @if($voucherRegister['reviewTotal'] || $errors->hasAny(['review', 'review_dates', 'review_amount', 'review_type', 'review_note'])) open @endif>
+    <summary class="fw-semibold">Công nợ cần xác định · {{ $currency($voucherRegister['reviewTotal']) }}</summary>
     <p class="small my-2">
         Số cần thu ngoài khoản đang khoanh <strong>{{ $currency(max(0, $voucherRegister['totalReceivable'] - $voucherRegister['heldAmount'])) }}</strong>.
-        Tích Khoanh nợ ở các ngày mua cần đối chiếu. Số tiền được áp theo thứ tự ngày mua từ cũ đến mới để tạm loại khỏi phiếu thu mới.
+        Bấm Khoanh nợ ở ngày đã đủ để đưa toàn bộ số phải thu của ngày đó vào danh sách. Với ngày còn nợ, có thể chọn ngày và nhập số tiền cần khoanh.
     </p>
     @foreach(['review', 'review_dates', 'review_amount', 'review_type', 'review_note'] as $field)
         @error($field)<p class="text-danger small mb-1" role="alert">{{ $message }}</p>@enderror

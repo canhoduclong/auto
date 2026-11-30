@@ -114,6 +114,16 @@ class CustomerDebtVouchers
             abort_unless(isset($reviews[$id]) && !isset($reviews[$id]['released_at']), 404);
             $reviews[$id]['released_at'] = now()->toIso8601String();
             $reviews[$id]['released_by'] = $actor;
+        } elseif (isset($data['review_date'])) {
+            $date = $data['review_date'];
+            $day = $this->purchaseDays($customer, $rows)->get($date);
+            if (!$day || !$day['can_review_paid']) {
+                throw ValidationException::withMessages(['review' => 'Ngày mua đã được khoanh hoặc chưa được phân bổ đủ.']);
+            }
+            $reviews[(string) Str::uuid()] = [
+                'amount' => $day['due'], 'days' => [$date => $day['due']], 'type' => 'review',
+                'note' => 'Chờ xác nhận khoản đã phân bổ đủ', 'created_at' => now()->toIso8601String(), 'created_by' => $actor,
+            ];
         } else {
             $dates = $data['review_dates'];
             $openDays = $this->purchaseDays($customer, $rows)->only($dates)->where('selectable', true)->sortKeys();
@@ -148,9 +158,6 @@ class CustomerDebtVouchers
         }
         $policy = $customer['policy'];
         $allocator = app(CustomerDebtPaymentAllocation::class);
-        $allocations = $allocator->reconcile($entries->values()->all(), $policy['settlement_method'], $customer['customer_id'],
-            array_filter($policy['settlement_changes'], fn ($date) => $date <= $today, ARRAY_FILTER_USE_KEY),
-            app(CustomerDebtManualAllocationService::class)->records($customer));
         $heldByDate = [];
         foreach ($applyReviews ? $this->reviews($customer) : [] as $review) {
             if (!isset($review['released_at'])) {
@@ -159,23 +166,28 @@ class CustomerDebtVouchers
                 }
             }
         }
+        $allocations = $allocator->reconcile($entries->values()->all(), $policy['settlement_method'], $customer['customer_id'],
+            array_filter($policy['settlement_changes'], fn ($date) => $date <= $today, ARRAY_FILTER_USE_KEY),
+            app(CustomerDebtManualAllocationService::class)->records($customer), reviewCredits: $heldByDate);
 
         return $entries->where('type', 'sale')->groupBy('date')->sortKeysDesc()
             ->map(function ($sales, $date) use ($allocator, $allocations, $rows, $heldByDate) {
                 $lines = $sales->map(fn ($entry) => $allocations['lines'][$allocator->key($entry)]);
                 $remaining = (int) $lines->sum('remaining');
-                $held = min(max(0, $remaining), $heldByDate[$date] ?? 0);
-                $remaining -= $held;
+                $held = (int) $lines->sum('held');
+                $due = (int) $lines->sum('amount');
+                $paid = (int) $lines->sum('paid');
                 $previousVoucher = $rows->last(fn ($row) => isset($row['purchase_days'][$date])
                     || (empty($row['purchase_days']) && $row['new_amount'] > 0 && $date <= $row['through']));
 
                 return [
                     'date' => $date,
                     'sales' => (int) $sales->sum('amount'),
-                    'due' => (int) $lines->sum('amount'),
-                    'paid' => (int) $lines->sum('paid'),
+                    'due' => $due,
+                    'paid' => $paid,
                     'remaining' => $remaining,
                     'held' => $held,
+                    'can_review_paid' => !isset($heldByDate[$date]) && $due > 0 && $remaining <= 0 && $paid >= $due,
                     'count' => $sales->count(),
                     'covered' => $previousVoucher !== null,
                     'selectable' => $remaining > 0,

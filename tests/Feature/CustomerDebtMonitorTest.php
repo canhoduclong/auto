@@ -1238,6 +1238,35 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(2000, $register()['cutoffAmounts']->sum());
     }
 
+    public function test_reviewing_a_fully_allocated_day_frees_batch_payments_for_later_days(): void
+    {
+        $this->collectionClock('2026-11-24 12:00:00');
+        $sheets = $this->service([
+            array_replace($this->entry('CRM01', 'Chị Bình', 1), ['date' => '2026-11-19']),
+            array_replace($this->entry('CRM01', 'Chị Bình', 2), ['date' => '2026-11-21']),
+            array_replace($this->entry('CRM01', 'Chị Bình', 3), ['date' => '2026-11-22']),
+            array_replace($this->entry('CRM01', 'Chị Bình', 4), ['date' => '2026-11-23', 'type' => 'payment', 'amount' => 1500]),
+        ]);
+        $controller = new CustomerDebtMonitorController;
+        $vouchers = app(\App\Services\CustomerDebtVouchers::class);
+        $query = ['system_customer' => 1, 'debt_section' => 'vouchers', 'window' => 'all'];
+        $register = fn () => $controller->index($this->request($query, 'accountant'), $sheets)->getData()['voucherRegister'];
+        $before = $register();
+        self::assertTrue($before['purchases']->getCollection()->firstWhere('date', '2026-11-19')['can_review_paid']);
+        $controller->saveVoucherReview($this->request($query + [
+            'revision' => $before['revision'], 'review_date' => '2026-11-19',
+        ], 'accountant'), $sheets, $vouchers);
+
+        $after = $register();
+        $days = $after['purchases']->getCollection()->keyBy('date');
+        self::assertSame(1000, $after['reviewTotal']);
+        self::assertSame(1000, $days['2026-11-19']['held']);
+        self::assertSame(0, $days['2026-11-19']['paid']);
+        self::assertSame(0, $days['2026-11-21']['remaining']);
+        self::assertSame(500, $days['2026-11-22']['remaining']);
+        self::assertSame(1500, $after['totalReceivable']);
+    }
+
     public function test_debt_vouchers_can_include_all_delivery_dates_beyond_the_manual_limit(): void
     {
         $this->collectionClock('2026-11-19 10:00:00');

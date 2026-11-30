@@ -49,6 +49,16 @@
                                 aria-label="Thêm ngày {{ $label }} vào phiếu" aria-pressed="false">Thêm</button>
                         @elseif(!$day['selectable'])
                             <span class="small text-muted">{{ $day['held'] > 0 ? 'Tạm ngưng thu' : 'Đã đủ' }}</span>
+                            @if($day['can_review_paid'])
+                                <form method="POST" action="{{ route('customer-debt.vouchers.debt-review') }}" class="d-inline">
+                                    @csrf
+                                    @foreach($identity as $field => $value)
+                                        <input type="hidden" name="{{ $field }}" value="{{ $value }}">
+                                    @endforeach
+                                    <input type="hidden" name="revision" value="{{ $voucherRegister['revision'] }}">
+                                    <button class="btn btn-sm btn-outline-warning" name="review_date" value="{{ $day['date'] }}">Khoanh nợ</button>
+                                </form>
+                            @endif
                             @if(!$editing && !$day['covered'] && $day['paid'] > 0)
                                 <button type="button" class="btn btn-sm btn-link" data-voucher-transfer="{{ $day['date'] }}" data-paid="{{ $day['paid'] }}">Hoán đổi</button>
                             @endif
