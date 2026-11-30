@@ -102,7 +102,9 @@ class CustomerDebtMonitorController extends Controller
         $manualRecords = $selected ? $manualService->records($selected) : [];
         $confirmedPaymentKeys = collect($manualRecords)->filter(fn ($record) => isset($record['confirmed_group']))
             ->mapWithKeys(fn ($record, $key) => [($record['payment_key'] ?? $key) => true]);
-        $allocation = $selected ? $allocationService->reconcile($reportHistory, $settlementMethod, $selected['customer_id'], $changesInReport, $manualRecords) : null;
+        $vouchers = app(CustomerDebtVouchers::class);
+        $reviewCredits = $selected ? $vouchers->reviewCredits($selected) : [];
+        $allocation = $selected ? $allocationService->reconcile($reportHistory, $settlementMethod, $selected['customer_id'], $changesInReport, $manualRecords, reviewCredits: $reviewCredits) : null;
         if (in_array($data['presentation'] ?? null, ['payment-request', 'receipt'], true)) {
             abort_unless($selected, 404);
             $sales = $saleEntries->map(fn ($entry) => $allocation['lines'][$allocationService->key($entry)]);
@@ -116,7 +118,6 @@ class CustomerDebtMonitorController extends Controller
         $voucherRegister = null;
         if (($data['debt_section'] ?? null) === 'vouchers') {
             abort_unless($canManageVouchers, 403);
-            $vouchers = app(CustomerDebtVouchers::class);
             $rows = $vouchers->rows($selected);
             $page = (int) ($data['voucher_page'] ?? 1);
             $editing = isset($data['edit_voucher']) ? $rows->get($data['edit_voucher']) : null;
@@ -129,7 +130,7 @@ class CustomerDebtMonitorController extends Controller
             if ($editPurchases) {
                 foreach ($editing['purchase_days'] as $date => $amount) {
                     if ($day = $purchaseDays->get($date)) {
-                        $remaining = $day['held'] ? min($amount, $day['remaining']) : $amount;
+                        $remaining = $reviewCredits !== [] ? min($amount, max(0, $day['remaining'])) : $amount;
                         $purchaseDays->put($date, array_replace($day, ['covered' => false, 'selectable' => $remaining > 0, 'remaining' => $remaining]));
                     }
                 }

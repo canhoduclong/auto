@@ -97,6 +97,20 @@ class CustomerDebtVouchers
         return json_decode(Setting::get($this->reviewKey($customer), '[]'), true, flags: JSON_THROW_ON_ERROR);
     }
 
+    public function reviewCredits(array $customer): array
+    {
+        $credits = [];
+        foreach ($this->reviews($customer) as $review) {
+            if (!isset($review['released_at'])) {
+                foreach ($review['days'] as $date => $amount) {
+                    $credits[$date] = ($credits[$date] ?? 0) + $amount;
+                }
+            }
+        }
+
+        return $credits;
+    }
+
     private function reviewKey(array $customer): string
     {
         return 'debt_purchase_review_'.hash('sha256', $this->prefix($customer));
@@ -158,14 +172,7 @@ class CustomerDebtVouchers
         }
         $policy = $customer['policy'];
         $allocator = app(CustomerDebtPaymentAllocation::class);
-        $heldByDate = [];
-        foreach ($applyReviews ? $this->reviews($customer) : [] as $review) {
-            if (!isset($review['released_at'])) {
-                foreach ($review['days'] as $date => $amount) {
-                    $heldByDate[$date] = ($heldByDate[$date] ?? 0) + $amount;
-                }
-            }
-        }
+        $heldByDate = $applyReviews ? $this->reviewCredits($customer) : [];
         $allocations = $allocator->reconcile($entries->values()->all(), $policy['settlement_method'], $customer['customer_id'],
             array_filter($policy['settlement_changes'], fn ($date) => $date <= $today, ARRAY_FILTER_USE_KEY),
             app(CustomerDebtManualAllocationService::class)->records($customer), reviewCredits: $heldByDate);
@@ -235,9 +242,11 @@ class CustomerDebtVouchers
                 $dates = $available->where('date', '<=', $through)->keys()->all();
             }
             $retained = array_intersect_key($purchaseDays, array_flip($dates));
-            foreach ($retained as $date => $amount) {
-                if (!empty($allDays[$date]['held'])) {
-                    $retained[$date] = min($amount, $allDays[$date]['remaining']);
+            if ($this->reviewCredits($customer) !== []) {
+                foreach ($retained as $date => $amount) {
+                    if ($day = $allDays->get($date)) {
+                        $retained[$date] = min($amount, max(0, $day['remaining']));
+                    }
                 }
             }
             $addedDates = array_diff($dates, array_keys($retained));

@@ -257,7 +257,10 @@
                 @forelse($purchases as $entry)
                     <tr><td class="debt-ledger-date-cell"><time datetime="{{ $entry['date'] }}">{{ \Carbon\Carbon::parse($entry['date'])->format('d/m/Y') }}</time><small>{{ $entry['source_sheet'] ?? ($entry['type'] === 'sale' ? 'nhatkybanhang' : 'Dongtienhoatdong') }} · Dòng {{ $entry['row'] }}</small></td><td>{{ $entry['note'] ?: 'Mua hàng' }} @if(!empty($entry['allocation']['code']))<small>Đơn {{ $entry['allocation']['code'] }}</small>@endif
                         @if(!empty($changeDate) && isset($entry['allocation']))<small>{{ $entry['allocation']['legacy'] ? 'Nợ cũ' : \App\Services\CustomerDebtPolicyService::PAYMENT_FORMS[$currentSettlementMethod] }}</small>@endif</td><td class="text-end">{{ number_format($entry['amount'], 0, ',', '.') }}</td><td class="text-end">{{ number_format($entry['amount'] - ($entry['gift'] ?? 0), 0, ',', '.') }}</td>
-                        <td class="text-end text-success">{{ isset($entry['allocation']) ? number_format($entry['allocation']['paid'], 0, ',', '.') : '—' }}</td>
+                        <td class="text-end text-success">
+                            {{ isset($entry['allocation']) ? number_format($entry['allocation']['paid'] + ($entry['allocation']['held'] ?? 0), 0, ',', '.') : '—' }}
+                            @if(!empty($entry['allocation']['held']))<small>Khoanh {{ number_format($entry['allocation']['held'], 0, ',', '.') }} đ</small>@endif
+                        </td>
                         <td class="text-end {{ ($entry['allocation']['remaining'] ?? 0) > 0 ? 'text-danger' : 'text-success' }}">{{ isset($entry['allocation']) ? number_format($entry['allocation']['remaining'], 0, ',', '.') : '—' }}</td></tr>
                 @empty<tr><td colspan="6" class="text-center text-muted py-4">Không có giao dịch mua hàng trong kỳ.</td></tr>@endforelse
                 </tbody><tfoot><tr><th colspan="2">Tổng trong kỳ</th><th class="text-end">{{ number_format($detailSales, 0, ',', '.') }}</th><th class="text-end">{{ number_format($detailSales - $detailGifts, 0, ',', '.') }}</th><th colspan="2"></th></tr></tfoot></table>
