@@ -30,7 +30,7 @@
                     <td class="text-end text-nowrap">
                         {{ $currency($day['paid'] + $day['held']) }}
                         @if($day['held'] > 0)
-                            <div class="small text-warning">Đã khoanh {{ $currency($day['held']) }}</div>
+                            <div class="small text-warning">Từ công nợ cần xác định {{ $currency($day['held']) }}</div>
                         @endif
                     </td>
                     <td class="text-end text-nowrap {{ $day['remaining'] > 0 ? 'text-danger' : '' }}">{{ $currency($day['remaining']) }}</td>

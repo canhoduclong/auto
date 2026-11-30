@@ -42,6 +42,23 @@ class CustomerDebtPaymentAllocation
             }
         }
 
+        // Reserve the reviewed amount before matching money to these purchase lines.
+        if ($reviewCredits !== []) {
+            $creditsLeft = $reviewCredits;
+            foreach ($lines as &$line) {
+                $date = $line['date'];
+                if (!isset($creditsLeft[$date])) {
+                    continue;
+                }
+                $creditsLeft[$date] -= $line['held'] ?? 0;
+                $held = min(max(0, $line['remaining']), max(0, $creditsLeft[$date]));
+                $line['held'] = ($line['held'] ?? 0) + $held;
+                $line['remaining'] -= $held;
+                $creditsLeft[$date] -= $held;
+            }
+            unset($line);
+        }
+
         $manualApplied = $previous['manualApplied'] ?? [];
         $invalidManual = $previous['invalidManual'] ?? [];
         $confirmed = [];
@@ -137,22 +154,6 @@ class CustomerDebtPaymentAllocation
             if ($left > 0) {
                 $unmatched[$key] = ['amount' => $left, 'reason' => 'Số thu vượt phần còn phải thu của Bill đã ghi'];
             }
-        }
-
-        if ($reviewCredits !== []) {
-            $creditsLeft = $reviewCredits;
-            foreach ($lines as &$line) {
-                $date = $line['date'];
-                if (!isset($creditsLeft[$date])) {
-                    continue;
-                }
-                $creditsLeft[$date] -= $line['held'] ?? 0;
-                $held = min(max(0, $line['remaining']), max(0, $creditsLeft[$date]));
-                $line['held'] = ($line['held'] ?? 0) + $held;
-                $line['remaining'] -= $held;
-                $creditsLeft[$date] -= $held;
-            }
-            unset($line);
         }
 
         $legacyTargets = array_keys(array_filter($lines, fn ($line) => $line['legacy']));

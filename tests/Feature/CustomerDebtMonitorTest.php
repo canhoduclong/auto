@@ -1266,6 +1266,15 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(0, $days['2026-11-21']['remaining']);
         self::assertSame(500, $days['2026-11-22']['remaining']);
         self::assertSame(1500, $after['totalReceivable']);
+
+        $bill = array_replace($this->entry('CRM01', 'Chị Bình', 5), ['source_sheet' => 'nhatkybanhang']);
+        $receipt = array_replace($bill, ['type' => 'payment']);
+        $allocation = app(\App\Services\CustomerDebtPaymentAllocation::class);
+        $result = $allocation->reconcile([$bill, $receipt], 'bill', reviewCredits: [$bill['date'] => 1000]);
+        $line = $result['lines'][$allocation->key($bill)];
+        self::assertSame(1000, $line['held']);
+        self::assertSame(0, $line['paid']);
+        self::assertSame(0, $line['remaining']);
     }
 
     public function test_debt_vouchers_can_include_all_delivery_dates_beyond_the_manual_limit(): void
