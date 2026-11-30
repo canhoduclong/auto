@@ -30,6 +30,16 @@
                     <td class="text-end text-nowrap">{{ $currency($day['paid']) }}</td>
                     <td class="text-end text-nowrap {{ $day['remaining'] > 0 ? 'text-danger' : '' }}">{{ $currency($day['remaining']) }}</td>
                     <td class="text-nowrap">
+                        @if($day['held'] > 0)
+                            <div class="small text-warning">Đã khoanh {{ $currency($day['held']) }}</div>
+                        @endif
+                        @if($day['selectable'])
+                            <label class="d-block small mb-1">
+                                <input type="checkbox" class="form-check-input" form="voucher-debt-review" name="review_dates[]" value="{{ $day['date'] }}"
+                                    @checked(in_array($day['date'], (array) old('review_dates', []), true))>
+                                Khoanh nợ
+                            </label>
+                        @endif
                         @if($day['previous_voucher'])
                             <div class="small text-muted">Phiếu {{ $day['previous_voucher']['number'] }}</div>
                         @endif
@@ -38,7 +48,7 @@
                                 data-voucher-date="{{ $day['date'] }}" data-amount="{{ $day['remaining'] }}"
                                 aria-label="Thêm ngày {{ $label }} vào phiếu" aria-pressed="false">Thêm</button>
                         @elseif(!$day['selectable'])
-                            <span class="small text-muted">Đã đủ</span>
+                            <span class="small text-muted">{{ $day['held'] > 0 ? 'Tạm ngưng thu' : 'Đã đủ' }}</span>
                             @if(!$editing && !$day['covered'] && $day['paid'] > 0)
                                 <button type="button" class="btn btn-sm btn-link" data-voucher-transfer="{{ $day['date'] }}" data-paid="{{ $day['paid'] }}">Hoán đổi</button>
                             @endif

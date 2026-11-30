@@ -1220,6 +1220,22 @@ class CustomerDebtMonitorTest extends TestCase
         $stored->update(['value' => json_encode($legacy, JSON_THROW_ON_ERROR)]);
         self::assertSame(['2026-11-19' => 1000], $register()['latest']['purchase_days']);
         self::assertSame(1000, $register()['latest']['total']);
+
+        $controller->saveVoucherReview($this->request($query + [
+            'revision' => $register()['revision'], 'review_dates' => ['2026-11-19'],
+            'review_amount' => 1000, 'review_type' => 'review', 'review_note' => 'Đối chiếu số đã thu',
+        ], 'accountant'), $sheets, $vouchers);
+        $held = $register(['voucher_selected' => ['2026-11-19']]);
+        self::assertSame(2000, $held['totalReceivable']);
+        self::assertSame(1000, $held['heldAmount']);
+        self::assertSame(['2026-11-18' => 1000], $held['cutoffAmounts']->all());
+        self::assertTrue($held['selectedPurchases']->isEmpty());
+        self::assertSame(1000, $held['latest']['total']);
+        $controller->saveVoucherReview($this->request($query + [
+            'revision' => $held['revision'], 'review_id' => array_key_first($held['debtReviews']),
+        ], 'accountant'), $sheets, $vouchers);
+        self::assertSame(0, $register()['heldAmount']);
+        self::assertSame(2000, $register()['cutoffAmounts']->sum());
     }
 
     public function test_debt_vouchers_can_include_all_delivery_dates_beyond_the_manual_limit(): void

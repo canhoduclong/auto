@@ -18,6 +18,7 @@
         <a class="btn btn-sm btn-primary" href="{{ request()->fullUrlWithQuery(['new_voucher' => 'receipt', 'edit_voucher' => null, 'voucher_selected' => null]) }}#debt-voucher-editor">Tạo phiếu mới</a>
     </div>
     <p class="small">Tổng công nợ cần thu <strong>{{ $currency($voucherRegister['totalReceivable']) }}</strong></p>
+    @include('customer-debt.voucher-debt-review')
 
     @error('purchase_dates')
         <p class="alert alert-warning" role="alert">{{ $message }}</p>

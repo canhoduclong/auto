@@ -1478,6 +1478,7 @@ Route::middleware(['auth', 'role:admin,sale,leader,leader_sale,sale_manager,mana
         Route::post('/transfer-differences/{difference}', [\App\Http\Controllers\CustomerDebtMonitorController::class, 'classifyVoucherTransferDifference'])->whereUuid('difference')->name('classify-difference');
         Route::post('/transfer-payment', [\App\Http\Controllers\CustomerDebtMonitorController::class, 'transferVoucherPayment'])->name('transfer-payment');
         Route::post('/', [\App\Http\Controllers\CustomerDebtMonitorController::class, 'saveVoucher'])->name('save');
+        Route::post('/debt-review', [\App\Http\Controllers\CustomerDebtMonitorController::class, 'saveVoucherReview'])->name('debt-review');
         Route::delete('/{voucher}', [\App\Http\Controllers\CustomerDebtMonitorController::class, 'voidVoucher'])->whereUuid('voucher')->name('void');
         Route::get('/{voucher}/documents/{document}', [\App\Http\Controllers\CustomerDebtMonitorController::class, 'downloadVoucherDocument'])
             ->whereUuid(['voucher', 'document'])->name('documents.download');

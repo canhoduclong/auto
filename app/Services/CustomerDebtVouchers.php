@@ -11,6 +11,7 @@ use Illuminate\Validation\ValidationException;
 
 class CustomerDebtVouchers
 {
+    public const REVIEW_TYPES = ['review' => 'Chờ đối chiếu', 'discount' => 'Xem xét chiết khấu', 'recover' => 'Thu hồi sau'];
     public const TYPES = ['receipt' => 'Phiếu thu', 'payment-request' => 'Đề nghị thanh toán'];
 
     public const STATUSES = ['unpaid' => 'Chưa thanh toán', 'partial' => 'Thanh toán một phần', 'paid' => 'Đã thanh toán', 'settled' => 'Đã tất toán'];
@@ -63,7 +64,7 @@ class CustomerDebtVouchers
     {
         // Older vouchers saved selected carry dates without per-day amounts.
         $legacyDays = $rows->contains(fn ($row) => !empty($row['carried_purchase_days']))
-            ? $this->purchaseDays($customer, collect()) : collect();
+            ? $this->purchaseDays($customer, collect(), applyReviews: false) : collect();
 
         return $rows->map(function ($row) use ($legacyDays) {
             if (!empty($row['carried_purchase_days'])) {
@@ -87,11 +88,58 @@ class CustomerDebtVouchers
     public function revision(array $customer, Collection $rows): string
     {
         return hash('sha256', json_encode([$this->prefix($customer), $customer['balance_revision'], $rows->all(),
-            $customer['policy']['edit_version'] ?? null, app(CustomerDebtManualAllocationService::class)->records($customer),
+            $customer['policy']['edit_version'] ?? null, app(CustomerDebtManualAllocationService::class)->records($customer), $this->reviews($customer),
         ], JSON_THROW_ON_ERROR));
     }
 
-    public function purchaseDays(array $customer, Collection $rows): Collection
+    public function reviews(array $customer): array
+    {
+        return json_decode(Setting::get($this->reviewKey($customer), '[]'), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    private function reviewKey(array $customer): string
+    {
+        return 'debt_purchase_review_'.hash('sha256', $this->prefix($customer));
+    }
+
+    public function saveReview(array $customer, array $data, int $actor): void
+    {
+        $rows = $this->rows($customer);
+        if (!hash_equals($this->revision($customer, $rows), $data['revision'])) {
+            throw ValidationException::withMessages(['review' => 'Dữ liệu công nợ đã thay đổi. Vui lòng tải lại.']);
+        }
+        $reviews = $this->reviews($customer);
+        if (isset($data['review_id'])) {
+            $id = $data['review_id'];
+            abort_unless(isset($reviews[$id]) && !isset($reviews[$id]['released_at']), 404);
+            $reviews[$id]['released_at'] = now()->toIso8601String();
+            $reviews[$id]['released_by'] = $actor;
+        } else {
+            $dates = $data['review_dates'];
+            $openDays = $this->purchaseDays($customer, $rows)->only($dates)->where('selectable', true)->sortKeys();
+            $amount = (int) $data['review_amount'];
+            if ($openDays->count() !== count($dates) || $amount > $openDays->sum('remaining')) {
+                throw ValidationException::withMessages(['review_amount' => 'Chọn ngày mua còn phải thu và nhập số tiền không vượt số còn lại của các ngày đã chọn.']);
+            }
+            $left = $amount;
+            $allocations = [];
+            foreach ($openDays as $date => $day) {
+                $applied = min($left, $day['remaining']);
+                if ($applied === 0) {
+                    break;
+                }
+                $allocations[$date] = $applied;
+                $left -= $applied;
+            }
+            $reviews[(string) Str::uuid()] = [
+                'amount' => $amount, 'days' => $allocations, 'type' => $data['review_type'],
+                'note' => $data['review_note'], 'created_at' => now()->toIso8601String(), 'created_by' => $actor,
+            ];
+        }
+        Setting::set($this->reviewKey($customer), json_encode($reviews, JSON_THROW_ON_ERROR));
+    }
+
+    public function purchaseDays(array $customer, Collection $rows, bool $applyReviews = true): Collection
     {
         $today = today()->toDateString();
         $entries = collect($customer['entries'] ?? [])->where('date', '<=', $today);
@@ -103,11 +151,21 @@ class CustomerDebtVouchers
         $allocations = $allocator->reconcile($entries->values()->all(), $policy['settlement_method'], $customer['customer_id'],
             array_filter($policy['settlement_changes'], fn ($date) => $date <= $today, ARRAY_FILTER_USE_KEY),
             app(CustomerDebtManualAllocationService::class)->records($customer));
+        $heldByDate = [];
+        foreach ($applyReviews ? $this->reviews($customer) : [] as $review) {
+            if (!isset($review['released_at'])) {
+                foreach ($review['days'] as $date => $amount) {
+                    $heldByDate[$date] = ($heldByDate[$date] ?? 0) + $amount;
+                }
+            }
+        }
 
         return $entries->where('type', 'sale')->groupBy('date')->sortKeysDesc()
-            ->map(function ($sales, $date) use ($allocator, $allocations, $rows) {
+            ->map(function ($sales, $date) use ($allocator, $allocations, $rows, $heldByDate) {
                 $lines = $sales->map(fn ($entry) => $allocations['lines'][$allocator->key($entry)]);
                 $remaining = (int) $lines->sum('remaining');
+                $held = min(max(0, $remaining), $heldByDate[$date] ?? 0);
+                $remaining -= $held;
                 $previousVoucher = $rows->last(fn ($row) => isset($row['purchase_days'][$date])
                     || (empty($row['purchase_days']) && $row['new_amount'] > 0 && $date <= $row['through']));
 
@@ -117,6 +175,7 @@ class CustomerDebtVouchers
                     'due' => (int) $lines->sum('amount'),
                     'paid' => (int) $lines->sum('paid'),
                     'remaining' => $remaining,
+                    'held' => $held,
                     'count' => $sales->count(),
                     'covered' => $previousVoucher !== null,
                     'selectable' => $remaining > 0,
@@ -158,17 +217,23 @@ class CustomerDebtVouchers
         }
 
         if (!$existing || $editPurchaseDays) {
-            $available = $this->purchaseDays($customer, collect())->where('selectable', true);
+            $allDays = $this->purchaseDays($customer, collect());
+            $available = $allDays->where('selectable', true);
             if (!$existing && $dates === []) {
                 $dates = $available->where('date', '<=', $through)->keys()->all();
             }
             $retained = array_intersect_key($purchaseDays, array_flip($dates));
+            foreach ($retained as $date => $amount) {
+                if (!empty($allDays[$date]['held'])) {
+                    $retained[$date] = min($amount, $allDays[$date]['remaining']);
+                }
+            }
             $addedDates = array_diff($dates, array_keys($retained));
             $added = $available->only($addedDates);
             if ($added->count() !== count($addedDates)) {
                 throw ValidationException::withMessages(['purchase_dates' => 'Có ngày hết số phải thu hoặc không còn trong danh sách mua hàng. Vui lòng kiểm tra lại.']);
             }
-            $purchaseDays = $retained + $added->pluck('remaining', 'date')->all();
+            $purchaseDays = array_filter($retained + $added->pluck('remaining', 'date')->all());
             ksort($purchaseDays);
             $byPurchaseDays = $editPurchaseDays || !empty($data['purchase_dates']);
             if ($dates !== []) {

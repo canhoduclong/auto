@@ -124,10 +124,12 @@ class CustomerDebtMonitorController extends Controller
             $latest = $rows->last();
             $editPurchases = $editing && ($editing['by_purchase_days'] ?? !empty($editing['purchase_days']));
             $purchaseDays = $vouchers->purchaseDays($selected, $editPurchases ? $rows->except($editing['id']) : $rows);
+            $heldAmount = $purchaseDays->sum('held');
             if ($editPurchases) {
                 foreach ($editing['purchase_days'] as $date => $amount) {
                     if ($day = $purchaseDays->get($date)) {
-                        $purchaseDays->put($date, array_replace($day, ['covered' => false, 'selectable' => true, 'remaining' => $amount]));
+                        $remaining = $day['held'] ? min($amount, $day['remaining']) : $amount;
+                        $purchaseDays->put($date, array_replace($day, ['covered' => false, 'selectable' => $remaining > 0, 'remaining' => $remaining]));
                     }
                 }
             }
@@ -145,6 +147,8 @@ class CustomerDebtMonitorController extends Controller
                 'latest' => $latest,
                 'totalReceivable' => max(0, collect($history)->where('date', '<=', $today)
                     ->sum(fn ($entry) => $service->movement($entry))),
+                'heldAmount' => $heldAmount,
+                'debtReviews' => $vouchers->reviews($selected),
                 'cutoffAmounts' => $editing ? [] : $purchaseDays->where('selectable', true)->pluck('remaining', 'date'),
                 'purchases' => new \Illuminate\Pagination\LengthAwarePaginator(
                     $purchaseDays->forPage($purchasePage, $purchaseSize)->values(), $purchaseDays->count(), $purchaseSize, $purchasePage,
@@ -155,7 +159,7 @@ class CustomerDebtMonitorController extends Controller
                 'purchaseChoices' => $editing ? [] : $purchaseDays->where('selectable', true)->where('covered', false)
                     ->map(fn ($day) => array_intersect_key($day, array_flip(['date', 'count', 'remaining'])))->values(),
                 'selectedPurchases' => $purchaseDays->only($selectedDates)->where('selectable', true)->pluck('remaining', 'date')
-                    ->union($editPurchases ? array_intersect_key($editing['purchase_days'], array_flip($selectedDates)) : []),
+                    ->union($editPurchases ? array_intersect_key($editing['purchase_days'], array_flip($selectedDates), array_flip(array_diff($selectedDates, $purchaseDays->keys()->all()))) : []),
                 'editing' => $editing,
                 'revision' => $vouchers->revision($selected, $rows),
             ];
@@ -507,6 +511,26 @@ class CustomerDebtMonitorController extends Controller
         return redirect()->to(route('customer-debt.index', $this->allocationDetailQuery($data) + [
             'debt_section' => 'vouchers', 'edit_voucher' => $voucher['id'],
         ]).'#debt-vouchers')->with('success', 'Đã lưu phiếu '.$voucher['number'].'.');
+    }
+
+    public function saveVoucherReview(Request $request, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers)
+    {
+        abort_unless($request->user()->canManageCustomerDebt(), 403);
+        $data = $request->validate($this->detailCustomerRules() + [
+            'review_id' => 'nullable|uuid',
+            'review_dates' => 'required_without:review_id|array|list|min:1|max:100',
+            'review_dates.*' => 'required|date_format:Y-m-d|distinct',
+            'review_amount' => 'required_without:review_id|integer|min:1|max:999999999999999',
+            'review_type' => 'required_without:review_id|in:review,discount,recover',
+            'review_note' => 'required_without:review_id|string|max:1000',
+        ]);
+        Cache::lock('customer-debt-load', 60)->block(5, function () use ($request, $sheets, $vouchers, $data) {
+            $customer = $this->detailCustomer($this->debtContext($request, $sheets), $data);
+            app(CustomerDebtPolicyService::class)->withWriteLock($customer, fn () =>
+                $vouchers->saveReview($customer, $data, $request->user()->id));
+        });
+
+        return back()->with('success', isset($data['review_id']) ? 'Đã bỏ khoanh công nợ.' : 'Đã khoanh công nợ cần xác định.');
     }
 
     public function voidVoucher(Request $request, string $voucher, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers)

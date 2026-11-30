@@ -1,4 +1,7 @@
 document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
+    const reviewForm = document.getElementById('voucher-debt-review');
+    const reviewSelector = 'input[type="checkbox"][form="voucher-debt-review"]';
+    const reviewDates = new Set([...workspace.querySelectorAll(reviewSelector + ':checked')].map(input => input.value));
     const form = workspace.querySelector('[data-voucher-create]');
     const initial = workspace.parentElement.querySelector('[data-voucher-selected-data]');
     const days = new Map(Object.entries(JSON.parse(initial?.textContent || '{}')));
@@ -140,6 +143,9 @@ document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
             if (!next) throw new Error('Purchase list missing');
             if (request.signal.aborted) return;
             panel.replaceWith(next);
+            for (const input of next.querySelectorAll(reviewSelector)) {
+                input.checked = reviewDates.has(input.value);
+            }
             render();
         } catch {
             if (!request.signal.aborted) window.location.assign(url);
@@ -153,6 +159,14 @@ document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
 
     workspace.addEventListener('change', event => {
         if (event.target.matches('[data-voucher-purchase-size]')) loadPurchases(event.target.value);
+        if (event.target.matches(reviewSelector)) {
+            if (event.target.checked) reviewDates.add(event.target.value);
+            else reviewDates.delete(event.target.value);
+        }
+    });
+    reviewForm?.addEventListener('formdata', event => {
+        event.formData.delete('review_dates[]');
+        for (const date of reviewDates) event.formData.append('review_dates[]', date);
     });
     workspace.addEventListener('click', event => {
         const transferTrigger = event.target.closest('[data-voucher-transfer]');
