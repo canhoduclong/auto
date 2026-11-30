@@ -27,12 +27,14 @@
                     <td class="text-nowrap">{{ $label }}<div class="small text-muted">{{ $day['count'] }} dòng mua</div></td>
                     <td class="text-end text-nowrap">{{ $currency($day['sales']) }}</td>
                     <td class="text-end text-nowrap">{{ $currency($day['due']) }}</td>
-                    <td class="text-end text-nowrap">{{ $currency($day['paid']) }}</td>
-                    <td class="text-end text-nowrap {{ $day['remaining'] > 0 ? 'text-danger' : '' }}">{{ $currency($day['remaining']) }}</td>
-                    <td class="text-nowrap">
+                    <td class="text-end text-nowrap">
+                        {{ $currency($day['paid'] + $day['held']) }}
                         @if($day['held'] > 0)
                             <div class="small text-warning">Đã khoanh {{ $currency($day['held']) }}</div>
                         @endif
+                    </td>
+                    <td class="text-end text-nowrap {{ $day['remaining'] > 0 ? 'text-danger' : '' }}">{{ $currency($day['remaining']) }}</td>
+                    <td class="text-nowrap">
                         @if($day['previous_voucher'])
                             <div class="small text-muted">Phiếu {{ $day['previous_voucher']['number'] }}</div>
                         @endif
