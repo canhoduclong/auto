@@ -143,7 +143,7 @@
     <div class="table-responsive">
         <table class="table table-sm align-middle">
             <thead><tr>
-                <th scope="col">Số phiếu</th><th scope="col">Ngày mua / chốt</th><th scope="col">Trạng thái</th>
+                <th scope="col">Số phiếu</th><th scope="col">Ngày tạo phiếu</th><th scope="col">Ngày mua / chốt</th><th scope="col">Trạng thái</th>
                 <th scope="col" class="text-end">Nợ chuyển sang</th><th scope="col" class="text-end">Phải thu</th>
                 <th scope="col" class="text-end">Đã thu</th><th scope="col" class="text-end">Còn lại</th>
                 <th scope="col">Chứng từ</th><th scope="col">Thao tác</th>
@@ -152,6 +152,7 @@
             @forelse($rows as $row)
                 <tr>
                     <td><strong>{{ $row['number'] }}</strong><div class="small text-muted">{{ $types[$row['type']] }}</div></td>
+                    <td class="text-nowrap">{{ !empty($row['created_at']) ? \Carbon\Carbon::parse($row['created_at'])->timezone(config('app.display_timezone'))->format('d/m/Y') : '—' }}</td>
                     <td class="text-nowrap">
                         @if(($row['by_purchase_days'] ?? false) && empty($row['purchase_days']))
                             Chưa có Bill
@@ -199,7 +200,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="9" class="text-muted">Chưa có phiếu trong danh sách này.</td></tr>
+                <tr><td colspan="10" class="text-muted">Chưa có phiếu trong danh sách này.</td></tr>
             @endforelse
             </tbody>
         </table>
