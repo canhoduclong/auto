@@ -7,7 +7,6 @@
     $editing = $voucherRegister['editing'];
     $editPurchases = $voucherRegister['editPurchases'];
     $selectPurchases = !$editing || $editPurchases;
-    $latest = $voucherRegister['latest'];
     $rows = $voucherRegister['rows'];
     $purchases = $voucherRegister['purchases'];
     $selectedPurchases = $voucherRegister['selectedPurchases'];
@@ -18,9 +17,7 @@
         <h3 class="h6 mb-0" id="debt-vouchers-title">Phiếu thu và đề nghị thanh toán</h3>
         <a class="btn btn-sm btn-primary" href="{{ request()->fullUrlWithQuery(['new_voucher' => 'receipt', 'edit_voucher' => null, 'voucher_selected' => null]) }}#debt-voucher-editor">Tạo phiếu mới</a>
     </div>
-    @if($latest)
-        <p class="small">Số còn phải thu theo phiếu mới nhất <strong>{{ $currency($latest['remaining']) }}</strong> · {{ $latest['number'] }}</p>
-    @endif
+    <p class="small">Tổng công nợ cần thu <strong>{{ $currency($voucherRegister['totalReceivable']) }}</strong></p>
 
     @error('purchase_dates')
         <p class="alert alert-warning" role="alert">{{ $message }}</p>

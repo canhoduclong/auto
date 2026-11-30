@@ -143,6 +143,8 @@ class CustomerDebtMonitorController extends Controller
                     ['path' => $request->url(), 'pageName' => 'voucher_page', 'query' => $request->except(['voucher_page', 'edit_voucher', 'new_voucher']), 'fragment' => 'debt-vouchers']
                 ),
                 'latest' => $latest,
+                'totalReceivable' => max(0, collect($history)->where('date', '<=', $today)
+                    ->sum(fn ($entry) => $service->movement($entry))),
                 'cutoffAmounts' => $editing ? [] : $purchaseDays->where('selectable', true)->pluck('remaining', 'date'),
                 'purchases' => new \Illuminate\Pagination\LengthAwarePaginator(
                     $purchaseDays->forPage($purchasePage, $purchaseSize)->values(), $purchaseDays->count(), $purchaseSize, $purchasePage,
