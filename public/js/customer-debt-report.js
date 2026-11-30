@@ -35,6 +35,8 @@
         const boxes=[...document.querySelectorAll('[data-collection-select]:not(:disabled)')];
         const all=document.querySelector('[data-collection-select-all]'),copy=bulk.querySelector('[data-bulk-copy]'),remindSelected=bulk.querySelector('[data-bulk-remind]'),status=bulk.querySelector('[data-bulk-status]');
         const copyReminded=bulk.querySelector('[data-copy-reminded]');
+        const closePeriodic=bulk.querySelector('[data-bulk-close-periodic]');
+        const periodicDialog=bulk.querySelector('[data-periodic-close-dialog]');
         const reminded=new Map(JSON.parse(bulk.querySelector('[data-reminded-copy-rows]')?.textContent||'[]').map(row=>[row.key,row]));
         let busy=false;
         const selected=()=>boxes.filter(box=>box.checked);
@@ -42,6 +44,7 @@
             const count=selected().length;
             bulk.querySelector('[data-selection-count]').textContent=`Đã chọn ${count} khách`;
             copy.disabled=busy||!count;remindSelected.disabled=busy||!count;
+            if(closePeriodic)closePeriodic.disabled=busy||!count;
             if(copyReminded)copyReminded.disabled=busy||!reminded.size;
             all.checked=boxes.length>0&&count===boxes.length;all.indeterminate=count>0&&count<boxes.length;all.disabled=busy||!boxes.length;
             boxes.forEach(box=>box.disabled=busy);
@@ -49,6 +52,22 @@
         const daysLabel=value=>value===''?'Chưa rõ':Number(value)===0?'Hôm nay':Number(value)===1?'Hôm qua':`${value} ngày`;
         const lastPaymentDaysLabel=value=>value===''?'Chưa thanh toán':`${value} ngày`;
         boxes.forEach(box=>box.addEventListener('change',update));
+        closePeriodic?.addEventListener('click',()=>{
+            const targets=selected();
+            if(!targets.length)return;
+            const fields=periodicDialog.querySelector('[data-periodic-close-targets]');
+            fields.replaceChildren();
+            for(const box of targets){
+                const field=document.createElement('input');
+                field.type='hidden';
+                field.name='targets[]';
+                field.value=box.dataset.customer ? `customer_${box.dataset.customer}` : `source_${box.dataset.key}`;
+                fields.append(field);
+            }
+            periodicDialog.querySelector('[data-periodic-close-count]').textContent=`Chốt phiếu cho ${targets.length} khách đã chọn.`;
+            periodicDialog.showModal();
+        });
+        periodicDialog?.querySelector('[data-periodic-close-cancel]').addEventListener('click',()=>periodicDialog.close());
         all.addEventListener('change',()=>{boxes.forEach(box=>box.checked=all.checked);update();});
         const copyContent=async(targets,alreadyReminded=false)=>{
             if(!targets.length)return;

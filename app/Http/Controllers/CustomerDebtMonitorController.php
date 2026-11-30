@@ -568,6 +568,7 @@ class CustomerDebtMonitorController extends Controller
             'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), 'after_or_equal:from')],
             'q' => 'nullable|string|max:150',
             'cycle_close' => 'nullable|required_with:print_batch|date_format:Y-m-d',
+            'close_batch' => 'nullable|required_with:print_batch|uuid',
             'print_batch' => 'nullable|in:1',
         ]);
         $timezone = config('app.display_timezone') ?: config('app.timezone');
@@ -581,6 +582,11 @@ class CustomerDebtMonitorController extends Controller
         $search = trim($filters['q'] ?? '');
         $searchTerm = \Illuminate\Support\Str::ascii($sheets->customerName($search));
         $context = $this->debtContext($request, $sheets, voucherRead: true);
+        $batch = null;
+        if (!empty($filters['close_batch'])) {
+            $batch = Cache::get('periodic-voucher-batch:'.$request->user()->id.':'.$filters['close_batch']);
+            abort_unless($batch && $batch['close'] === ($filters['cycle_close'] ?? null), 404);
+        }
         $customers = $context['customers']->map(fn ($customer) => $context['customerDebts'][$customer->id]
             ?? ['customer_id' => $customer->id, 'name' => $customer->name, 'entries' => []])
             ->concat(collect($context['groups'])->map(fn ($group) => array_replace($group, ['customer_id' => null])));
@@ -589,6 +595,7 @@ class CustomerDebtMonitorController extends Controller
         ])->filter(fn ($row) => (! $from || $row['issued_date'] >= $from)
             && (! $to || $row['issued_date'] <= $to)
             && (empty($filters['cycle_close']) || ($row['cycle_close'] ?? null) === $filters['cycle_close'])
+            && ($batch === null || isset($batch['ids'][$row['id']]))
             && ($searchTerm === '' || str_contains(\Illuminate\Support\Str::ascii($sheets->customerName($row['customer_name'])), $searchTerm)))
             ->sortByDesc(fn ($row) => [$row['issued_date'], $row['created_at'], $row['id']])->values();
         if (!empty($filters['print_batch'])) {
@@ -602,7 +609,7 @@ class CustomerDebtMonitorController extends Controller
                 ];
             });
 
-            return response()->view('customer-debt.voucher-batch-print', ['documents' => $documents, 'close' => $filters['cycle_close']])
+            return response()->view('customer-debt.voucher-batch-print', ['documents' => $documents, 'close' => $filters['cycle_close'], 'batchId' => $filters['close_batch'] ?? null])
                 ->header('Cache-Control', 'private, no-store');
         }
         $page = \Illuminate\Pagination\LengthAwarePaginator::resolveCurrentPage();
@@ -616,15 +623,23 @@ class CustomerDebtMonitorController extends Controller
     public function closePeriodicVouchers(Request $request, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers, CustomerDebtPolicyService $policies)
     {
         abort_unless($request->user()->canManageCustomerDebt(), 403);
-        $data = $request->validate(['cycle_close' => 'required|date_format:Y-m-d|before_or_equal:today']);
+        $data = $request->validate([
+            'cycle_close' => 'required|date_format:Y-m-d|before_or_equal:today',
+            'targets' => 'required|array|list|min:1|max:300',
+            'targets.*' => ['required', 'distinct', 'regex:/^(customer_[1-9][0-9]*|source_[a-f0-9]{64})$/'],
+        ]);
         $close = \Carbon\CarbonImmutable::parse($data['cycle_close'])->startOfDay();
-        $count = Cache::lock('customer-debt-load', 180)->block(5, function () use ($request, $sheets, $vouchers, $policies, $close) {
+        $targets = array_fill_keys($data['targets'], true);
+        $ids = Cache::lock('customer-debt-load', 180)->block(5, function () use ($request, $sheets, $vouchers, $policies, $close, $targets) {
             $context = $this->debtContext($request, $sheets);
             $customers = collect($context['customerDebts'])->concat(
                 collect($context['groups'])->filter(fn ($group) => !$group['customer_id'])
             );
-            $count = 0;
+            $ids = [];
             foreach ($customers->where('policy.payment_mode', 'cycle') as $customer) {
+                if (!isset($targets[$policies->identity($customer)])) {
+                    continue;
+                }
                 $result = $policies->withWriteLock($customer, function () use ($request, $customer, $policies, $vouchers, $close) {
                     $customer['policy'] = $policies->effective($customer, $policies->policies());
                     if ($customer['policy']['payment_mode'] !== 'cycle') {
@@ -638,16 +653,20 @@ class CustomerDebtMonitorController extends Controller
                     return $vouchers->closePeriodic($customer, $close->toDateString(), $due->toDateString(), $request->user()->id);
                 });
                 if ($result) {
-                    $count++;
+                    $ids[$result['id']] = true;
                 }
             }
 
-            return $count;
+            return $ids;
         });
 
-        return redirect()->route('customer-debt.payment-requests', $data)->with('success', $count
-            ? "Có {$count} bộ đề nghị thanh toán và phiếu thu cho kỳ này."
-            : 'Không có khách đến lịch chốt và còn phải thu trong ngày đã chọn.');
+        $batchId = (string) \Illuminate\Support\Str::uuid();
+        Cache::put('periodic-voucher-batch:'.$request->user()->id.':'.$batchId, ['close' => $data['cycle_close'], 'ids' => $ids], now()->addHours(4));
+        $count = count($ids);
+        $skipped = count($targets) - $count;
+
+        return redirect()->route('customer-debt.payment-requests', ['cycle_close' => $data['cycle_close'], 'close_batch' => $batchId])
+            ->with('success', "Có {$count} bộ phiếu trong danh sách đã chọn. {$skipped} khách chưa đến lịch hoặc không có khoản đủ điều kiện chốt.");
     }
 
     public function printVoucher(Request $request, string $voucher, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers)

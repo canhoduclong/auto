@@ -24,9 +24,6 @@
                 href="{{ request()->fullUrlWithQuery(['payment_mode' => $mode === 'all' ? null : $mode, 'page' => null]) }}"
                 @if(request('payment_mode', 'all') === $mode) aria-current="page" @endif>{{ $label }}</a>
         @endforeach
-        @if($canManageReport && $reportSource === 'sheet' && request('payment_mode') === 'cycle')
-            <a class="btn btn-outline-primary" href="{{ route('customer-debt.payment-requests') }}#periodic-voucher-close">Chốt và xuất phiếu định kỳ</a>
-        @endif
     </nav>
     <form method="GET" class="debt-filters collection-filters"><input type="hidden" name="report_source" value="{{ $reportSource }}">
         @if(request('payment_mode') === 'cycle')<input type="hidden" name="payment_mode" value="cycle">@endif
@@ -65,6 +62,24 @@
         @if($canManageReport)
         <div class="collection-bulk-actions" data-collection-bulk data-from="{{ $hasPeriodFilter ? \Carbon\Carbon::parse($period['from'])->format('d/m') : '' }}" data-to="{{ $hasPeriodFilter ? \Carbon\Carbon::parse($period['to'])->format('d/m') : '' }}" data-date="{{ now()->format('d/m') }}" data-today="{{ now()->toDateString() }}" data-url="{{ route('customer-debt.report.remind') }}" data-source="{{ $reportSource }}">
             <span data-selection-count>Đã chọn 0 khách</span>
+            @if($reportSource === 'sheet' && request('payment_mode') === 'cycle')
+                <button type="button" class="btn btn-outline-primary btn-sm" data-bulk-close-periodic disabled>Chốt và xuất phiếu định kỳ</button>
+                <dialog class="border rounded p-3" data-periodic-close-dialog aria-labelledby="periodic-close-title">
+                    <h2 class="h6" id="periodic-close-title">Chốt và xuất phiếu định kỳ</h2>
+                    <form method="POST" action="{{ route('customer-debt.payment-requests.close-periodic') }}">
+                        @csrf
+                        <p class="small" data-periodic-close-count></p>
+                        <label class="form-label">Ngày chốt
+                            <input class="form-control" name="cycle_close" type="date" value="{{ today()->toDateString() }}" max="{{ today()->toDateString() }}" required>
+                        </label>
+                        <div data-periodic-close-targets></div>
+                        <div class="d-flex gap-2 mt-2">
+                            <button class="btn btn-primary">Chốt và xuất</button>
+                            <button class="btn btn-light" type="button" data-periodic-close-cancel>Đóng</button>
+                        </div>
+                    </form>
+                </dialog>
+            @endif
             <button type="button" class="btn btn-primary btn-sm" data-bulk-remind disabled>Nhắc nhở</button>
             <button type="button" class="btn btn-light btn-sm" data-bulk-copy disabled>Chép nội dung</button>
             <button type="button" class="btn btn-outline-primary btn-sm" data-copy-reminded

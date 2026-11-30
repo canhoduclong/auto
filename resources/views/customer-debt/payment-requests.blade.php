@@ -5,20 +5,9 @@
 <section class="card">
     <div class="card-body">
         <h1 class="h5 mb-3">Đề nghị Thanh toán, Thu</h1>
-        @if(auth()->user()->canManageCustomerDebt() && session('active_role') !== 'warehouse')
-            <form id="periodic-voucher-close" method="POST" action="{{ route('customer-debt.payment-requests.close-periodic') }}" class="d-flex flex-wrap align-items-end gap-2 mb-3">
-                @csrf
-                <label>Ngày chốt định kỳ
-                    <input class="form-control mt-1" type="date" name="cycle_close" required
-                        value="{{ old('cycle_close', request('cycle_close', today()->toDateString())) }}" max="{{ today()->toDateString() }}">
-                </label>
-                <button class="btn btn-primary">Chốt và xuất Đề nghị thanh toán, Phiếu thu</button>
-                @if(request('cycle_close') && $rows->total())
-                    <a class="btn btn-outline-primary" target="_blank" rel="noopener"
-                        href="{{ route('customer-debt.payment-requests', ['cycle_close' => request('cycle_close'), 'print_batch' => 1]) }}">In / Lưu PDF cả đợt</a>
-                @endif
-            </form>
-            <p class="small text-muted">Chọn ngày theo lịch chốt của khách. Phiếu gom các ngày mua còn phải thu đến hết ngày đã chọn.</p>
+        @if(auth()->user()->canManageCustomerDebt() && request('close_batch') && $rows->total())
+            <a class="btn btn-outline-primary mb-3" target="_blank" rel="noopener"
+                href="{{ route('customer-debt.payment-requests', ['cycle_close' => request('cycle_close'), 'close_batch' => request('close_batch'), 'print_batch' => 1]) }}">In / Lưu PDF cả đợt</a>
         @endif
         @if(session('success'))<p class="alert alert-success">{{ session('success') }}</p>@endif
         @if($errors->any())<p class="alert alert-danger">{{ $errors->first() }}</p>@endif

@@ -1045,21 +1045,29 @@ class CustomerDebtMonitorTest extends TestCase
             'source_key' => hash('sha256', 'code:CRM01'), 'payment_mode' => 'cycle', 'cycle_type' => 'weekly',
             'cycle_close_weekday' => 2, 'cycle_weekday' => 5,
         ], 'admin'), $sheets);
+        $controller->updatePolicy($this->request([
+            'source_key' => hash('sha256', 'code:KH02'), 'payment_mode' => 'cycle', 'cycle_type' => 'weekly',
+            'cycle_close_weekday' => 2, 'cycle_weekday' => 5,
+        ], 'admin'), $sheets);
         foreach (['2026-11-25', '2026-11-24', '2026-11-24'] as $date) {
-            $controller->closePeriodicVouchers($this->request(['cycle_close' => $date], 'accountant'), $sheets, $vouchers, $policies);
+            $redirect = $controller->closePeriodicVouchers($this->request(['cycle_close' => $date, 'targets' => ['customer_1']], 'accountant'), $sheets, $vouchers, $policies);
         }
+        parse_str(parse_url($redirect->getTargetUrl(), PHP_URL_QUERY), $batch);
         $list = $controller->paymentRequests($this->request([], 'accountant'), $sheets, $vouchers)->getData()['rows'];
         self::assertSame(1, $list->total());
         $row = $list->first();
         self::assertSame(['2026-11-20' => 800], $row['purchase_days']);
         self::assertSame('2026-11-24', $row['cycle_close']);
         self::assertSame('2026-11-27', $row['cycle_due']);
+        $controller->closePeriodicVouchers($this->request(['cycle_close' => '2026-11-24', 'targets' => ['customer_2']], 'accountant'), $sheets, $vouchers, $policies);
+        self::assertSame(1, $controller->paymentRequests($this->request($batch, 'accountant'), $sheets, $vouchers)->getData()['rows']->total());
         $print = $controller->paymentRequests(
-            $this->request(['cycle_close' => '2026-11-24', 'print_batch' => '1'], 'accountant'), $sheets, $vouchers
+            $this->request($batch + ['print_batch' => '1'], 'accountant'), $sheets, $vouchers
         )->getContent();
         self::assertStringContainsString('DNTT-0001', $print);
         self::assertStringContainsString('PT-DNTT-0001', $print);
         self::assertStringContainsString('Hạn thanh toán', $print);
+        self::assertStringNotContainsString('Anh Hải', $print);
     }
 
     public function test_warehouse_can_list_and_filter_payment_requests_from_the_voucher_register(): void

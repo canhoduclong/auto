@@ -10,7 +10,7 @@
 <body>
 <main>
     <div class="voucher-tools">
-        <a href="{{ route('customer-debt.payment-requests', ['cycle_close' => $close]) }}">Về danh sách chứng từ</a>
+        <a href="{{ route('customer-debt.payment-requests', ['cycle_close' => $close, 'close_batch' => $batchId]) }}">Về danh sách chứng từ</a>
         @if($documents->isNotEmpty())<button type="button" onclick="window.print()">In / Lưu PDF cả đợt</button>@endif
     </div>
     @forelse($documents as $document)
