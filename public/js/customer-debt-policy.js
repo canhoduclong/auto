@@ -23,6 +23,8 @@
         form.elements.settlement_method.value = button.dataset.settlementMethod;
         form.elements.settlement_method.disabled = Boolean(button.dataset.hasSettlementChanges);
         form.elements.payment_mode.value = button.dataset.paymentMode;
+        form.elements.allowed_orders.value = button.dataset.allowedOrders ?? '';
+        form.elements.due_days.value = button.dataset.dueDays ?? '';
         form.elements.cycle_type.value = button.dataset.cycleType;
         form.elements.cycle_close_weekday.value = button.dataset.closeWeekday;
         form.elements.cycle_weekday.value = button.dataset.payWeekday;

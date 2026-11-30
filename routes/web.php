@@ -1441,6 +1441,8 @@ Route::middleware('auth')->group(function () {
 
 Route::middleware(['auth', 'role:admin,account,accountant,accounting,warehouse'])->group(function () {
     Route::get('/customer-debt/payment-requests', [\App\Http\Controllers\CustomerDebtMonitorController::class, 'paymentRequests'])->name('customer-debt.payment-requests');
+    Route::post('/customer-debt/payment-requests/close-periodic', [\App\Http\Controllers\CustomerDebtMonitorController::class, 'closePeriodicVouchers'])
+        ->middleware('role:admin,account,accountant,accounting')->name('customer-debt.payment-requests.close-periodic');
     Route::prefix('customer-debt/vouchers')->name('customer-debt.vouchers.')->group(function () {
         Route::get('/{voucher}', [\App\Http\Controllers\CustomerDebtMonitorController::class, 'printVoucher'])->whereUuid('voucher')->name('print');
         Route::get('/{voucher}/receipt', [\App\Http\Controllers\CustomerDebtMonitorController::class, 'printVoucher'])->whereUuid('voucher')->name('print-receipt');

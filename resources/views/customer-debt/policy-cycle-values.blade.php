@@ -1,4 +1,6 @@
 data-settlement-method="{{ $policy['settlement_method'] }}"
+data-allowed-orders="{{ $policy['allowed_orders'] }}"
+data-due-days="{{ $policy['due_days'] }}"
 data-payment-mode="{{ ($detailPolicyTitle ?? null) ? 'cycle' : $policy['payment_mode'] }}"
 data-cycle-type="{{ $policy['cycle_type'] }}"
 data-close-weekday="{{ $policy['cycle_close_weekday'] ?? $policy['cycle_weekday'] }}"

@@ -24,6 +24,9 @@
                 href="{{ request()->fullUrlWithQuery(['payment_mode' => $mode === 'all' ? null : $mode, 'page' => null]) }}"
                 @if(request('payment_mode', 'all') === $mode) aria-current="page" @endif>{{ $label }}</a>
         @endforeach
+        @if($canManageReport && $reportSource === 'sheet' && request('payment_mode') === 'cycle')
+            <a class="btn btn-outline-primary" href="{{ route('customer-debt.payment-requests') }}#periodic-voucher-close">Chốt và xuất phiếu định kỳ</a>
+        @endif
     </nav>
     <form method="GET" class="debt-filters collection-filters"><input type="hidden" name="report_source" value="{{ $reportSource }}">
         @if(request('payment_mode') === 'cycle')<input type="hidden" name="payment_mode" value="cycle">@endif

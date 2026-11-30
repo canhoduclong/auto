@@ -17,6 +17,7 @@
         <div><dt>Ngưỡng cảnh báo</dt><dd>{{ number_format($selected['policy']['warning_threshold'], 0, ',', '.') }} đ</dd></div>
         <div><dt>Số ngày cho vượt ngưỡng</dt><dd>{{ $selected['policy']['threshold_days'] }} ngày</dd></div>
         @if($selected['policy']['payment_mode'] === 'default')
+            <div><dt>Số Bill cho nợ</dt><dd>{{ $selected['policy']['allowed_orders'] }} Bill</dd></div>
             <div><dt>Thời hạn thanh toán</dt><dd>{{ !empty($selected['policy']['rolling_only']) ? 'Gối đầu' : $selected['policy']['due_days'].' ngày' }}</dd></div>
         @endif
     </dl>

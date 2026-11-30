@@ -6,6 +6,14 @@
         <input type="hidden" id="debt-policy-key" name="source_key"><input type="hidden" id="debt-policy-version" name="policy_version">
         <label for="debt-policy-fixed" class="form-label">Công nợ cố định (đ)</label><input id="debt-policy-fixed" name="fixed_debt" inputmode="numeric" class="form-control mb-3">
         <label for="debt-policy-limit" class="form-label">Trần công nợ (đ)</label><input id="debt-policy-limit" name="credit_limit" inputmode="numeric" class="form-control mb-3" placeholder="Mặc định: 0 đ">
+        <div class="row g-2 mb-3">
+            <label class="col-sm-6">Số Bill cho nợ
+                <input name="allowed_orders" type="number" min="0" max="100000" class="form-control mt-1">
+            </label>
+            <label class="col-sm-6">Thời hạn thanh toán (ngày)
+                <input name="due_days" type="number" min="0" max="3650" class="form-control mt-1">
+            </label>
+        </div>
         <label for="debt-policy-threshold-days" class="form-label">Số ngày cho nợ khi vượt ngưỡng</label><input id="debt-policy-threshold-days" name="threshold_days" type="number" min="0" max="3650" step="1" class="form-control mb-3" placeholder="Mặc định 0 ngày">
         <label for="debt-policy-settlement" class="form-label">Hình thức thanh toán</label>
         <select id="debt-policy-settlement" name="settlement_method" class="form-select mb-2">

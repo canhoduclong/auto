@@ -567,6 +567,8 @@ class CustomerDebtMonitorController extends Controller
             'from' => 'nullable|date_format:Y-m-d',
             'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), 'after_or_equal:from')],
             'q' => 'nullable|string|max:150',
+            'cycle_close' => 'nullable|required_with:print_batch|date_format:Y-m-d',
+            'print_batch' => 'nullable|in:1',
         ]);
         $timezone = config('app.display_timezone') ?: config('app.timezone');
         $today = today($timezone);
@@ -586,14 +588,66 @@ class CustomerDebtMonitorController extends Controller
             'issued_date' => \Carbon\Carbon::parse($row['created_at'])->timezone($timezone)->toDateString(),
         ])->filter(fn ($row) => (! $from || $row['issued_date'] >= $from)
             && (! $to || $row['issued_date'] <= $to)
+            && (empty($filters['cycle_close']) || ($row['cycle_close'] ?? null) === $filters['cycle_close'])
             && ($searchTerm === '' || str_contains(\Illuminate\Support\Str::ascii($sheets->customerName($row['customer_name'])), $searchTerm)))
             ->sortByDesc(fn ($row) => [$row['issued_date'], $row['created_at'], $row['id']])->values();
+        if (!empty($filters['print_batch'])) {
+            abort_unless($request->user()->canManageCustomerDebt(), 403);
+            $documents = $matches->flatMap(function ($row) use ($context) {
+                $query = $row['customer_query'];
+                $customer = isset($query['system_customer']) ? $context['customerDebts'][$query['system_customer']] : $context['groups'][$query['customer']];
+                return [
+                    $this->voucherPrintData($customer, $row, false, false),
+                    $this->voucherPrintData($customer, $row, true, false),
+                ];
+            });
+
+            return response()->view('customer-debt.voucher-batch-print', ['documents' => $documents, 'close' => $filters['cycle_close']])
+                ->header('Cache-Control', 'private, no-store');
+        }
         $page = \Illuminate\Pagination\LengthAwarePaginator::resolveCurrentPage();
         $rows = new \Illuminate\Pagination\LengthAwarePaginator(
             $matches->forPage($page, 25), $matches->count(), 25, $page, ['path' => $request->url(), 'query' => $filters]
         );
 
         return view('customer-debt.payment-requests', compact('rows', 'period', 'from', 'to', 'search'));
+    }
+
+    public function closePeriodicVouchers(Request $request, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers, CustomerDebtPolicyService $policies)
+    {
+        abort_unless($request->user()->canManageCustomerDebt(), 403);
+        $data = $request->validate(['cycle_close' => 'required|date_format:Y-m-d|before_or_equal:today']);
+        $close = \Carbon\CarbonImmutable::parse($data['cycle_close'])->startOfDay();
+        $count = Cache::lock('customer-debt-load', 180)->block(5, function () use ($request, $sheets, $vouchers, $policies, $close) {
+            $context = $this->debtContext($request, $sheets);
+            $customers = collect($context['customerDebts'])->concat(
+                collect($context['groups'])->filter(fn ($group) => !$group['customer_id'])
+            );
+            $count = 0;
+            foreach ($customers->where('policy.payment_mode', 'cycle') as $customer) {
+                $result = $policies->withWriteLock($customer, function () use ($request, $customer, $policies, $vouchers, $close) {
+                    $customer['policy'] = $policies->effective($customer, $policies->policies());
+                    if ($customer['policy']['payment_mode'] !== 'cycle') {
+                        return null;
+                    }
+                    [$scheduled, $due] = $policies->cycleDates($customer['policy'], $close);
+                    if (!$scheduled->isSameDay($close)) {
+                        return null;
+                    }
+
+                    return $vouchers->closePeriodic($customer, $close->toDateString(), $due->toDateString(), $request->user()->id);
+                });
+                if ($result) {
+                    $count++;
+                }
+            }
+
+            return $count;
+        });
+
+        return redirect()->route('customer-debt.payment-requests', $data)->with('success', $count
+            ? "Có {$count} bộ đề nghị thanh toán và phiếu thu cho kỳ này."
+            : 'Không có khách đến lịch chốt và còn phải thu trong ngày đã chọn.');
     }
 
     public function printVoucher(Request $request, string $voucher, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers)
@@ -605,6 +659,12 @@ class CustomerDebtMonitorController extends Controller
             abort_unless($request->user()->canManageCustomerDebt(), 403);
             abort_unless($row['paid'] > 0, 404);
         }
+        return response()->view('customer-debt.voucher-print', $this->voucherPrintData($selected, $row, $collectionReceipt, $paymentConfirmation) + compact('query'))
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function voucherPrintData(array $selected, array $row, bool $collectionReceipt, bool $paymentConfirmation): array
+    {
         if ($collectionReceipt || $paymentConfirmation) {
             abort_unless($row['type'] === 'payment-request', 404);
             $row['request_number'] = $row['number'];
@@ -627,7 +687,7 @@ class CustomerDebtMonitorController extends Controller
         $creator = User::query()->find($creatorId, ['name', 'short_name']);
         $creatorName = trim((string) $creator?->short_name) ?: $creator?->name;
 
-        return response()->view('customer-debt.voucher-print', compact('selected', 'row', 'query', 'company', 'creatorName', 'address', 'phone', 'collectionReceipt', 'paymentConfirmation'))->header('Cache-Control', 'private, no-store');
+        return compact('selected', 'row', 'company', 'creatorName', 'address', 'phone', 'collectionReceipt', 'paymentConfirmation');
     }
 
     public function downloadVoucherDocument(Request $request, string $voucher, string $document, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers)

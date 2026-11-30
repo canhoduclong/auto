@@ -5,6 +5,26 @@
 <section class="card">
     <div class="card-body">
         <h1 class="h5 mb-3">Đề nghị Thanh toán, Thu</h1>
+        @if(auth()->user()->canManageCustomerDebt() && session('active_role') !== 'warehouse')
+            <form id="periodic-voucher-close" method="POST" action="{{ route('customer-debt.payment-requests.close-periodic') }}" class="d-flex flex-wrap align-items-end gap-2 mb-3">
+                @csrf
+                <label>Ngày chốt định kỳ
+                    <input class="form-control mt-1" type="date" name="cycle_close" required
+                        value="{{ old('cycle_close', request('cycle_close', today()->toDateString())) }}" max="{{ today()->toDateString() }}">
+                </label>
+                <button class="btn btn-primary">Chốt và xuất Đề nghị thanh toán, Phiếu thu</button>
+                @if(request('cycle_close') && $rows->total())
+                    <a class="btn btn-outline-primary" target="_blank" rel="noopener"
+                        href="{{ route('customer-debt.payment-requests', ['cycle_close' => request('cycle_close'), 'print_batch' => 1]) }}">In / Lưu PDF cả đợt</a>
+                @endif
+            </form>
+            <p class="small text-muted">Chọn ngày theo lịch chốt của khách. Phiếu gom các ngày mua còn phải thu đến hết ngày đã chọn.</p>
+        @endif
+        @if(session('success'))<p class="alert alert-success">{{ session('success') }}</p>@endif
+        @if($errors->any())<p class="alert alert-danger">{{ $errors->first() }}</p>@endif
+        @if(request('cycle_close'))
+            <p class="small">Ngày chốt {{ \Carbon\Carbon::parse(request('cycle_close'))->format('d/m/Y') }} · <a href="{{ route('customer-debt.payment-requests') }}">Xem tất cả phiếu</a></p>
+        @endif
         <nav class="d-flex flex-wrap gap-2 mb-3" aria-label="Lọc theo ngày lập">
             @foreach(['all' => 'Tất cả', 'yesterday' => 'Hôm qua', 'last3' => '3 ngày gần nhất'] as $key => $label)
                 @php($active = $period === $key && ($key !== 'all' || (!$from && !$to)))
@@ -44,7 +64,9 @@
                     @php($printQuery = ['voucher' => $row['id'], 'from_register' => 1] + $row['customer_query'])
                     <tr>
                         <td class="text-nowrap">{{ \Carbon\Carbon::parse($row['issued_date'])->format('d/m/Y') }}</td>
-                        <td class="text-nowrap fw-semibold">{{ $row['number'] }}</td>
+                        <td class="text-nowrap fw-semibold">{{ $row['number'] }}
+                            @if(!empty($row['cycle_close']))<div class="small text-muted">Chốt {{ \Carbon\Carbon::parse($row['cycle_close'])->format('d/m/Y') }}</div>@endif
+                        </td>
                         <td>{{ $row['customer_name'] }}</td>
                         <td>{{ \App\Services\CustomerDebtVouchers::STATUSES[$row['status']] }}</td>
                         @foreach(['total', 'paid', 'remaining'] as $key)

@@ -242,6 +242,23 @@ class CustomerDebtVouchers
     }
 
     /** The caller holds the customer debt write lock. */
+    public function closePeriodic(array $customer, string $close, string $due, int $actor): ?array
+    {
+        $rows = $this->rows($customer);
+        if ($existing = $rows->firstWhere('cycle_close', $close)) {
+            return $existing;
+        }
+        if ($this->purchaseDays($customer, collect())->where('date', '<=', $close)->where('selectable', true)->isEmpty()) {
+            return null;
+        }
+
+        return $this->save($customer, [
+            'revision' => $this->revision($customer, $rows), 'type' => 'payment-request', 'through' => $close,
+            'cycle_close' => $close, 'cycle_due' => $due, 'paid' => 0,
+        ], $actor);
+    }
+
+    /** The caller holds the customer debt write lock. */
     public function save(array $customer, array $data, int $actor): array
     {
         $stored = $this->storedRows($customer);
@@ -299,6 +316,7 @@ class CustomerDebtVouchers
             'documents' => $existing['documents'] ?? [], 'created_at' => $existing['created_at'] ?? now()->toIso8601String(),
             'created_by' => $existing['created_by'] ?? $actor, 'updated_at' => now()->toIso8601String(), 'updated_by' => $actor,
         ];
+        $voucher += array_intersect_key($existing ?? $data, array_flip(['cycle_close', 'cycle_due']));
         if ($type === 'payment-request') {
             $voucher['collection_receipt_number'] = $existing['collection_receipt_number'] ?? 'PT-'.($existing['number'] ?? $number);
         }
