@@ -31,7 +31,11 @@
                     <td class="text-end text-nowrap {{ $day['remaining'] > 0 ? 'text-danger' : '' }}">{{ $currency($day['remaining']) }}</td>
                     <td class="text-nowrap">
                         @if($day['covered'])
-                            <span class="small text-muted">Đã đưa vào phiếu</span>
+                            <div class="small text-muted">Phiếu {{ $day['previous_voucher']['number'] ?? '' }}</div>
+                            @if((!$editing && $day['carry_selectable']) || isset($voucherRegister['carriedDates'][$day['date']]))
+                                <button type="button" class="btn btn-sm btn-outline-primary" data-voucher-date="{{ $day['date'] }}"
+                                    data-amount="0" data-carried-date aria-pressed="false">Thêm vào phiếu mới</button>
+                            @endif
                         @elseif($day['selectable'] && $selectPurchases)
                             <button type="button" class="btn btn-sm btn-outline-primary"
                                 data-voucher-date="{{ $day['date'] }}" data-amount="{{ $day['remaining'] }}"

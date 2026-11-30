@@ -122,7 +122,7 @@
             </label>
             @if(!$editing)
                 <div class="col-12 small text-muted">
-                    Phiếu cộng số còn phải thu của các ngày đã chọn và số dư chuyển từ phiếu trước. Khi chưa chọn ngày mua, bạn có thể nhập công nợ hoặc để trống để lấy số liệu đến ngày chốt.
+                    Phiếu cộng công nợ phát sinh mới và số dư chuyển từ phiếu trước. Ngày mua đã có trên phiếu cũ được liệt kê trong phần nợ chuyển sang. Khi chưa chọn ngày mua, bạn có thể nhập công nợ hoặc để trống để lấy số liệu đến ngày chốt.
                     Tiền thu sau ngày chốt phiếu đầu cần ghi vào sổ phiếu một lần để tính số còn phải thu, kể cả khi khoản thu đã có trên Google Sheet.
                 </div>
             @endif

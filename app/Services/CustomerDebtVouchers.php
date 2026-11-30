@@ -93,6 +93,7 @@ class CustomerDebtVouchers
     public function purchaseDays(array $customer, Collection $rows): Collection
     {
         [$coveredThrough, $coveredDays] = $this->coveredPurchases($rows);
+        $settledThroughSequence = $rows->where('remaining', 0)->max('sequence') ?? 0;
         $today = today()->toDateString();
         $entries = collect($customer['entries'])->where('date', '<=', $today);
         $policy = $customer['policy'];
@@ -102,10 +103,12 @@ class CustomerDebtVouchers
             app(CustomerDebtManualAllocationService::class)->records($customer));
 
         return $entries->where('type', 'sale')->groupBy('date')->sortKeysDesc()
-            ->map(function ($sales, $date) use ($allocator, $allocations, $coveredThrough, $coveredDays) {
+            ->map(function ($sales, $date) use ($allocator, $allocations, $coveredThrough, $coveredDays, $rows, $settledThroughSequence) {
                 $lines = $sales->map(fn ($entry) => $allocations['lines'][$allocator->key($entry)]);
                 $remaining = (int) $lines->sum('remaining');
                 $covered = ($coveredThrough !== null && $date <= $coveredThrough) || isset($coveredDays[$date]);
+                $previousVoucher = $covered ? $rows->first(fn ($row) => isset($row['purchase_days'][$date])
+                    || (empty($row['purchase_days']) && $row['new_amount'] > 0 && $date <= $row['through'])) : null;
 
                 return [
                     'date' => $date,
@@ -116,6 +119,8 @@ class CustomerDebtVouchers
                     'count' => $sales->count(),
                     'covered' => $covered,
                     'selectable' => ! $covered && $remaining > 0,
+                    'previous_voucher' => $previousVoucher ? ['id' => $previousVoucher['id'], 'number' => $previousVoucher['number']] : null,
+                    'carry_selectable' => $remaining > 0 && $previousVoucher && $previousVoucher['sequence'] > $settledThroughSequence,
                 ];
             });
     }
@@ -166,6 +171,7 @@ class CustomerDebtVouchers
         }
 
         $purchaseDays = $existing['purchase_days'] ?? [];
+        $carriedDays = $existing['carried_purchase_days'] ?? [];
         $byPurchaseDays = $existing['by_purchase_days'] ?? ($purchaseDays !== []);
         $editPurchaseDays = $existing && !empty($data['edit_purchase_days']);
         if ($editPurchaseDays && ! $byPurchaseDays) {
@@ -173,13 +179,25 @@ class CustomerDebtVouchers
         }
         if ($editPurchaseDays || (! $existing && $dates !== [])) {
             $retained = array_intersect_key($purchaseDays, array_flip($dates));
-            $addedDates = array_diff($dates, array_keys($retained));
-            $added = $this->purchaseDays($customer, $rows->except($id))->only($addedDates)->where('selectable', true);
-            if ($added->count() !== count($addedDates)) {
+            $carriedDays = array_intersect_key($carriedDays, array_flip($dates));
+            $addedDates = array_diff($dates, array_keys($retained), array_keys($carriedDays));
+            $available = $this->purchaseDays($customer, $rows->except($id))->only($addedDates);
+            $added = $available->where('selectable', true);
+            $carry = !$existing && $type === 'payment-request' ? $available->where('carry_selectable', true) : collect();
+            if ($added->count() + $carry->count() !== count($addedDates)) {
                 throw ValidationException::withMessages(['purchase_dates' => 'Có ngày đã đưa vào phiếu, hết số phải thu hoặc không còn trong danh sách mua hàng. Vui lòng kiểm tra lại.']);
             }
             $purchaseDays = $retained + $added->pluck('remaining', 'date')->all();
+            $carriedDays += $carry->pluck('previous_voucher', 'date')->all();
+            foreach ($rows->where('sequence', '>', $sequence) as $later) {
+                foreach ($later['carried_purchase_days'] ?? [] as $date => $source) {
+                    if ($source['id'] === $id && !isset($purchaseDays[$date])) {
+                        throw ValidationException::withMessages(['purchase_dates' => 'Ngày mua đang được tham chiếu ở phiếu sau. Hãy gỡ ngày mua khỏi phiếu sau trước.']);
+                    }
+                }
+            }
             ksort($purchaseDays);
+            ksort($carriedDays);
             $byPurchaseDays = true;
             if ($dates !== []) {
                 $through = max($through, max($dates));
@@ -191,6 +209,7 @@ class CustomerDebtVouchers
         $voucher = [
             'id' => $id, 'sequence' => $sequence, 'type' => $type, 'number' => $number, 'through' => $through,
             'new_amount' => $newAmount, 'purchase_days' => $purchaseDays, 'by_purchase_days' => $byPurchaseDays,
+            'carried_purchase_days' => $carriedDays,
             'paid' => (int) $data['paid'], 'method' => $data['method'] ?? null, 'note' => $data['note'] ?? null,
             'documents' => $existing['documents'] ?? [], 'created_at' => $existing['created_at'] ?? now()->toIso8601String(),
             'created_by' => $existing['created_by'] ?? $actor, 'updated_at' => now()->toIso8601String(), 'updated_by' => $actor,
@@ -245,6 +264,9 @@ class CustomerDebtVouchers
         abort_unless($voucher, 404);
         if (! hash_equals($this->revision($customer, $this->balances($active)), $revision)) {
             throw ValidationException::withMessages(['revision' => 'Dữ liệu phiếu đã thay đổi. Vui lòng tải lại trang trước khi gỡ.']);
+        }
+        if ($active->contains(fn ($row) => collect($row['carried_purchase_days'] ?? [])->contains('id', $id))) {
+            throw ValidationException::withMessages(['voucher' => 'Phiếu này có ngày mua được tham chiếu ở phiếu sau. Hãy bỏ các ngày đó khỏi phiếu sau trước khi gỡ.']);
         }
 
         $laterCutoff = $active->where('sequence', '>', $voucher['sequence'])

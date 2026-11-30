@@ -89,7 +89,9 @@ document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
             fields.append(hidden);
 
             const row = document.createElement('li');
-            row.textContent = `${label} · ${money.format(amount)} đ `;
+            row.textContent = Number(amount) === 0
+                ? `${label} · Trong nợ chuyển sang `
+                : `${label} · ${money.format(amount)} đ `;
             const remove = document.createElement('button');
             remove.type = 'button';
             remove.className = 'btn btn-sm btn-link py-0';
@@ -109,11 +111,11 @@ document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
         }
         amountInput.readOnly = !cutoff || days.size > 0;
         amountInput.value = !cutoff || days.size ? total : manualAmount;
-        totalLabel.textContent = days.size ? `${days.size} ngày · Còn phải thu ${money.format(total)} đ` : 'Chưa chọn ngày mua.';
+        totalLabel.textContent = days.size ? `${days.size} ngày · Phát sinh mới ${money.format(total)} đ` : 'Chưa chọn ngày mua.';
         for (const button of findButtons()) {
             const date = button.dataset.voucherDate;
             const selected = days.has(date);
-            button.textContent = selected ? 'Bỏ' : 'Thêm';
+            button.textContent = selected ? 'Bỏ' : (button.hasAttribute('data-carried-date') ? 'Thêm vào phiếu mới' : 'Thêm');
             button.setAttribute('aria-label', `${button.textContent} ngày ${formatDate(date)}`);
             button.setAttribute('aria-pressed', String(selected));
             button.disabled = !selected && days.size >= 100;
@@ -152,6 +154,10 @@ document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
 
     workspace.addEventListener('change', event => {
         if (event.target.matches('[data-voucher-purchase-size]')) loadPurchases(event.target.value);
+        if (event.target.matches('[name="type"]') && event.target.value !== 'payment-request') {
+            for (const [date, amount] of days) if (Number(amount) === 0) days.delete(date);
+            render();
+        }
     });
     workspace.addEventListener('click', event => {
         const transferTrigger = event.target.closest('[data-voucher-transfer]');
@@ -163,7 +169,12 @@ document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
         if (button) {
             const date = button.dataset.voucherDate;
             if (days.has(date)) days.delete(date);
-            else if (days.size < 100) days.set(date, Number(button.dataset.amount));
+            else if (days.size < 100) {
+                if (button.hasAttribute('data-carried-date') && form.elements.type) {
+                    form.elements.type.value = 'payment-request';
+                }
+                days.set(date, Number(button.dataset.amount));
+            }
             render();
             return;
         }

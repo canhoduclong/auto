@@ -124,6 +124,7 @@ class CustomerDebtMonitorController extends Controller
             $latest = $rows->last();
             $editPurchases = $editing && ($editing['by_purchase_days'] ?? !empty($editing['purchase_days']));
             $purchaseDays = $vouchers->purchaseDays($selected, $editPurchases ? $rows->except($editing['id']) : $rows);
+            $carriedDates = array_fill_keys(array_keys($editing['carried_purchase_days'] ?? []), 0);
             if ($editPurchases) {
                 foreach ($editing['purchase_days'] as $date => $amount) {
                     if ($day = $purchaseDays->get($date)) {
@@ -133,7 +134,7 @@ class CustomerDebtMonitorController extends Controller
             }
             $purchaseSize = (int) ($data['voucher_purchases_size'] ?? 20);
             $purchasePage = (int) ($data['voucher_purchases_page'] ?? 1);
-            $selectedDates = array_filter((array) $request->old('purchase_dates', $data['voucher_selected'] ?? array_keys($editing['purchase_days'] ?? [])), 'is_string');
+            $selectedDates = array_filter((array) $request->old('purchase_dates', $data['voucher_selected'] ?? array_keys(($editing['purchase_days'] ?? []) + $carriedDates)), 'is_string');
             if ($editPurchases && $request->old('edit_purchase_days')) {
                 $selectedDates = array_filter((array) $request->old('purchase_dates', []), 'is_string');
             }
@@ -152,7 +153,11 @@ class CustomerDebtMonitorController extends Controller
                 'transferDifferences' => $manualService->transferDifferences($selected),
                 'purchaseChoices' => $editing ? [] : $purchaseDays->where('selectable', true)
                     ->map(fn ($day) => array_intersect_key($day, array_flip(['date', 'count', 'remaining'])))->values(),
-                'selectedPurchases' => $purchaseDays->only($selectedDates)->where('selectable', true)->pluck('remaining', 'date')->union($editPurchases ? array_intersect_key($editing['purchase_days'], array_flip($selectedDates)) : []),
+                'selectedPurchases' => $purchaseDays->only($selectedDates)->where('selectable', true)->pluck('remaining', 'date')
+                    ->union(array_intersect_key($carriedDates, array_flip($selectedDates)))
+                    ->union(!$editing ? $purchaseDays->only($selectedDates)->where('carry_selectable', true)->map(fn () => 0) : [])
+                    ->union($editPurchases ? array_intersect_key($editing['purchase_days'], array_flip($selectedDates)) : []),
+                'carriedDates' => $carriedDates,
                 'editing' => $editing,
                 'revision' => $vouchers->revision($selected, $rows),
             ];

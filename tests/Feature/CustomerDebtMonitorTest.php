@@ -1189,7 +1189,6 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(['2026-11-18' => 1000], $second['purchase_days']);
         self::assertSame(1000, $second['carry']);
         self::assertSame(2000, $second['total']);
-
         $response = $controller->voidVoucher($this->request($query + [
             'revision' => $register()['revision'],
         ], 'accountant'), $second['id'], $sheets, $vouchers);
@@ -1201,6 +1200,20 @@ class CustomerDebtMonitorTest extends TestCase
         $save(['2026-11-18']);
         self::assertSame('PT-0003', $register()['latest']['number']);
         self::assertSame(2000, $register()['latest']['total']);
+
+        $days = $register(['voucher_selected' => ['2026-11-19']]);
+        self::assertSame($first['number'], $days['purchases']->getCollection()->first()['previous_voucher']['number']);
+        self::assertSame(['2026-11-19' => 0], $days['selectedPurchases']->all());
+        $controller->saveVoucher($this->request($query + [
+            'revision' => $days['revision'], 'type' => 'payment-request',
+            'paid' => 0, 'purchase_dates' => ['2026-11-19'],
+        ], 'accountant'), $sheets, $vouchers);
+        $third = $register()['latest'];
+        self::assertSame(0, $third['new_amount']);
+        self::assertSame(2000, $third['total']);
+        self::assertSame($first['id'], $third['carried_purchase_days']['2026-11-19']['id']);
+        $print = $controller->printVoucher($this->request($query, 'accountant'), $third['id'], $sheets, $vouchers)->getContent();
+        self::assertStringContainsString('Mua hàng ngày 19/11/2026 · Phiếu '.$first['number'], $print);
     }
 
     public function test_debt_vouchers_can_include_all_delivery_dates_beyond_the_manual_limit(): void

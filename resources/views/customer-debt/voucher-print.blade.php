@@ -60,7 +60,11 @@
                     <thead><tr><th scope="col">Nội dung</th><th scope="col">Số tiền</th></tr></thead>
                     <tbody>
                         @if($visibleAmount($row['carry']))
-                            <tr><td>Nợ chuyển từ phiếu trước</td><td>{{ $money($row['carry']) }}</td></tr>
+                            <tr><td>Nợ chuyển từ phiếu trước
+                                @foreach($row['carried_purchase_days'] ?? [] as $date => $source)
+                                    <div>Mua hàng ngày {{ \Carbon\Carbon::parse($date)->format('d/m/Y') }} · Phiếu {{ $source['number'] }}</div>
+                                @endforeach
+                            </td><td>{{ $money($row['carry']) }}</td></tr>
                         @endif
                         @forelse($row['purchase_days'] ?? [] as $date => $amount)
                             @if($visibleAmount($amount))
