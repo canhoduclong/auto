@@ -19,7 +19,8 @@
     $formatDate = fn ($date) => \Carbon\Carbon::parse($date)->format('d/m/Y');
     $summaryLabels = [
         'total' => $collectionReceipt ? 'Tổng cộng' : ($receipt ? 'Tổng phải thu' : 'Tổng tiền'),
-        'paid' => 'Đã thu theo phiếu',
+        'daily_allocated' => 'Thanh toán đã phân bổ',
+        'reviewed_amount' => 'Áp từ công nợ cần xác định',
     ];
     if (!$collectionReceipt && $receipt) {
         $summaryLabels['remaining'] = 'Số tiền Thu';

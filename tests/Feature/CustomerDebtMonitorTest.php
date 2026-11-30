@@ -1107,8 +1107,9 @@ class CustomerDebtMonitorTest extends TestCase
 
         $save(['type' => 'payment-request', 'through' => '2026-11-19', 'paid' => 400, 'number' => 'DN-001']);
         $first = $register()['latest'];
-        self::assertSame('partial', $first['status']);
-        self::assertSame(200, $first['remaining']);
+        self::assertSame('unpaid', $first['status']);
+        self::assertSame(400, $first['paid']);
+        self::assertSame(600, $first['remaining']);
 
         $response = $save(['type' => 'receipt', 'through' => '2026-11-20', 'paid' => 0]);
         self::assertStringContainsString('debt_section=vouchers', $response->getTargetUrl());
@@ -1131,12 +1132,18 @@ class CustomerDebtMonitorTest extends TestCase
         $file = \Illuminate\Http\UploadedFile::fake()->createWithContent('chung-tu.pdf', "%PDF-1.4\n");
         $save($payment, [$file]);
         $settled = $register()['latest'];
-        self::assertSame('paid', $settled['status']);
-        self::assertSame(0, $settled['remaining']);
+        self::assertSame('unpaid', $settled['status']);
+        self::assertSame(900, $settled['remaining']);
         self::assertCount(1, $settled['documents']);
         \Illuminate\Support\Facades\Storage::disk('local')->assertExists($settled['documents'][0]['path']);
         $download = $controller->downloadVoucherDocument($this->request($query, 'accountant'), $settled['id'], $settled['documents'][0]['id'], $sheets, $vouchers);
         self::assertStringContainsString('chung-tu.pdf', $download->headers->get('Content-Disposition'));
+        $updatedSheet = $this->service([...$sheets->snapshot()['entries'],
+            array_replace($this->entry('CRM01', 'Chị Bình', 4), ['type' => 'payment', 'amount' => 900]),
+        ]);
+        $updated = $controller->index($this->request($query, 'accountant'), $updatedSheet)->getData()['voucherRegister']['latest'];
+        self::assertSame(0, $updated['remaining']);
+        self::assertSame('paid', $updated['status']);
     }
 
     public function test_voucher_can_select_purchase_days_and_preserves_unselected_older_debt(): void
@@ -1231,6 +1238,9 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(['2026-11-18' => 1000], $held['cutoffAmounts']->all());
         self::assertTrue($held['selectedPurchases']->isEmpty());
         self::assertSame(1000, $held['latest']['total']);
+        self::assertSame(1000, $held['latest']['reviewed_amount']);
+        self::assertSame(0, $held['latest']['remaining']);
+        self::assertSame('reviewed', $held['latest']['status']);
         $controller->saveVoucherReview($this->request($query + [
             'revision' => $held['revision'], 'review_id' => array_key_first($held['debtReviews']),
         ], 'accountant'), $sheets, $vouchers);

@@ -14,7 +14,7 @@ class CustomerDebtVouchers
     public const REVIEW_TYPES = ['review' => 'Chờ đối chiếu', 'discount' => 'Xem xét chiết khấu', 'recover' => 'Thu hồi sau'];
     public const TYPES = ['receipt' => 'Phiếu thu', 'payment-request' => 'Đề nghị thanh toán'];
 
-    public const STATUSES = ['unpaid' => 'Chưa thanh toán', 'partial' => 'Thanh toán một phần', 'paid' => 'Đã thanh toán', 'settled' => 'Đã tất toán'];
+    public const STATUSES = ['unpaid' => 'Chưa thanh toán', 'partial' => 'Thanh toán một phần', 'paid' => 'Đã thanh toán', 'settled' => 'Đã tất toán', 'reviewed' => 'Đã khoanh đủ'];
 
     private function prefix(array $customer): string
     {
@@ -65,8 +65,9 @@ class CustomerDebtVouchers
         // Older vouchers saved selected carry dates without per-day amounts.
         $legacyDays = $rows->contains(fn ($row) => !empty($row['carried_purchase_days']))
             ? $this->purchaseDays($customer, collect(), applyReviews: false) : collect();
+        $currentDays = $rows->isNotEmpty() ? $this->purchaseDays($customer, collect()) : collect();
 
-        return $rows->map(function ($row) use ($legacyDays) {
+        return $rows->map(function ($row) use ($legacyDays, $currentDays) {
             if (!empty($row['carried_purchase_days'])) {
                 foreach (array_keys($row['carried_purchase_days']) as $date) {
                     $row['purchase_days'][$date] ??= max(0, $legacyDays->get($date)['remaining'] ?? 0);
@@ -76,10 +77,28 @@ class CustomerDebtVouchers
                 $row['by_purchase_days'] = true;
             }
             $total = $row['new_amount'];
-            $remaining = max(0, $total - $row['paid']);
+            $reviewed = 0;
+            $remaining = $total;
+            foreach ($row['purchase_days'] ?? [] as $date => $amount) {
+                if ($day = $currentDays->get($date)) {
+                    $allocated = max(0, $amount - max(0, $day['remaining']));
+                    $reviewed += min($day['held'], $allocated);
+                    $remaining -= $allocated;
+                }
+            }
+            if (empty($row['purchase_days']) && !empty($row['through'])) {
+                $cutoffDays = $currentDays->where('date', '<=', $row['through']);
+                if ($cutoffDays->isNotEmpty()) {
+                    $remaining = min($total, $cutoffDays->where('remaining', '>', 0)->sum('remaining'));
+                }
+            }
+            $remaining = max(0, $remaining);
             $row['total'] = $total;
+            $row['reviewed_amount'] = $reviewed;
             $row['remaining'] = $remaining;
-            $row['status'] = $total === 0 ? 'settled' : ($remaining === 0 ? 'paid' : ($row['paid'] > 0 ? 'partial' : 'unpaid'));
+            $row['daily_allocated'] = max(0, $total - $row['remaining'] - $reviewed);
+            $row['status'] = $total === 0 ? 'settled'
+                : ($remaining === 0 ? ($reviewed > 0 ? 'reviewed' : 'paid') : ($remaining < $total ? 'partial' : 'unpaid'));
 
             return $row;
         });

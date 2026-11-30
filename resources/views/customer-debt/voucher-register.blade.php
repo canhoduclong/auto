@@ -97,7 +97,7 @@
                 <input type="number" class="form-control" value="{{ $editing['new_amount'] ?? '' }}" readonly data-voucher-amount>
             </label>
             <label class="col-sm-6">
-                <span class="form-label">Tổng tiền công ty đã nhận cho phiếu này (đ)</span>
+                <span class="form-label">Tiền xác nhận trên phiếu thu (đ)</span>
                 <input id="debt-voucher-paid" name="paid" type="number" min="0" max="999999999999999" step="1" class="form-control" value="{{ old('paid', $editing['paid'] ?? 0) }}" required>
             </label>
             <label class="col-sm-6">
@@ -142,7 +142,7 @@
             <thead><tr>
                 <th scope="col">Số phiếu</th><th scope="col">Ngày tạo phiếu</th><th scope="col">Ngày mua / chốt</th><th scope="col">Trạng thái</th>
                 <th scope="col" class="text-end">Phải thu</th>
-                <th scope="col" class="text-end">Đã thu</th><th scope="col" class="text-end">Còn lại</th>
+                <th scope="col" class="text-end">Đã xác nhận</th><th scope="col" class="text-end">Còn phải thu</th>
                 <th scope="col">Chứng từ</th><th scope="col">Thao tác</th>
             </tr></thead>
             <tbody>
