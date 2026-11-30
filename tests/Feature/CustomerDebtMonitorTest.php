@@ -1235,6 +1235,7 @@ class CustomerDebtMonitorTest extends TestCase
             'revision' => $held['revision'], 'review_id' => array_key_first($held['debtReviews']),
         ], 'accountant'), $sheets, $vouchers);
         self::assertSame(0, $register()['heldAmount']);
+        self::assertSame([], $register()['debtReviews']);
         self::assertSame(2000, $register()['cutoffAmounts']->sum());
     }
 

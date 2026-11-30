@@ -33,13 +33,6 @@
                         @if($day['held'] > 0)
                             <div class="small text-warning">Đã khoanh {{ $currency($day['held']) }}</div>
                         @endif
-                        @if($day['selectable'])
-                            <label class="d-block small mb-1">
-                                <input type="checkbox" class="form-check-input" form="voucher-debt-review" name="review_dates[]" value="{{ $day['date'] }}"
-                                    @checked(in_array($day['date'], (array) old('review_dates', []), true))>
-                                Khoanh nợ
-                            </label>
-                        @endif
                         @if($day['previous_voucher'])
                             <div class="small text-muted">Phiếu {{ $day['previous_voucher']['number'] }}</div>
                         @endif

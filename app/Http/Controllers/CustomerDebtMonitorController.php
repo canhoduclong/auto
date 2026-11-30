@@ -125,7 +125,7 @@ class CustomerDebtMonitorController extends Controller
             $editPurchases = $editing && ($editing['by_purchase_days'] ?? !empty($editing['purchase_days']));
             $purchaseDays = $vouchers->purchaseDays($selected, $editPurchases ? $rows->except($editing['id']) : $rows);
             $heldAmount = $purchaseDays->sum('held');
-            $debtReviews = $vouchers->reviews($selected);
+            $activeDebtReviews = collect($vouchers->reviews($selected))->whereNull('released_at');
             if ($editPurchases) {
                 foreach ($editing['purchase_days'] as $date => $amount) {
                     if ($day = $purchaseDays->get($date)) {
@@ -149,8 +149,8 @@ class CustomerDebtMonitorController extends Controller
                 'totalReceivable' => max(0, collect($history)->where('date', '<=', $today)
                     ->sum(fn ($entry) => $service->movement($entry))),
                 'heldAmount' => $heldAmount,
-                'reviewTotal' => collect($debtReviews)->whereNull('released_at')->sum('amount'),
-                'debtReviews' => $debtReviews,
+                'reviewTotal' => $activeDebtReviews->sum('amount'),
+                'debtReviews' => $activeDebtReviews->all(),
                 'cutoffAmounts' => $editing ? [] : $purchaseDays->where('selectable', true)->pluck('remaining', 'date'),
                 'purchases' => new \Illuminate\Pagination\LengthAwarePaginator(
                     $purchaseDays->forPage($purchasePage, $purchaseSize)->values(), $purchaseDays->count(), $purchaseSize, $purchasePage,
