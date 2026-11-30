@@ -1280,6 +1280,19 @@ class CustomerDebtMonitorTest extends TestCase
         $detail = $controller->index($this->request(['system_customer' => 1, 'window' => 'all'], 'accountant'), $sheets)->getData();
         self::assertSame(500, $detail['purchases']->getCollection()->firstWhere('date', '2026-11-22')['allocation']['remaining']);
         self::assertSame('2026-11-22', $detail['allocation']['firstOpen']['date']);
+        $controller->saveVoucherReview($this->request($query + [
+            'revision' => $after['revision'], 'other_discount' => '1',
+            'review_amount' => 300, 'review_note' => 'Chiết khấu bổ sung',
+        ], 'accountant'), $sheets, $vouchers);
+        $discounted = $register();
+        self::assertSame(1000, $discounted['reviewTotal']);
+        self::assertSame(300, $discounted['discountTotal']);
+        self::assertSame(['2026-11-22' => 200], $discounted['cutoffAmounts']->all());
+        $controller->saveVoucherReview($this->request($query + [
+            'revision' => $discounted['revision'], 'other_discount' => '1',
+            'review_id' => array_key_first($discounted['otherDiscounts']),
+        ], 'accountant'), $sheets, $vouchers);
+        self::assertSame(500, $register()['purchaseTotals']['remaining']);
 
         $bill = array_replace($this->entry('CRM01', 'Chị Bình', 5), ['source_sheet' => 'nhatkybanhang']);
         $receipt = array_replace($bill, ['type' => 'payment']);

@@ -4,9 +4,11 @@
         Số còn phải thu theo các ngày mua <strong>{{ $currency($voucherRegister['purchaseTotals']['remaining']) }}</strong>.
         Bấm Khoanh nợ ở ngày đã đủ để đưa toàn bộ số phải thu của ngày đó vào danh sách.
     </p>
-    @foreach(['review', 'review_dates', 'review_amount', 'review_type', 'review_note'] as $field)
-        @error($field)<p class="text-danger small mb-1" role="alert">{{ $message }}</p>@enderror
-    @endforeach
+    @unless(old('other_discount'))
+        @foreach(['review', 'review_dates', 'review_amount', 'review_type', 'review_note'] as $field)
+            @error($field)<p class="text-danger small mb-1" role="alert">{{ $message }}</p>@enderror
+        @endforeach
+    @endunless
     @if($voucherRegister['debtReviews'])
         <div class="table-responsive mt-3">
             <table class="table table-sm align-middle mb-0">

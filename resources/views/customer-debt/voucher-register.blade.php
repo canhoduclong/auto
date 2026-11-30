@@ -19,6 +19,7 @@
     </div>
     <p class="small">Tổng công nợ cần thu <strong>{{ $currency($voucherRegister['totalReceivable']) }}</strong></p>
     @include('customer-debt.voucher-debt-review')
+    @include('customer-debt.voucher-other-discounts')
 
     @error('purchase_dates')
         <p class="alert alert-warning" role="alert">{{ $message }}</p>

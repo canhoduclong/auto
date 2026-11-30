@@ -11,10 +11,11 @@ use Illuminate\Validation\ValidationException;
 
 class CustomerDebtVouchers
 {
+    public const OTHER_DISCOUNT = 'other_discount';
     public const REVIEW_TYPES = ['review' => 'Chờ đối chiếu', 'discount' => 'Xem xét chiết khấu', 'recover' => 'Thu hồi sau'];
     public const TYPES = ['receipt' => 'Phiếu thu', 'payment-request' => 'Đề nghị thanh toán'];
 
-    public const STATUSES = ['unpaid' => 'Chưa thanh toán', 'partial' => 'Thanh toán một phần', 'paid' => 'Đã thanh toán', 'settled' => 'Đã tất toán', 'reviewed' => 'Đã khoanh đủ'];
+    public const STATUSES = ['unpaid' => 'Chưa thanh toán', 'partial' => 'Thanh toán một phần', 'paid' => 'Đã thanh toán', 'settled' => 'Đã tất toán', 'reviewed' => 'Đã phân bổ đủ'];
 
     private function prefix(array $customer): string
     {
@@ -145,6 +146,7 @@ class CustomerDebtVouchers
         if (isset($data['review_id'])) {
             $id = $data['review_id'];
             abort_unless(isset($reviews[$id]) && !isset($reviews[$id]['released_at']), 404);
+            abort_unless(($reviews[$id]['type'] === self::OTHER_DISCOUNT) === !empty($data['other_discount']), 404);
             $reviews[$id]['released_at'] = now()->toIso8601String();
             $reviews[$id]['released_by'] = $actor;
         } elseif (isset($data['review_date'])) {
@@ -158,10 +160,17 @@ class CustomerDebtVouchers
                 'note' => 'Chờ xác nhận khoản đã phân bổ đủ', 'created_at' => now()->toIso8601String(), 'created_by' => $actor,
             ];
         } else {
-            $dates = $data['review_dates'];
-            $openDays = $this->purchaseDays($customer, $rows)->only($dates)->where('selectable', true)->sortKeys();
+            $isDiscount = !empty($data['other_discount']);
+            $dates = $data['review_dates'] ?? [];
+            $openDays = $this->purchaseDays($customer, $rows)->where('selectable', true)->sortKeys();
+            if (!$isDiscount) {
+                $openDays = $openDays->only($dates);
+            }
             $amount = (int) $data['review_amount'];
-            if ($openDays->count() !== count($dates) || $amount > $openDays->sum('remaining')) {
+            if ((!$isDiscount && $openDays->count() !== count($dates)) || $amount > $openDays->sum('remaining')) {
+                if ($isDiscount) {
+                    throw ValidationException::withMessages(['review_amount' => 'Chiết khấu không được vượt tổng số còn phải thu.']);
+                }
                 throw ValidationException::withMessages(['review_amount' => 'Chọn ngày mua còn phải thu và nhập số tiền không vượt số còn lại của các ngày đã chọn.']);
             }
             $left = $amount;
@@ -175,7 +184,7 @@ class CustomerDebtVouchers
                 $left -= $applied;
             }
             $reviews[(string) Str::uuid()] = [
-                'amount' => $amount, 'days' => $allocations, 'type' => $data['review_type'],
+                'amount' => $amount, 'days' => $allocations, 'type' => $isDiscount ? self::OTHER_DISCOUNT : $data['review_type'],
                 'note' => $data['review_note'], 'created_at' => now()->toIso8601String(), 'created_by' => $actor,
             ];
         }
@@ -192,15 +201,24 @@ class CustomerDebtVouchers
         $policy = $customer['policy'];
         $allocator = app(CustomerDebtPaymentAllocation::class);
         $heldByDate = $applyReviews ? $this->reviewCredits($customer) : [];
+        $discountByDate = [];
+        foreach ($applyReviews ? $this->reviews($customer) : [] as $review) {
+            if ($review['type'] === self::OTHER_DISCOUNT && !isset($review['released_at'])) {
+                foreach ($review['days'] as $date => $amount) {
+                    $discountByDate[$date] = ($discountByDate[$date] ?? 0) + $amount;
+                }
+            }
+        }
         $allocations = $allocator->reconcile($entries->values()->all(), $policy['settlement_method'], $customer['customer_id'],
             array_filter($policy['settlement_changes'], fn ($date) => $date <= $today, ARRAY_FILTER_USE_KEY),
             app(CustomerDebtManualAllocationService::class)->records($customer), reviewCredits: $heldByDate);
 
         return $entries->where('type', 'sale')->groupBy('date')->sortKeysDesc()
-            ->map(function ($sales, $date) use ($allocator, $allocations, $rows, $heldByDate) {
+            ->map(function ($sales, $date) use ($allocator, $allocations, $rows, $heldByDate, $discountByDate) {
                 $lines = $sales->map(fn ($entry) => $allocations['lines'][$allocator->key($entry)]);
                 $remaining = (int) $lines->sum('remaining');
                 $held = (int) $lines->sum('held');
+                $discount = max(0, $held - (($heldByDate[$date] ?? 0) - ($discountByDate[$date] ?? 0)));
                 $due = (int) $lines->sum('amount');
                 $paid = (int) $lines->sum('paid');
                 $previousVoucher = $rows->last(fn ($row) => isset($row['purchase_days'][$date])
@@ -213,6 +231,7 @@ class CustomerDebtVouchers
                     'paid' => $paid,
                     'remaining' => $remaining,
                     'held' => $held,
+                    'discount' => $discount,
                     'can_review_paid' => !isset($heldByDate[$date]) && $due > 0 && $remaining <= 0 && $paid >= $due,
                     'count' => $sales->count(),
                     'covered' => $previousVoucher !== null,

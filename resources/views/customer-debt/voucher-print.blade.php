@@ -20,7 +20,7 @@
     $summaryLabels = [
         'total' => $collectionReceipt ? 'Tổng cộng' : ($receipt ? 'Tổng phải thu' : 'Tổng tiền'),
         'daily_allocated' => 'Thanh toán đã phân bổ',
-        'reviewed_amount' => 'Áp từ công nợ cần xác định',
+        'reviewed_amount' => 'Công nợ cần xác định / Chiết khấu khác',
     ];
     if (!$collectionReceipt && $receipt) {
         $summaryLabels['remaining'] = 'Số tiền Thu';

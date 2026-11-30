@@ -14,11 +14,11 @@
     <div class="border-top px-3 py-2 small">
         <div class="d-flex flex-wrap gap-3">
             <span>Phải thu <strong>{{ $currency($totals['due']) }}</strong></span>
-            <span>Thanh toán <strong>{{ $currency($totals['payments'] + $voucherRegister['reviewTotal']) }}</strong></span>
+            <span>Thanh toán <strong>{{ $currency($totals['payments'] + $voucherRegister['reviewTotal'] + $voucherRegister['discountTotal']) }}</strong></span>
             <span>Đã phân bổ <strong>{{ $currency($totals['allocated']) }}</strong></span>
             <span>Còn phải thu <strong>{{ $currency($totals['remaining']) }}</strong></span>
         </div>
-        <div class="text-muted mt-1">Thanh toán = Thanh toán ghi nhận {{ $currency($totals['payments']) }} + Công nợ cần xác định {{ $currency($voucherRegister['reviewTotal']) }}</div>
+        <div class="text-muted mt-1">Thanh toán = Thanh toán ghi nhận {{ $currency($totals['payments']) }} + Công nợ cần xác định {{ $currency($voucherRegister['reviewTotal']) }} + Chiết khấu khác {{ $currency($voucherRegister['discountTotal']) }}</div>
     </div>
     <div class="table-responsive">
         <table class="table table-sm align-middle mb-0">
@@ -39,8 +39,11 @@
                     <td class="text-end text-nowrap">{{ $currency($day['due']) }}</td>
                     <td class="text-end text-nowrap">
                         {{ $currency($day['paid'] + $day['held']) }}
-                        @if($day['held'] > 0)
-                            <div class="small text-warning">Từ công nợ cần xác định {{ $currency($day['held']) }}</div>
+                        @if($day['held'] > $day['discount'])
+                            <div class="small text-warning">Từ công nợ cần xác định {{ $currency($day['held'] - $day['discount']) }}</div>
+                        @endif
+                        @if($day['discount'] > 0)
+                            <div class="small text-muted">Chiết khấu khác {{ $currency($day['discount']) }}</div>
                         @endif
                     </td>
                     <td class="text-end text-nowrap {{ $day['remaining'] > 0 ? 'text-danger' : '' }}">{{ $currency($day['remaining']) }}</td>
@@ -53,7 +56,7 @@
                                 data-voucher-date="{{ $day['date'] }}" data-amount="{{ $day['remaining'] }}"
                                 aria-label="Thêm ngày {{ $label }} vào phiếu" aria-pressed="false">Thêm</button>
                         @elseif(!$day['selectable'])
-                            <span class="small text-muted">{{ $day['held'] > 0 ? 'Tạm ngưng thu' : 'Đã đủ' }}</span>
+                            <span class="small text-muted">{{ $day['held'] > $day['discount'] ? 'Tạm ngưng thu' : 'Đã đủ' }}</span>
                             @if($day['can_review_paid'])
                                 <form method="POST" action="{{ route('customer-debt.vouchers.debt-review') }}" class="d-inline">
                                     @csrf

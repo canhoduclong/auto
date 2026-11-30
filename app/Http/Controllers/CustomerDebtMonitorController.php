@@ -127,6 +127,8 @@ class CustomerDebtMonitorController extends Controller
             $purchaseDays = $vouchers->purchaseDays($selected, $editPurchases ? $rows->except($editing['id']) : $rows);
             $heldAmount = $purchaseDays->sum('held');
             $activeDebtReviews = collect($vouchers->reviews($selected))->whereNull('released_at');
+            $otherDiscounts = $activeDebtReviews->where('type', CustomerDebtVouchers::OTHER_DISCOUNT);
+            $activeDebtReviews = $activeDebtReviews->except($otherDiscounts->keys()->all());
             $ledgerEntries = collect($history)->where('date', '<=', $today);
             $purchaseSize = (int) ($data['voucher_purchases_size'] ?? 20);
             $purchasePage = (int) ($data['voucher_purchases_page'] ?? 1);
@@ -150,6 +152,8 @@ class CustomerDebtMonitorController extends Controller
                 'heldAmount' => $heldAmount,
                 'reviewTotal' => $activeDebtReviews->sum('amount'),
                 'debtReviews' => $activeDebtReviews->all(),
+                'otherDiscounts' => $otherDiscounts->all(),
+                'discountTotal' => $otherDiscounts->sum('amount'),
                 'cutoffAmounts' => $editing ? [] : $purchaseDays->where('selectable', true)->pluck('remaining', 'date'),
                 'purchases' => new \Illuminate\Pagination\LengthAwarePaginator(
                     $purchaseDays->forPage($purchasePage, $purchaseSize)->values(), $purchaseDays->count(), $purchaseSize, $purchasePage,
@@ -518,11 +522,12 @@ class CustomerDebtMonitorController extends Controller
         abort_unless($request->user()->canManageCustomerDebt(), 403);
         $data = $request->validate($this->detailCustomerRules() + [
             'review_id' => 'nullable|uuid',
+            'other_discount' => 'nullable|in:1',
             'review_date' => 'nullable|date_format:Y-m-d|before_or_equal:today',
-            'review_dates' => 'required_without_all:review_id,review_date|array|list|min:1|max:100',
+            'review_dates' => 'required_without_all:review_id,review_date,other_discount|array|list|min:1|max:100',
             'review_dates.*' => 'required|date_format:Y-m-d|distinct',
             'review_amount' => 'required_without_all:review_id,review_date|integer|min:1|max:999999999999999',
-            'review_type' => 'required_without_all:review_id,review_date|in:review,discount,recover',
+            'review_type' => 'required_without_all:review_id,review_date,other_discount|in:review,discount,recover',
             'review_note' => 'required_without_all:review_id,review_date|string|max:1000',
         ]);
         Cache::lock('customer-debt-load', 60)->block(5, function () use ($request, $sheets, $vouchers, $data) {
@@ -531,7 +536,11 @@ class CustomerDebtMonitorController extends Controller
                 $vouchers->saveReview($customer, $data, $request->user()->id));
         });
 
-        return back()->with('success', isset($data['review_id']) ? 'Đã bỏ khoanh công nợ.' : 'Đã khoanh công nợ cần xác định.');
+        $message = !empty($data['other_discount'])
+            ? (isset($data['review_id']) ? 'Đã gỡ chiết khấu.' : 'Đã ghi nhận chiết khấu.')
+            : (isset($data['review_id']) ? 'Đã bỏ khoanh công nợ.' : 'Đã khoanh công nợ cần xác định.');
+
+        return back()->with('success', $message);
     }
 
     public function voidVoucher(Request $request, string $voucher, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers)
