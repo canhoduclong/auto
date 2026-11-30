@@ -124,7 +124,6 @@ class CustomerDebtMonitorController extends Controller
             $latest = $rows->last();
             $editPurchases = $editing && ($editing['by_purchase_days'] ?? !empty($editing['purchase_days']));
             $purchaseDays = $vouchers->purchaseDays($selected, $editPurchases ? $rows->except($editing['id']) : $rows);
-            $carriedDates = array_fill_keys(array_keys($editing['carried_purchase_days'] ?? []), 0);
             if ($editPurchases) {
                 foreach ($editing['purchase_days'] as $date => $amount) {
                     if ($day = $purchaseDays->get($date)) {
@@ -134,7 +133,7 @@ class CustomerDebtMonitorController extends Controller
             }
             $purchaseSize = (int) ($data['voucher_purchases_size'] ?? 20);
             $purchasePage = (int) ($data['voucher_purchases_page'] ?? 1);
-            $selectedDates = array_filter((array) $request->old('purchase_dates', $data['voucher_selected'] ?? array_keys(($editing['purchase_days'] ?? []) + $carriedDates)), 'is_string');
+            $selectedDates = array_filter((array) $request->old('purchase_dates', $data['voucher_selected'] ?? array_keys($editing['purchase_days'] ?? [])), 'is_string');
             if ($editPurchases && $request->old('edit_purchase_days')) {
                 $selectedDates = array_filter((array) $request->old('purchase_dates', []), 'is_string');
             }
@@ -144,20 +143,17 @@ class CustomerDebtMonitorController extends Controller
                     ['path' => $request->url(), 'pageName' => 'voucher_page', 'query' => $request->except(['voucher_page', 'edit_voucher', 'new_voucher']), 'fragment' => 'debt-vouchers']
                 ),
                 'latest' => $latest,
-                'suggested' => $vouchers->suggestedAmount($selected, $rows, $today),
+                'cutoffAmounts' => $editing ? [] : $purchaseDays->where('selectable', true)->pluck('remaining', 'date'),
                 'purchases' => new \Illuminate\Pagination\LengthAwarePaginator(
                     $purchaseDays->forPage($purchasePage, $purchaseSize)->values(), $purchaseDays->count(), $purchaseSize, $purchasePage,
                     ['path' => $request->url(), 'pageName' => 'voucher_purchases_page', 'query' => $request->except('voucher_purchases_page'), 'fragment' => 'debt-voucher-purchases']
                 ),
                 'editPurchases' => $editPurchases,
                 'transferDifferences' => $manualService->transferDifferences($selected),
-                'purchaseChoices' => $editing ? [] : $purchaseDays->where('selectable', true)
+                'purchaseChoices' => $editing ? [] : $purchaseDays->where('selectable', true)->where('covered', false)
                     ->map(fn ($day) => array_intersect_key($day, array_flip(['date', 'count', 'remaining'])))->values(),
                 'selectedPurchases' => $purchaseDays->only($selectedDates)->where('selectable', true)->pluck('remaining', 'date')
-                    ->union(array_intersect_key($carriedDates, array_flip($selectedDates)))
-                    ->union(!$editing ? $purchaseDays->only($selectedDates)->where('carry_selectable', true)->map(fn () => 0) : [])
                     ->union($editPurchases ? array_intersect_key($editing['purchase_days'], array_flip($selectedDates)) : []),
-                'carriedDates' => $carriedDates,
                 'editing' => $editing,
                 'revision' => $vouchers->revision($selected, $rows),
             ];
@@ -465,6 +461,7 @@ class CustomerDebtMonitorController extends Controller
                 $days = $vouchers->purchaseDays($customer, $rows);
                 if (! hash_equals($vouchers->revision($customer, $rows), $data['revision'])
                     || ($days[$data['paid_date']]['covered'] ?? true)
+                    || ($days[$data['open_date']]['covered'] ?? true)
                     || ! ($days[$data['open_date']]['selectable'] ?? false)) {
                     throw \Illuminate\Validation\ValidationException::withMessages(['payment_transfer' => 'Dữ liệu đã thay đổi hoặc ngày mua đã vào phiếu. Vui lòng kiểm tra lại.']);
                 }
@@ -489,7 +486,6 @@ class CustomerDebtMonitorController extends Controller
                 'nullable', 'date_format:Y-m-d', 'before_or_equal:today',
             ],
             'number' => 'nullable|string|max:50',
-            'new_amount' => 'nullable|required_with:voucher_id|integer|min:0|max:999999999999999',
             'edit_purchase_days' => 'nullable|boolean',
             'purchase_dates' => ['nullable', 'array', 'list', 'max:100', Rule::prohibitedIf($request->filled('voucher_id') && ! $request->boolean('edit_purchase_days'))],
             'purchase_dates.*' => 'required|date_format:Y-m-d|distinct',
@@ -546,8 +542,9 @@ class CustomerDebtMonitorController extends Controller
         };
         $search = trim($filters['q'] ?? '');
         $searchTerm = \Illuminate\Support\Str::ascii($sheets->customerName($search));
-        $context = $this->resolveGroups($request, $sheets, voucherRead: true);
-        $customers = $context['customers']->map(fn ($customer) => ['customer_id' => $customer->id, 'name' => $customer->name])
+        $context = $this->debtContext($request, $sheets, voucherRead: true);
+        $customers = $context['customers']->map(fn ($customer) => $context['customerDebts'][$customer->id]
+            ?? ['customer_id' => $customer->id, 'name' => $customer->name, 'entries' => []])
             ->concat(collect($context['groups'])->map(fn ($group) => array_replace($group, ['customer_id' => null])));
         $matches = $vouchers->paymentRequests($customers)->map(fn ($row) => $row + [
             'issued_date' => \Carbon\Carbon::parse($row['created_at'])->timezone($timezone)->toDateString(),
@@ -613,12 +610,11 @@ class CustomerDebtMonitorController extends Controller
         abort_unless($canManage || ($printing && $request->user()->hasRole('warehouse')), 403);
         $query = $request->validate(array_diff_key($this->detailCustomerRules(), ['revision' => true]));
         if ($printing) {
-            $context = $this->resolveGroups($request, $sheets, voucherRead: true);
+            $context = $this->debtContext($request, $sheets, voucherRead: true);
             if (isset($query['system_customer'])) {
                 $system = $context['customers']->firstWhere('id', (int) $query['system_customer']);
                 abort_unless($system, 404);
-                $entries = collect($context['groups'])->where('customer_id', $system->id)->pluck('entries')->collapse()->all();
-                $customer = ['customer_id' => $system->id, 'name' => $system->name, 'entries' => $entries];
+                $customer = $context['customerDebts'][$system->id] ?? ['customer_id' => $system->id, 'name' => $system->name, 'entries' => []];
             } else {
                 $source = $context['groups'][$query['customer']] ?? null;
                 abort_unless($source, 404);
@@ -1023,9 +1019,9 @@ class CustomerDebtMonitorController extends Controller
         return response()->json(['message' => 'Đã cập nhật công nợ.', 'adjustment_id' => $record->id, 'new_balance' => (int) $record->new_balance, 'delta' => (int) $record->delta]);
     }
 
-    public function debtContext(Request $request, CustomerDebtSheetService $service): array
+    public function debtContext(Request $request, CustomerDebtSheetService $service, bool $voucherRead = false): array
     {
-        ['canLoad' => $canLoad, 'customers' => $customers, 'allowedIds' => $allowedIds, 'snapshot' => $snapshot, 'groups' => $groups] = $this->resolveGroups($request, $service);
+        ['canLoad' => $canLoad, 'customers' => $customers, 'allowedIds' => $allowedIds, 'snapshot' => $snapshot, 'groups' => $groups] = $this->resolveGroups($request, $service, $voucherRead);
         $byId = $customers->keyBy('id');
         $balanceService = app(CustomerDebtBalanceService::class);
         $groups = $balanceService->apply($groups, $customers, $allowedIds, $canLoad);

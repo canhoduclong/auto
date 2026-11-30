@@ -15,6 +15,8 @@
     $money = fn ($value) => number_format($value, 0, ',', '.').' đ';
     $printedAmount = $receipt && !$collectionReceipt ? $row['paid'] : $row['remaining'];
     $visibleAmount = fn ($amount) => (float) $amount !== 0.0;
+    $purchaseDates = array_keys($row['purchase_days'] ?? []);
+    $formatDate = fn ($date) => \Carbon\Carbon::parse($date)->format('d/m/Y');
     $summaryLabels = [
         'total' => $collectionReceipt ? 'Tổng cộng' : ($receipt ? 'Tổng phải thu' : 'Tổng tiền'),
         'paid' => 'Đã thu theo phiếu',
@@ -34,7 +36,12 @@
         <div class="voucher-body">
             <h1>{{ $paymentConfirmation ? 'Xác nhận đã nhận tiền' : \App\Services\CustomerDebtVouchers::TYPES[$row['type']] }}</h1>
             <div class="voucher-record-meta">
-                <span><strong>{{ $paymentConfirmation ? 'Tham chiếu phiếu thu' : 'Số phiếu' }}</strong> {{ $row['number'] }}</span>
+                <span>
+                    <strong>{{ $paymentConfirmation ? 'Tham chiếu phiếu thu' : 'Số phiếu' }}</strong> {{ $row['number'] }}
+                    @if(!$paymentConfirmation && $purchaseDates)
+                        (Từ: {{ $formatDate(min($purchaseDates)) }} - đến: {{ $formatDate(max($purchaseDates)) }})
+                    @endif
+                </span>
                 @if($linkedReceipt)
                     <span><strong>Đề nghị thanh toán</strong> {{ $row['request_number'] }}</span>
                     @if($paymentConfirmation && !empty($row['payment_recorded_at']))
@@ -55,17 +62,10 @@
             @if(!$receipt && !($row['by_purchase_days'] ?? !empty($row['purchase_days'])))
                 <p>Chốt công nợ đến {{ \Carbon\Carbon::parse($row['through'])->format('d/m/Y') }}</p>
             @endif
-            @if(!$paymentConfirmation && ($summaryLabels || $visibleAmount($row['carry']) || $visibleAmount($row['new_amount'])))
+            @if(!$paymentConfirmation && ($summaryLabels || $visibleAmount($row['new_amount'])))
                 <table class="voucher-record-table">
                     <thead><tr><th scope="col">Nội dung</th><th scope="col">Số tiền</th></tr></thead>
                     <tbody>
-                        @if($visibleAmount($row['carry']))
-                            <tr><td>Nợ chuyển từ phiếu trước
-                                @foreach($row['carried_purchase_days'] ?? [] as $date => $source)
-                                    <div>Mua hàng ngày {{ \Carbon\Carbon::parse($date)->format('d/m/Y') }} · Phiếu {{ $source['number'] }}</div>
-                                @endforeach
-                            </td><td>{{ $money($row['carry']) }}</td></tr>
-                        @endif
                         @forelse($row['purchase_days'] ?? [] as $date => $amount)
                             @if($visibleAmount($amount))
                                 <tr><td>Mua hàng ngày {{ \Carbon\Carbon::parse($date)->format('d/m/Y') }}</td><td>{{ $money($amount) }}</td></tr>

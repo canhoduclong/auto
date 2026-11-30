@@ -63,7 +63,7 @@
             <input type="hidden" name="revision" value="{{ $voucherRegister['revision'] }}">
             @if($editing)
                 <input type="hidden" name="voucher_id" value="{{ $editing['id'] }}">
-                <p class="small mb-0">{{ $types[$editing['type']] }} @unless($editPurchases) · Chốt đến {{ \Carbon\Carbon::parse($editing['through'])->format('d/m/Y') }} @endunless · Nợ chuyển sang {{ $currency($editing['carry']) }}</p>
+                <p class="small mb-0">{{ $types[$editing['type']] }} @unless($editPurchases) · Chốt đến {{ \Carbon\Carbon::parse($editing['through'])->format('d/m/Y') }} @endunless</p>
             @else
                 <label class="col-sm-6">
                     <span class="form-label">Loại phiếu</span>
@@ -75,7 +75,7 @@
                 </label>
                 <label class="col-sm-6" data-voucher-cutoff @if($selectedPurchases->isNotEmpty()) hidden @endif>
                     <span class="form-label">Chốt công nợ đến ngày</span>
-                    <input name="through" type="date" class="form-control" value="{{ old('through', $today) }}" min="{{ $latest['through'] ?? '' }}" max="{{ $today }}" required @disabled($selectedPurchases->isNotEmpty())>
+                    <input name="through" type="date" class="form-control" value="{{ old('through', $today) }}" max="{{ $today }}" required @disabled($selectedPurchases->isNotEmpty())>
                 </label>
             @endif
             <div class="col-12">
@@ -95,9 +95,8 @@
                 <input name="number" class="form-control" maxlength="50" value="{{ old('number', $editing['number'] ?? '') }}" placeholder="Tự cấp nếu để trống">
             </label>
             <label class="col-sm-6">
-                <span class="form-label">{{ $latest && (!$editing || $editing['sequence'] > 1) ? 'Công nợ phát sinh mới (đ)' : 'Công nợ đưa vào phiếu (đ)' }}</span>
-                <input name="new_amount" type="number" min="0" max="999999999999999" step="1" class="form-control"
-                    value="{{ old('new_amount', $editing['new_amount'] ?? '') }}" @required($editing) @readonly($editPurchases) placeholder="{{ $voucherRegister['suggested'] }}" data-voucher-amount>
+                <span class="form-label">Phải thu theo ngày mua đã chọn (đ)</span>
+                <input type="number" class="form-control" value="{{ $editing['new_amount'] ?? '' }}" readonly data-voucher-amount>
             </label>
             <label class="col-sm-6">
                 <span class="form-label">Tổng tiền công ty đã nhận cho phiếu này (đ)</span>
@@ -122,8 +121,7 @@
             </label>
             @if(!$editing)
                 <div class="col-12 small text-muted">
-                    Phiếu cộng công nợ phát sinh mới và số dư chuyển từ phiếu trước. Ngày mua đã có trên phiếu cũ được liệt kê trong phần nợ chuyển sang. Khi chưa chọn ngày mua, bạn có thể nhập công nợ hoặc để trống để lấy số liệu đến ngày chốt.
-                    Tiền thu sau ngày chốt phiếu đầu cần ghi vào sổ phiếu một lần để tính số còn phải thu, kể cả khi khoản thu đã có trên Google Sheet.
+                    Số phải thu lấy từ số còn lại sau phân bổ thanh toán của các ngày mua đã chọn. Khi chưa chọn ngày mua, phiếu lấy các ngày còn phải thu đến ngày chốt.
                 </div>
             @endif
             <div class="col-12 d-flex flex-wrap gap-2">
@@ -137,6 +135,7 @@
         </div>
     </div>
     @if($selectPurchases)
+        <script type="application/json" data-voucher-cutoff-amounts>@json($voucherRegister['cutoffAmounts'])</script>
         <script type="application/json" data-voucher-selected-data>{!! json_encode($selectedPurchases, JSON_HEX_TAG | JSON_THROW_ON_ERROR) !!}</script>
     @endif
 
@@ -144,7 +143,7 @@
         <table class="table table-sm align-middle">
             <thead><tr>
                 <th scope="col">Số phiếu</th><th scope="col">Ngày tạo phiếu</th><th scope="col">Ngày mua / chốt</th><th scope="col">Trạng thái</th>
-                <th scope="col" class="text-end">Nợ chuyển sang</th><th scope="col" class="text-end">Phải thu</th>
+                <th scope="col" class="text-end">Phải thu</th>
                 <th scope="col" class="text-end">Đã thu</th><th scope="col" class="text-end">Còn lại</th>
                 <th scope="col">Chứng từ</th><th scope="col">Thao tác</th>
             </tr></thead>
@@ -164,9 +163,7 @@
                     </td>
                     <td>
                         <span class="badge {{ ['paid' => 'bg-success', 'partial' => 'bg-warning text-dark', 'settled' => 'bg-secondary'][$row['status']] ?? 'bg-light text-dark' }}">{{ $row['status'] === 'settled' && ($row['by_purchase_days'] ?? false) && empty($row['purchase_days']) ? 'Chờ bổ sung Bill' : $statuses[$row['status']] }}</span>
-                        @if($row['id'] !== $latest['id'] && $row['remaining'] > 0)<div class="small text-muted">Số dư đã chuyển tiếp</div>@endif
                     </td>
-                    <td class="text-end text-nowrap">{{ $currency($row['carry']) }}</td>
                     <td class="text-end text-nowrap">{{ $currency($row['total']) }}</td>
                     <td class="text-end text-nowrap">{{ $currency($row['paid']) }}</td>
                     <td class="text-end text-nowrap">{{ $currency($row['remaining']) }}</td>
@@ -200,7 +197,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="10" class="text-muted">Chưa có phiếu trong danh sách này.</td></tr>
+                <tr><td colspan="9" class="text-muted">Chưa có phiếu trong danh sách này.</td></tr>
             @endforelse
             </tbody>
         </table>

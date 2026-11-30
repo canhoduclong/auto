@@ -30,19 +30,16 @@
                     <td class="text-end text-nowrap">{{ $currency($day['paid']) }}</td>
                     <td class="text-end text-nowrap {{ $day['remaining'] > 0 ? 'text-danger' : '' }}">{{ $currency($day['remaining']) }}</td>
                     <td class="text-nowrap">
-                        @if($day['covered'])
-                            <div class="small text-muted">Phiếu {{ $day['previous_voucher']['number'] ?? '' }}</div>
-                            @if((!$editing && $day['carry_selectable']) || isset($voucherRegister['carriedDates'][$day['date']]))
-                                <button type="button" class="btn btn-sm btn-outline-primary" data-voucher-date="{{ $day['date'] }}"
-                                    data-amount="0" data-carried-date aria-pressed="false">Thêm vào phiếu mới</button>
-                            @endif
-                        @elseif($day['selectable'] && $selectPurchases)
+                        @if($day['previous_voucher'])
+                            <div class="small text-muted">Phiếu {{ $day['previous_voucher']['number'] }}</div>
+                        @endif
+                        @if($day['selectable'] && $selectPurchases)
                             <button type="button" class="btn btn-sm btn-outline-primary"
                                 data-voucher-date="{{ $day['date'] }}" data-amount="{{ $day['remaining'] }}"
                                 aria-label="Thêm ngày {{ $label }} vào phiếu" aria-pressed="false">Thêm</button>
                         @elseif(!$day['selectable'])
                             <span class="small text-muted">Đã đủ</span>
-                            @if(!$editing && $day['paid'] > 0)
+                            @if(!$editing && !$day['covered'] && $day['paid'] > 0)
                                 <button type="button" class="btn btn-sm btn-link" data-voucher-transfer="{{ $day['date'] }}" data-paid="{{ $day['paid'] }}">Hoán đổi</button>
                             @endif
                         @endif
