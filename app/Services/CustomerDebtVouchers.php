@@ -242,20 +242,31 @@ class CustomerDebtVouchers
     }
 
     /** The caller holds the customer debt write lock. */
-    public function closePeriodic(array $customer, string $close, string $due, int $actor): ?array
+    public function closePeriodic(array $customer, string $close, string $due, int $actor, bool $scheduled = true): ?array
     {
-        $rows = $this->rows($customer);
-        if ($existing = $rows->firstWhere('cycle_close', $close)) {
-            return $existing;
+        $requests = $this->storedRows($customer)->whereNull('voided_at')->where('type', 'payment-request');
+        $timezone = config('app.display_timezone') ?: config('app.timezone');
+        $today = today($timezone)->toDateString();
+        if ($existing = $requests->last(fn ($row) => \Carbon\Carbon::parse($row['created_at'])->timezone($timezone)->toDateString() === $today)) {
+            return ['id' => $existing['id'], 'outcome' => 'existing_today'];
+        }
+        if (!$scheduled) {
+            return null;
+        }
+        if ($existing = $requests->firstWhere('cycle_close', $close)) {
+            return ['id' => $existing['id'], 'outcome' => 'existing_cycle'];
         }
         if ($this->purchaseDays($customer, collect())->where('date', '<=', $close)->where('selectable', true)->isEmpty()) {
             return null;
         }
 
-        return $this->save($customer, [
-            'revision' => $this->revision($customer, $rows), 'type' => 'payment-request', 'through' => $close,
+        $voucher = $this->save($customer, [
+            // Use the same computed values that the normal voucher editor validates.
+            'revision' => $this->revision($customer, $this->rows($customer)), 'type' => 'payment-request', 'through' => $close,
             'cycle_close' => $close, 'cycle_due' => $due, 'paid' => 0,
         ], $actor);
+
+        return ['id' => $voucher['id'], 'outcome' => 'created'];
     }
 
     /** The caller holds the customer debt write lock. */

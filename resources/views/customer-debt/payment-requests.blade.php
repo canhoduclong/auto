@@ -55,6 +55,8 @@
                         <td class="text-nowrap">{{ \Carbon\Carbon::parse($row['issued_date'])->format('d/m/Y') }}</td>
                         <td class="text-nowrap fw-semibold">{{ $row['number'] }}
                             @if(!empty($row['cycle_close']))<div class="small text-muted">Chốt {{ \Carbon\Carbon::parse($row['cycle_close'])->format('d/m/Y') }}</div>@endif
+                            @if($row['batch_outcome'] === 'existing_today')<div class="small text-muted">Đã có đề nghị hôm nay</div>@endif
+                            @if($row['batch_outcome'] === 'existing_cycle')<div class="small text-muted">Đã có phiếu kỳ này</div>@endif
                         </td>
                         <td>{{ $row['customer_name'] }}</td>
                         <td>{{ \App\Services\CustomerDebtVouchers::STATUSES[$row['status']] }}</td>

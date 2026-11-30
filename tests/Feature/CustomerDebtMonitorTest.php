@@ -1059,8 +1059,22 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(['2026-11-20' => 800], $row['purchase_days']);
         self::assertSame('2026-11-24', $row['cycle_close']);
         self::assertSame('2026-11-27', $row['cycle_due']);
-        $controller->closePeriodicVouchers($this->request(['cycle_close' => '2026-11-24', 'targets' => ['customer_2']], 'accountant'), $sheets, $vouchers, $policies);
-        self::assertSame(1, $controller->paymentRequests($this->request($batch, 'accountant'), $sheets, $vouchers)->getData()['rows']->total());
+        $query = ['system_customer' => 2, 'debt_section' => 'vouchers'];
+        $register = $controller->index($this->request($query, 'accountant'), $sheets)->getData()['voucherRegister'];
+        $controller->saveVoucher($this->request($query + [
+            'type' => 'payment-request', 'number' => 'DN-MANUAL', 'through' => '2026-11-25',
+            'paid' => 0, 'revision' => $register['revision'],
+        ], 'accountant'), $sheets, $vouchers);
+        $second = $controller->closePeriodicVouchers($this->request(['cycle_close' => '2026-11-24', 'targets' => ['customer_2']], 'accountant'), $sheets, $vouchers, $policies);
+        parse_str(parse_url($second->getTargetUrl(), PHP_URL_QUERY), $manualBatch);
+        $existing = $controller->paymentRequests($this->request($manualBatch, 'accountant'), $sheets, $vouchers)->getData()['rows'];
+        self::assertSame(1, $existing->total());
+        self::assertSame('DN-MANUAL', $existing->first()['number']);
+        self::assertSame('existing_today', $existing->first()['batch_outcome']);
+        self::assertSame(2, $controller->paymentRequests($this->request([], 'accountant'), $sheets, $vouchers)->getData()['rows']->total());
+        $original = $controller->paymentRequests($this->request($batch, 'accountant'), $sheets, $vouchers)->getData()['rows'];
+        self::assertSame(1, $original->total());
+        self::assertSame('existing_today', $original->first()['batch_outcome']);
         $print = $controller->paymentRequests(
             $this->request($batch + ['print_batch' => '1'], 'accountant'), $sheets, $vouchers
         )->getContent();

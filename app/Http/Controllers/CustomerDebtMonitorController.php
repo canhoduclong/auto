@@ -592,9 +592,10 @@ class CustomerDebtMonitorController extends Controller
             ->concat(collect($context['groups'])->map(fn ($group) => array_replace($group, ['customer_id' => null])));
         $matches = $vouchers->paymentRequests($customers)->map(fn ($row) => $row + [
             'issued_date' => \Carbon\Carbon::parse($row['created_at'])->timezone($timezone)->toDateString(),
+            'batch_outcome' => $batch['ids'][$row['id']] ?? null,
         ])->filter(fn ($row) => (! $from || $row['issued_date'] >= $from)
             && (! $to || $row['issued_date'] <= $to)
-            && (empty($filters['cycle_close']) || ($row['cycle_close'] ?? null) === $filters['cycle_close'])
+            && ($batch !== null || empty($filters['cycle_close']) || ($row['cycle_close'] ?? null) === $filters['cycle_close'])
             && ($batch === null || isset($batch['ids'][$row['id']]))
             && ($searchTerm === '' || str_contains(\Illuminate\Support\Str::ascii($sheets->customerName($row['customer_name'])), $searchTerm)))
             ->sortByDesc(fn ($row) => [$row['issued_date'], $row['created_at'], $row['id']])->values();
@@ -646,14 +647,10 @@ class CustomerDebtMonitorController extends Controller
                         return null;
                     }
                     [$scheduled, $due] = $policies->cycleDates($customer['policy'], $close);
-                    if (!$scheduled->isSameDay($close)) {
-                        return null;
-                    }
-
-                    return $vouchers->closePeriodic($customer, $close->toDateString(), $due->toDateString(), $request->user()->id);
+                    return $vouchers->closePeriodic($customer, $close->toDateString(), $due->toDateString(), $request->user()->id, $scheduled->isSameDay($close));
                 });
                 if ($result) {
-                    $ids[$result['id']] = true;
+                    $ids[$result['id']] = $result['outcome'];
                 }
             }
 
@@ -662,11 +659,14 @@ class CustomerDebtMonitorController extends Controller
 
         $batchId = (string) \Illuminate\Support\Str::uuid();
         Cache::put('periodic-voucher-batch:'.$request->user()->id.':'.$batchId, ['close' => $data['cycle_close'], 'ids' => $ids], now()->addHours(4));
-        $count = count($ids);
-        $skipped = count($targets) - $count;
+        $outcomes = array_count_values($ids);
+        $created = $outcomes['created'] ?? 0;
+        $existingToday = $outcomes['existing_today'] ?? 0;
+        $existingCycle = $outcomes['existing_cycle'] ?? 0;
+        $skipped = count($targets) - count($ids);
 
         return redirect()->route('customer-debt.payment-requests', ['cycle_close' => $data['cycle_close'], 'close_batch' => $batchId])
-            ->with('success', "Có {$count} bộ phiếu trong danh sách đã chọn. {$skipped} khách chưa đến lịch hoặc không có khoản đủ điều kiện chốt.");
+            ->with('success', "Lập mới {$created} bộ phiếu. {$existingToday} khách đã có đề nghị hôm nay, {$existingCycle} khách đã có phiếu kỳ này, {$skipped} khách chưa đủ điều kiện chốt.");
     }
 
     public function printVoucher(Request $request, string $voucher, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers)
