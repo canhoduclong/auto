@@ -127,14 +127,7 @@ class CustomerDebtMonitorController extends Controller
             $purchaseDays = $vouchers->purchaseDays($selected, $editPurchases ? $rows->except($editing['id']) : $rows);
             $heldAmount = $purchaseDays->sum('held');
             $activeDebtReviews = collect($vouchers->reviews($selected))->whereNull('released_at');
-            if ($editPurchases) {
-                foreach ($editing['purchase_days'] as $date => $amount) {
-                    if ($day = $purchaseDays->get($date)) {
-                        $remaining = $reviewCredits !== [] ? min($amount, max(0, $day['remaining'])) : $amount;
-                        $purchaseDays->put($date, array_replace($day, ['covered' => false, 'selectable' => $remaining > 0, 'remaining' => $remaining]));
-                    }
-                }
-            }
+            $ledgerEntries = collect($history)->where('date', '<=', $today);
             $purchaseSize = (int) ($data['voucher_purchases_size'] ?? 20);
             $purchasePage = (int) ($data['voucher_purchases_page'] ?? 1);
             $selectedDates = array_filter((array) $request->old('purchase_dates', $data['voucher_selected'] ?? array_keys($editing['purchase_days'] ?? [])), 'is_string');
@@ -147,8 +140,13 @@ class CustomerDebtMonitorController extends Controller
                     ['path' => $request->url(), 'pageName' => 'voucher_page', 'query' => $request->except(['voucher_page', 'edit_voucher', 'new_voucher']), 'fragment' => 'debt-vouchers']
                 ),
                 'latest' => $latest,
-                'totalReceivable' => max(0, collect($history)->where('date', '<=', $today)
-                    ->sum(fn ($entry) => $service->movement($entry))),
+                'totalReceivable' => max(0, $ledgerEntries->sum(fn ($entry) => $service->movement($entry))),
+                'purchaseTotals' => [
+                    'due' => $purchaseDays->sum('due'),
+                    'payments' => $ledgerEntries->where('type', 'payment')->sum('amount'),
+                    'allocated' => $purchaseDays->sum('paid') + $heldAmount,
+                    'remaining' => $purchaseDays->where('selectable', true)->sum('remaining'),
+                ],
                 'heldAmount' => $heldAmount,
                 'reviewTotal' => $activeDebtReviews->sum('amount'),
                 'debtReviews' => $activeDebtReviews->all(),
@@ -161,8 +159,7 @@ class CustomerDebtMonitorController extends Controller
                 'transferDifferences' => $manualService->transferDifferences($selected),
                 'purchaseChoices' => $editing ? [] : $purchaseDays->where('selectable', true)->where('covered', false)
                     ->map(fn ($day) => array_intersect_key($day, array_flip(['date', 'count', 'remaining'])))->values(),
-                'selectedPurchases' => $purchaseDays->only($selectedDates)->where('selectable', true)->pluck('remaining', 'date')
-                    ->union($editPurchases ? array_intersect_key($editing['purchase_days'], array_flip($selectedDates), array_flip(array_diff($selectedDates, $purchaseDays->keys()->all()))) : []),
+                'selectedPurchases' => $purchaseDays->only($selectedDates)->where('selectable', true)->pluck('remaining', 'date'),
                 'editing' => $editing,
                 'revision' => $vouchers->revision($selected, $rows),
             ];

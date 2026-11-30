@@ -10,6 +10,16 @@
             </select>
         </div>
     </header>
+    @php($totals = $voucherRegister['purchaseTotals'])
+    <div class="border-top px-3 py-2 small">
+        <div class="d-flex flex-wrap gap-3">
+            <span>Phải thu <strong>{{ $currency($totals['due']) }}</strong></span>
+            <span>Thanh toán <strong>{{ $currency($totals['payments'] + $voucherRegister['reviewTotal']) }}</strong></span>
+            <span>Đã phân bổ <strong>{{ $currency($totals['allocated']) }}</strong></span>
+            <span>Còn phải thu <strong>{{ $currency($totals['remaining']) }}</strong></span>
+        </div>
+        <div class="text-muted mt-1">Thanh toán = Thanh toán ghi nhận {{ $currency($totals['payments']) }} + Công nợ cần xác định {{ $currency($voucherRegister['reviewTotal']) }}</div>
+    </div>
     <div class="table-responsive">
         <table class="table table-sm align-middle mb-0">
             <thead class="table-light"><tr>

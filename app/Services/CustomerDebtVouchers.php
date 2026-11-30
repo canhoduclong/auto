@@ -260,20 +260,11 @@ class CustomerDebtVouchers
             if (!$existing && $dates === []) {
                 $dates = $available->where('date', '<=', $through)->keys()->all();
             }
-            $retained = array_intersect_key($purchaseDays, array_flip($dates));
-            if ($this->reviewCredits($customer) !== []) {
-                foreach ($retained as $date => $amount) {
-                    if ($day = $allDays->get($date)) {
-                        $retained[$date] = min($amount, max(0, $day['remaining']));
-                    }
-                }
-            }
-            $addedDates = array_diff($dates, array_keys($retained));
-            $added = $available->only($addedDates);
-            if ($added->count() !== count($addedDates)) {
+            $addedDates = array_diff($dates, array_keys($purchaseDays));
+            if ($available->only($addedDates)->count() !== count($addedDates)) {
                 throw ValidationException::withMessages(['purchase_dates' => 'Có ngày hết số phải thu hoặc không còn trong danh sách mua hàng. Vui lòng kiểm tra lại.']);
             }
-            $purchaseDays = array_filter($retained + $added->pluck('remaining', 'date')->all());
+            $purchaseDays = $available->only($dates)->pluck('remaining', 'date')->all();
             ksort($purchaseDays);
             $byPurchaseDays = $editPurchaseDays || !empty($data['purchase_dates']);
             if ($dates !== []) {

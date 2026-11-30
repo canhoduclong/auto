@@ -1276,6 +1276,7 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(0, $days['2026-11-21']['remaining']);
         self::assertSame(500, $days['2026-11-22']['remaining']);
         self::assertSame(1500, $after['totalReceivable']);
+        self::assertSame(['due' => 3000, 'payments' => 1500, 'allocated' => 2500, 'remaining' => 500], $after['purchaseTotals']);
         $detail = $controller->index($this->request(['system_customer' => 1, 'window' => 'all'], 'accountant'), $sheets)->getData();
         self::assertSame(500, $detail['purchases']->getCollection()->firstWhere('date', '2026-11-22')['allocation']['remaining']);
         self::assertSame('2026-11-22', $detail['allocation']['firstOpen']['date']);

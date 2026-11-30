@@ -1,7 +1,7 @@
 <details class="border rounded p-3 mb-3" @if($voucherRegister['reviewTotal'] || $errors->hasAny(['review', 'review_dates', 'review_amount', 'review_type', 'review_note'])) open @endif>
     <summary class="fw-semibold">Công nợ cần xác định · {{ $currency($voucherRegister['reviewTotal']) }}</summary>
     <p class="small my-2">
-        Số cần thu ngoài khoản đang khoanh <strong>{{ $currency(max(0, $voucherRegister['totalReceivable'] - $voucherRegister['heldAmount'])) }}</strong>.
+        Số còn phải thu theo các ngày mua <strong>{{ $currency($voucherRegister['purchaseTotals']['remaining']) }}</strong>.
         Bấm Khoanh nợ ở ngày đã đủ để đưa toàn bộ số phải thu của ngày đó vào danh sách.
     </p>
     @foreach(['review', 'review_dates', 'review_amount', 'review_type', 'review_note'] as $field)
