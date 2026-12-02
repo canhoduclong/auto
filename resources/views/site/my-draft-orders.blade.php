@@ -571,7 +571,7 @@
                                                 </td>
                                                 <td class="text-center fw-bold draft-edit-size">{{ $selectedVariant?->size ?: rtrim(rtrim(number_format($editWeight, 3, '.', ''), '0'), '.') }}</td>
                                                 <td><input type="number" name="item_quantity" class="form-control form-control-sm draft-edit-quantity" min="1" value="{{ $editQuantity }}"></td>
-                                                <td class="text-center"><div class="draft-price-stepper"><button type="button" class="btn btn-sm js-draft-price-decrease">−</button><span class="draft-edit-price-value">{{ number_format($editPrice, 0, ',', '.') }}đ</span><button type="button" class="btn btn-sm js-draft-price-increase">+</button><input type="hidden" name="item_unit_price" value="{{ $editPrice }}"></div></td>
+                                                <td class="text-center"><div class="draft-price-stepper"><button type="button" class="btn btn-sm js-draft-price-decrease" aria-label="Giảm đơn giá 100 đồng" title="Giảm 100đ">−</button><span class="draft-edit-price-value">{{ number_format($editPrice, 0, ',', '.') }}đ</span><button type="button" class="btn btn-sm js-draft-price-increase" aria-label="Tăng đơn giá 100 đồng" title="Tăng 100đ">+</button><input type="hidden" name="item_unit_price" value="{{ $editPrice }}"></div></td>
                                                 <td class="text-end draft-edit-line-weight">{{ rtrim(rtrim(number_format($editQuantity * $editWeight, 3, ',', '.'), '0'), ',') }}kg</td>
                                                 <td class="text-end draft-edit-line-total">{{ number_format($editQuantity * $editWeight * $editPrice, 0, ',', '.') }}đ</td>
                                             </tr>
@@ -1383,7 +1383,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (priceButton) {
             const row = priceButton.closest('[data-draft-item]');
             const input = row.querySelector('[name="item_unit_price"]');
-            const step = priceButton.classList.contains('js-draft-price-increase') ? 1000 : -1000;
+            const step = priceButton.classList.contains('js-draft-price-increase') ? 100 : -100;
             input.value = Math.max(0, price(row) + step);
             updateDraftTotals(priceButton.closest('.draft-template-editor'));
             return;
