@@ -738,7 +738,7 @@
                                                         <input
                                                             type="number"
                                                             min="0"
-                                                            step="1000"
+                                                            step="any"
                                                             max="{{ $inputDiscountType === 'decrease' ? max($unitPrice - $minPrice, 0) : '' }}"
                                                             class="form-control form-control-sm checkout-discount-input"
                                                             name="item_discount[{{ $id }}]"

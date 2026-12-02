@@ -2620,9 +2620,9 @@
                                                                 </td>
                                                                 <td>
                                                                     <div class="monitor-edit-price-stepper">
-                                                                        <button type="button" class="btn btn-sm monitor-edit-price-decrease" aria-label="Giảm đơn giá 1.000 đồng" {{ $editSellingPrice <= $editMinPrice ? 'disabled' : '' }}>−</button>
+                                                                        <button type="button" class="btn btn-sm monitor-edit-price-decrease" aria-label="Giảm đơn giá 100 đồng" {{ $editSellingPrice <= $editMinPrice ? 'disabled' : '' }}>−</button>
                                                                         <span class="monitor-edit-price-value">{{ number_format($editSellingPrice, 0, ',', '.') }}đ</span>
-                                                                        <button type="button" class="btn btn-sm monitor-edit-price-increase" aria-label="Tăng đơn giá 1.000 đồng">+</button>
+                                                                        <button type="button" class="btn btn-sm monitor-edit-price-increase" aria-label="Tăng đơn giá 100 đồng">+</button>
                                                                     </div>
                                                                 </td>
                                                                 <td><input type="number" class="form-control form-control-sm monitor-edit-quantity" name="items[{{ $editIndex }}][quantity]" min="1" max="100000" value="{{ (int) $item->quantity }}" required></td>
@@ -3159,9 +3159,9 @@ document.addEventListener('click', async event => {
                     <td>${escapeHtml(item.size || '—')}</td>
                     <td class="monitor-sale-price">
                         <div class="monitor-price-stepper">
-                            <button type="button" class="btn btn-sm monitor-price-decrease" aria-label="Giảm đơn giá 1.000 đồng" title="Giảm 1.000đ" ${itemAdjustedPrice(item) <= item.minPrice ? 'disabled' : ''}>−</button>
+                            <button type="button" class="btn btn-sm monitor-price-decrease" aria-label="Giảm đơn giá 100 đồng" title="Giảm 100đ" ${itemAdjustedPrice(item) <= item.minPrice ? 'disabled' : ''}>−</button>
                             <span class="monitor-sale-price-value">${money(itemAdjustedPrice(item))}</span>
-                            <button type="button" class="btn btn-sm monitor-price-increase" aria-label="Tăng đơn giá 1.000 đồng" title="Tăng 1.000đ">+</button>
+                            <button type="button" class="btn btn-sm monitor-price-increase" aria-label="Tăng đơn giá 100 đồng" title="Tăng 100đ">+</button>
                         </div>
                     </td>
                     <td><input type="number" class="form-control form-control-sm monitor-item-quantity" min="1" max="100000" value="${item.quantity}"></td>
@@ -3373,7 +3373,7 @@ document.addEventListener('click', async event => {
             const item = selectedItems.get(Number(row.dataset.selectedVariant));
             if (!item) return;
 
-            const step = priceButton.classList.contains('monitor-price-increase') ? 1000 : -1000;
+            const step = priceButton.classList.contains('monitor-price-increase') ? 100 : -100;
             const adjustedPrice = Math.max(item.minPrice, itemAdjustedPrice(item) + step);
             item.discountType = adjustedPrice >= item.price ? 'increase' : 'decrease';
             item.discount = Math.abs(adjustedPrice - item.price);
@@ -3675,9 +3675,9 @@ document.addEventListener('click', async event => {
                     <input type="hidden" class="monitor-edit-discount" name="item_discount[${escapeHtml(variantId)}]" value="0">
                 </td>
                 <td><div class="monitor-edit-price-stepper">
-                    <button type="button" class="btn btn-sm monitor-edit-price-decrease" aria-label="Giảm đơn giá 1.000 đồng" ${price <= minPrice ? 'disabled' : ''}>−</button>
+                    <button type="button" class="btn btn-sm monitor-edit-price-decrease" aria-label="Giảm đơn giá 100 đồng" ${price <= minPrice ? 'disabled' : ''}>−</button>
                     <span class="monitor-edit-price-value">${money(price)}</span>
-                    <button type="button" class="btn btn-sm monitor-edit-price-increase" aria-label="Tăng đơn giá 1.000 đồng">+</button>
+                    <button type="button" class="btn btn-sm monitor-edit-price-increase" aria-label="Tăng đơn giá 100 đồng">+</button>
                 </div></td>
                 <td><input type="number" class="form-control form-control-sm monitor-edit-quantity" name="items[${nextIndex}][quantity]" min="1" max="100000" value="1" required></td>
                 <td><input type="number" class="form-control form-control-sm monitor-edit-weight" name="item_total_weight[${escapeHtml(variantId)}]" aria-label="Khối lượng tạm tính (kg)" min="0.001" max="99999999" step="0.001" value="${weight}" required></td>
@@ -3704,7 +3704,7 @@ document.addEventListener('click', async event => {
         const discountTypeInput = row.querySelector('.monitor-edit-discount-type');
         const adjustment = Math.max(0, Number(discountInput.value) || 0);
         const currentPrice = discountTypeInput.value === 'increase' ? basePrice + adjustment : basePrice - adjustment;
-        const step = priceButton.classList.contains('monitor-edit-price-increase') ? 1000 : -1000;
+        const step = priceButton.classList.contains('monitor-edit-price-increase') ? 100 : -100;
         const sellingPrice = Math.max(minPrice, currentPrice + step);
 
         discountTypeInput.value = sellingPrice > basePrice ? 'increase' : 'decrease';

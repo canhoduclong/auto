@@ -605,9 +605,9 @@
                                                 <td>{{ $variant?->size ?? '--' }}</td>
                                                 <td class="price text-center" data-price="{{ $basePrice }}" data-min-price="{{ $minPrice }}">
                                                     <div class="selling-price-stepper">
-                                                        <button type="button" class="btn btn-sm selling-price-decrease" aria-label="Giảm đơn giá 1.000 đồng" title="Giảm 1.000đ">−</button>
+                                                        <button type="button" class="btn btn-sm selling-price-decrease" aria-label="Giảm đơn giá 100 đồng" title="Giảm 100đ">−</button>
                                                         <span class="selling-price-value">{{ number_format($lineUnitPrice, 0, ',', '.') }}đ</span>
-                                                        <button type="button" class="btn btn-sm selling-price-increase" aria-label="Tăng đơn giá 1.000 đồng" title="Tăng 1.000đ">+</button>
+                                                        <button type="button" class="btn btn-sm selling-price-increase" aria-label="Tăng đơn giá 100 đồng" title="Tăng 100đ">+</button>
                                                     </div>
                                                     <input type="hidden" class="discount-type-input" name="item_discount_type[{{ $variant?->id }}]" value="{{ $unitDiscountType }}">
                                                     <input type="hidden" class="discount-input" name="item_discount[{{ $variant?->id }}]" value="{{ number_format($unitDiscount, 0, '.', '') }}">
@@ -1302,9 +1302,9 @@ document.addEventListener('DOMContentLoaded', function () {
             <td>${variantSize || variantSku}</td>
             <td class="price text-center" data-price="${variantPrice}" data-min-price="${variantMinPrice}">
                 <div class="selling-price-stepper">
-                    <button type="button" class="btn btn-sm selling-price-decrease" aria-label="Giảm đơn giá 1.000 đồng" title="Giảm 1.000đ">−</button>
+                    <button type="button" class="btn btn-sm selling-price-decrease" aria-label="Giảm đơn giá 100 đồng" title="Giảm 100đ">−</button>
                     <span class="selling-price-value">${formatMoney(variantPrice)}</span>
-                    <button type="button" class="btn btn-sm selling-price-increase" aria-label="Tăng đơn giá 1.000 đồng" title="Tăng 1.000đ">+</button>
+                    <button type="button" class="btn btn-sm selling-price-increase" aria-label="Tăng đơn giá 100 đồng" title="Tăng 100đ">+</button>
                 </div>
                 <input type="hidden" class="discount-type-input" name="item_discount_type[${variantId}]" value="decrease">
                 <input type="hidden" class="discount-input" name="item_discount[${variantId}]" value="0">
@@ -1383,7 +1383,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const currentPrice = discountTypeInput.value === 'increase'
                 ? basePrice + adjustment
                 : basePrice - adjustment;
-            const step = priceButton.classList.contains('selling-price-increase') ? 1000 : -1000;
+            const step = priceButton.classList.contains('selling-price-increase') ? 100 : -100;
             const sellingPrice = Math.max(minPrice, currentPrice + step);
 
             discountTypeInput.value = sellingPrice > basePrice ? 'increase' : 'decrease';
