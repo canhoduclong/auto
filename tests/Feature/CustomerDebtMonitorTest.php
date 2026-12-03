@@ -2208,6 +2208,31 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame([1, 2], $report()->pluck('customer_id')->all());
     }
 
+    public function test_report_combines_sort_columns_in_request_order(): void
+    {
+        $this->collectionClock('2026-11-18 14:00:00');
+        $sheets = $this->service([
+            array_replace($this->entry('CRM01', 'Chị Bình', 1), ['date' => '2026-11-15', 'amount' => 2000]),
+            array_replace($this->entry('KH02', 'Anh Hải', 2), ['date' => '2026-11-15', 'amount' => 1000]),
+            array_replace($this->entry('KH02', 'Anh Hải', 3), ['date' => '2026-11-16', 'type' => 'payment', 'amount' => 100]),
+        ]);
+        $controller = new \App\Http\Controllers\CustomerDebtReportController;
+        $report = fn (array $sortOrder) => $controller->index(
+            $this->request(['sort_order' => $sortOrder], 'admin'),
+            $sheets,
+            new \App\Services\CustomerDebtReportService,
+            new \App\Services\DebtCollectionService,
+        )->getData();
+
+        $purchaseFirst = ['days_without_purchase' => 'desc', 'balance' => 'desc', 'days_without_payment' => 'asc'];
+        $result = $report($purchaseFirst);
+        self::assertSame($purchaseFirst, $result['sortOrder']);
+        self::assertSame([1, 2], $result['rows']->pluck('customer_id')->all());
+
+        $paymentFirst = ['days_without_payment' => 'asc'] + $purchaseFirst;
+        self::assertSame([2, 1], $report($paymentFirst)['rows']->pluck('customer_id')->all());
+    }
+
     public function test_source_priority_moves_a_later_page_customer_to_top_and_survives_mapping(): void
     {
         $entries = [];

@@ -1,4 +1,87 @@
 (() => {
+    const sortPanel = document.querySelector('[data-report-sort]');
+    if (sortPanel) {
+        const list = sortPanel.querySelector('[data-sort-list]');
+        const add = sortPanel.querySelector('[data-sort-add]');
+        const rows = new Map(Array.from(list.children, row => [row.dataset.sortColumn, row]));
+        const activeRows = () => Array.from(list.children).filter(row => !row.hidden);
+        let draggedRow = null;
+
+        function refreshSortControls() {
+            const active = activeRows();
+            active.forEach((row, index) => {
+                row.querySelector('[data-sort-move="-1"]').disabled = index === 0;
+                row.querySelector('[data-sort-move="1"]').disabled = index === active.length - 1;
+            });
+            for (const option of add.options) {
+                if (option.value) option.disabled = !rows.get(option.value).hidden;
+            }
+            add.disabled = active.length === rows.size;
+        }
+
+        add.addEventListener('change', () => {
+            const row = rows.get(add.value);
+            if (!row) return;
+            row.hidden = false;
+            const direction = row.querySelector('select');
+            direction.disabled = false;
+            list.append(row);
+            add.value = '';
+            refreshSortControls();
+            direction.focus();
+        });
+
+        list.addEventListener('click', event => {
+            const button = event.target.closest('[data-sort-move], [data-sort-remove]');
+            if (!button) return;
+            const row = button.closest('[data-sort-column]');
+            if (button.hasAttribute('data-sort-remove')) {
+                row.hidden = true;
+                row.querySelector('select').disabled = true;
+                refreshSortControls();
+                add.focus();
+                return;
+            }
+
+            const active = activeRows();
+            const direction = Number(button.dataset.sortMove);
+            const neighbor = active[active.indexOf(row) + direction];
+            if (!neighbor) return;
+            if (direction < 0) neighbor.before(row);
+            else neighbor.after(row);
+            refreshSortControls();
+            (button.disabled ? row.querySelector('select') : button).focus();
+        });
+
+        list.addEventListener('dragstart', event => {
+            const handle = event.target.closest('[data-sort-handle]');
+            if (!handle) return;
+            draggedRow = handle.closest('[data-sort-column]');
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', draggedRow.dataset.sortColumn);
+        });
+        list.addEventListener('dragover', event => {
+            if (draggedRow && event.target.closest('[data-sort-column]')) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+            }
+        });
+        list.addEventListener('drop', event => {
+            const target = event.target.closest('[data-sort-column]');
+            if (!draggedRow || !target) return;
+            event.preventDefault();
+            if (target !== draggedRow) {
+                const bounds = target.getBoundingClientRect();
+                if (event.clientY < bounds.top + bounds.height / 2) target.before(draggedRow);
+                else target.after(draggedRow);
+                refreshSortControls();
+            }
+            draggedRow = null;
+        });
+        list.addEventListener('dragend', () => { draggedRow = null; });
+        refreshSortControls();
+    }
+
     const scope=document.getElementById('collection-scope');
     const toggleDates=()=>document.querySelectorAll('#collection-from,#collection-to').forEach(input=>{input.disabled=false;input.required=scope.value==='orders';});
     if (scope) { scope.addEventListener('change', toggleDates); toggleDates(); }

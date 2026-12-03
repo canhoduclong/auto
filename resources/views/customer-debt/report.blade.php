@@ -26,6 +26,12 @@
         @endforeach
     </nav>
     <form method="GET" class="debt-filters collection-filters"><input type="hidden" name="report_source" value="{{ $reportSource }}">
+        @foreach(request('sort_order', []) as $column => $direction)
+            <input type="hidden" name="sort_order[{{ $column }}]" value="{{ $direction }}">
+        @endforeach
+        @foreach(['sort', 'direction', 'per_page'] as $key)
+            @if(request()->filled($key))<input type="hidden" name="{{ $key }}" value="{{ request($key) }}">@endif
+        @endforeach
         @if(request('payment_mode') === 'cycle')<input type="hidden" name="payment_mode" value="cycle">@endif
         <div class="debt-filter-field"><label class="form-label" for="collection-scope">Phạm vi khách</label><select id="collection-scope" class="form-select" name="scope"><option value="all" @selected(request('scope','all')==='all')>Tất cả khách hàng</option><option value="orders" @selected(request('scope')==='orders')>{{ $reportSource === 'system' ? 'Có đơn đã đối soát' : 'Có mua hàng trên Sheet' }}</option></select></div>
         <div class="debt-filter-field"><label class="form-label" for="collection-from">Thống kê từ ngày</label><input id="collection-from" class="form-control" type="date" name="from" value="{{ request('from') }}"></div>
@@ -89,13 +95,63 @@
         </div>
         @endif
     </div>
-    @if(in_array(request('sort'), ['days_without_purchase', 'days_without_payment'], true))
-        <div class="small text-muted mb-2">Sắp xếp theo số ngày trên toàn bộ danh sách. Khách chưa có ngày giao dịch nằm cuối.</div>
-    @else
-        <div class="small text-muted mb-2">Khách đã nhắc hôm nay lên đầu. Trong mỗi nhóm, xếp theo số sao rồi theo cột đang chọn.</div>
-    @endif
+    <form method="GET" class="card mb-3 p-3" data-report-sort aria-labelledby="collection-sort-title">
+        @foreach(request()->except(['page', 'sort', 'direction', 'sort_order']) as $key => $value)
+            @if(is_scalar($value))<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endif
+        @endforeach
+        <h2 class="h6" id="collection-sort-title">Ưu tiên sắp xếp</h2>
+        <p class="small text-muted mb-2">Kéo thả hoặc dùng nút lên xuống. Tiêu chí sau được dùng khi giá trị ở tiêu chí trước bằng nhau.</p>
+        <ol class="mb-2 ps-4" data-sort-list>
+            @foreach(array_intersect_key($sortOrder, $sortColumns) + array_fill_keys(array_keys($sortColumns), 'desc') as $column => $direction)
+                <li class="mb-2" data-sort-column="{{ $column }}" @if(!isset($sortOrder[$column])) hidden @endif>
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <span draggable="true" class="text-muted" style="cursor: grab" data-sort-handle aria-hidden="true">⠿</span>
+                        <label for="collection-order-{{ $column }}">{{ $sortColumns[$column] }}</label>
+                        <select id="collection-order-{{ $column }}" class="form-select form-select-sm w-auto" name="sort_order[{{ $column }}]" @disabled(!isset($sortOrder[$column]))>
+                            <option value="desc" @selected($direction === 'desc')>Giảm dần</option>
+                            <option value="asc" @selected($direction === 'asc')>Tăng dần</option>
+                        </select>
+                        <button type="button" class="btn btn-sm btn-light" data-sort-move="-1" aria-label="Đưa {{ $sortColumns[$column] }} lên">↑</button>
+                        <button type="button" class="btn btn-sm btn-light" data-sort-move="1" aria-label="Đưa {{ $sortColumns[$column] }} xuống">↓</button>
+                        <button type="button" class="btn btn-sm btn-light" data-sort-remove aria-label="Bỏ tiêu chí {{ $sortColumns[$column] }}">Bỏ</button>
+                    </div>
+                </li>
+            @endforeach
+        </ol>
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            <select class="form-select form-select-sm w-auto" data-sort-add aria-label="Thêm tiêu chí">
+                <option value="">Thêm tiêu chí…</option>
+                @foreach($sortColumns as $column => $label)
+                    <option value="{{ $column }}" @disabled(isset($sortOrder[$column]))>{{ $label }}</option>
+                @endforeach
+            </select>
+            <button class="btn btn-primary btn-sm">Áp dụng sắp xếp</button>
+            <a class="btn btn-light btn-sm" href="{{ request()->fullUrlWithoutQuery(['sort_order', 'sort', 'direction', 'page']) }}">Về mặc định</a>
+        </div>
+        @if($customSort || in_array(request('sort'), ['days_without_purchase', 'days_without_payment'], true))
+            <p class="small text-muted mt-2 mb-0">Sắp xếp trên toàn bộ danh sách. Giá trị chưa có nằm cuối trong từng tiêu chí.</p>
+        @else
+            <p class="small text-muted mt-2 mb-0">Đang ưu tiên khách đã nhắc hôm nay và số sao. Bấm “Áp dụng sắp xếp” để ưu tiên theo thứ tự cột trong panel.</p>
+        @endif
+    </form>
     <div class="card"><div class="table-responsive"><table class="table table-hover collection-table collection-report-table"><thead><tr><th class="collection-select-column"><input type="checkbox" data-collection-select-all @disabled(!$canManageReport) aria-label="Chọn tất cả khách trên trang này"></th><th class="collection-compact">STT</th><th class="collection-compact">Mã KH</th><th class="collection-name">Tên khách hàng</th><th class="collection-negotiation">Chốt công nợ</th><th class="text-end">Ngưỡng cảnh báo</th><th class="text-end">Ngày cho nợ</th><th class="collection-compact">Sale</th><th class="text-end">Doanh thu</th><th class="text-end">Tặng</th><th class="text-end">Thanh toán</th>
-        @foreach(['balance'=>'Công nợ','days_without_purchase'=>'Chưa mua','days_without_payment'=>'Chưa thanh toán'] as $sort=>$label)<th class="text-end {{ $sort!=='balance' ? 'collection-days' : '' }}"><a class="debt-sort-link" href="{{ request()->fullUrlWithQuery(['sort'=>$sort,'direction'=>request('sort','balance')===$sort&&request('direction','desc')==='desc'?'asc':'desc','page'=>1]) }}">{{ $label }} <span aria-hidden="true">{{ request('sort','balance')===$sort?(request('direction','desc')==='desc'?'↓':'↑'):'↕' }}</span></a></th>@if($sort==='balance' && $hasPeriodFilter)<th class="text-end"><a class="debt-sort-link" title="{{ $reportSource === 'sheet' ? 'Nợ mới còn lại sau khi trừ thanh toán trong kỳ và tiền trả dư đầu kỳ' : 'Doanh thu − Tặng − Thanh toán + Điều chỉnh trong khoảng ngày đang lọc; số âm là giảm nợ' }}" href="{{ request()->fullUrlWithQuery(['sort'=>'period_increase','direction'=>request('sort')==='period_increase'&&request('direction','desc')==='desc'?'asc':'desc','page'=>1]) }}">Công nợ phát sinh <span aria-hidden="true">{{ request('sort')==='period_increase'?(request('direction','desc')==='desc'?'↓':'↑'):'↕' }}</span></a></th>@endif @endforeach
+        @foreach($sortColumns as $column => $label)
+            @php($rank = array_search($column, array_keys($sortOrder), true))
+            @php($direction = $sortOrder[$column] ?? null)
+            @php($nextDirection = $direction === 'desc' ? 'asc' : 'desc')
+            @php($sortQuery = $customSort
+                ? ['sort_order' => array_replace($sortOrder, [$column => $nextDirection])]
+                : ['sort' => $column, 'direction' => $nextDirection])
+            <th class="text-end {{ str_starts_with($column, 'days_') ? 'collection-days' : '' }}">
+                <a class="debt-sort-link"
+                    @if($column === 'period_increase')
+                        title="{{ $reportSource === 'sheet' ? 'Nợ mới còn lại sau khi trừ thanh toán trong kỳ và tiền trả dư đầu kỳ' : 'Doanh thu − Tặng − Thanh toán + Điều chỉnh trong khoảng ngày đang lọc; số âm là giảm nợ' }}"
+                    @endif
+                    href="{{ request()->fullUrlWithQuery($sortQuery + ['page' => 1]) }}">
+                    {{ $label }} <span aria-hidden="true">{{ $direction === 'desc' ? '↓' : ($direction === 'asc' ? '↑' : '↕') }}</span>@if($customSort && $rank !== false)<sup aria-label="Ưu tiên {{ $rank + 1 }}">{{ $rank + 1 }}</sup>@endif
+                </a>
+            </th>
+        @endforeach
         <th class="collection-status">Trạng thái</th><th class="collection-warnings">Cảnh báo</th><th class="collection-tools"><span class="visually-hidden">Thao tác</span></th></tr></thead><tbody>
         @forelse($rows as $debt)
         @php($reminderNote = \App\Services\DebtCollectionService::reminderNote((int) $debt['balance'], $debt['last_payment_date'], $debt['last_purchase_date']))
@@ -168,7 +224,7 @@
         </td></tr>
         @empty<tr><td colspan="{{ $hasPeriodFilter ? 18 : 17 }}" class="text-center text-muted py-4">Không có khách phù hợp với bộ lọc.</td></tr>@endforelse
         </tbody></table></div>
-        <div class="card-body collection-pagination">{{ $rows->links() }}<form method="GET">@foreach(request()->except(['page','per_page']) as $key=>$value)@if(is_scalar($value))<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endif @endforeach<select class="form-select form-select-sm" name="per_page" aria-label="Khách mỗi trang" onchange="this.form.submit()">@foreach([20,30,50,100,200,300] as $size)<option value="{{ $size }}" @selected((int)request('per_page',30)===$size)>{{ $size }} khách/trang</option>@endforeach</select></form></div>
+        <div class="card-body collection-pagination">{{ $rows->links() }}<form method="GET">@foreach(request()->except(['page','per_page']) as $key=>$value)@if(is_scalar($value))<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endif @endforeach@foreach(request('sort_order', []) as $column => $direction)<input type="hidden" name="sort_order[{{ $column }}]" value="{{ $direction }}">@endforeach<select class="form-select form-select-sm" name="per_page" aria-label="Khách mỗi trang" onchange="this.form.submit()">@foreach([20,30,50,100,200,300] as $size)<option value="{{ $size }}" @selected((int)request('per_page',30)===$size)>{{ $size }} khách/trang</option>@endforeach</select></form></div>
     </div>
     <details class="small text-muted mt-2"><summary>Cách đọc báo cáo</summary><p class="mt-2">Mỗi khách hệ thống hiển thị một dòng, gộp các mã nguồn đã ghép. Doanh thu, thanh toán và công nợ là tổng lịch sử nguồn; bộ lọc ngày và cột “Chưa mua” luôn dùng cùng nguồn đang chọn, không giới hạn số dư theo kỳ. Google Sheet dùng chung bản cập nhật với trang Thanh toán, lấy cột Thanh toán của nhatkybanhang và các khoản Thu – TTBH tại 5 tab dòng tiền; nguồn gồm {{ implode(', ', \App\Services\CustomerDebtSheetService::SETTLEMENT_TABS) }} theo khách đã ghép; khoản chưa xác định khách chỉ xuất hiện ở trang Thanh toán, chưa trừ công nợ. Bấm số tiền Thanh toán để đối chiếu từng khoản. Tổng trên báo cáo theo danh sách khách đang lọc; bộ lọc ngày chọn phạm vi khách có mua hàng khi chọn “Có mua hàng”; doanh thu và thanh toán trong phần Phát sinh trong kỳ chỉ cộng giao dịch có ngày trong khoảng thống kê. Cột Công nợ là số dư toàn lịch sử. Đơn hệ thống chỉ ghi nhận đơn đã đối soát xác nhận; doanh thu là giá trị được ghi nhận sau trả hàng / chi phí theo kế toán, thanh toán gồm phiếu đã duyệt và số đã thu trên đơn / đối soát theo số lớn nhất để tránh cộng trùng. Ngày mua hệ thống theo ngày giao, thiếu thì dùng ngày tạo; số đã thu tổng hợp thiếu phiếu không tự coi là khoản thu mới sau nhắc. Công nợ = doanh thu − tặng − thanh toán + điều chỉnh. Ngày chưa mua / chưa thanh toán tính từ giao dịch gần nhất; chưa có thanh toán hiển thị “Chưa có”.</p><p>Thanh toán được đối chiếu với bản dữ liệu tại lần nhắc, mỗi khoản chỉ ghi nhận cho một lần nhắc. Khoản Sheet cùng ngày nhắc, dòng thu bị sửa hoặc khoản thu hệ thống có số tổng hợp thiếu phiếu cần admin đối chiếu trong lịch sử. “Đạt” khi thu đủ mục tiêu; ngày hẹn dùng để phân biệt đúng hẹn / trễ hẹn. Đây là kết quả đối chiếu thanh toán, không khẳng định việc nhắc là nguyên nhân thanh toán. Bấm cập nhật Sheet để đánh giá với dữ liệu mới nhất.</p></details>
     @if($reportSource === 'sheet')
