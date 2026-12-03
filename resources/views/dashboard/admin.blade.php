@@ -392,10 +392,11 @@
                     </div>
                     <div class="card-body">
                         @forelse($ordersByStatus as $status)
-                            <div class="d-flex justify-content-between align-items-center mb-2">
-                                <span class="text-muted">{{ $status->status }}</span>
+                            <a href="{{ route('orders.index', ['status' => $status->status]) }}"
+                               class="d-flex justify-content-between align-items-center mb-2">
+                                <span>{{ $status->status }}</span>
                                 <span class="badge bg-primary">{{ number_format($status->total) }}</span>
-                            </div>
+                            </a>
                         @empty
                             <div class="text-muted">{{ __('dashboard.admin.no_status_data') }}</div>
                         @endforelse

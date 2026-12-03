@@ -15,6 +15,7 @@ enum OrderStatus: string {
 
 
     case Draft = 'draft';
+    case OrderPlaced = 'order_placed';
     case PendingManagerApproval = 'pending_manager_approval';
     case PendingDirectorApproval = 'pending_director_approval';
     case Approved = 'approved';
@@ -32,6 +33,7 @@ enum OrderStatus: string {
 
     case Unpaid = 'unpaid';
     case Completed = 'completed';
+    case Cancelled = 'cancelled';
 
     case PartiallyReturned = 'partially_returned';
     case FullyReturned = 'fully_returned';

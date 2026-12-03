@@ -93,6 +93,7 @@ return [
         'partial_paid_orders' => 'Don thanh toan mot phan',
     ],
     'statuses' => [
+        'order_placed' => 'Đã đặt đơn',
         'pending' => 'Cho xu ly',
         'pending_leader_approval' => 'Cho truong nhom duyet',
         'pending_manager_approval' => 'Cho quan ly duyet',

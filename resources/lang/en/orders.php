@@ -93,6 +93,7 @@ return [
         'partial_paid_orders' => 'Partially Paid Orders',
     ],
     'statuses' => [
+        'order_placed' => 'Order placed',
         'pending' => 'Pending',
         'pending_leader_approval' => 'Pending Leader Approval',
         'pending_manager_approval' => 'Pending Manager Approval',
