@@ -224,6 +224,13 @@
         .draft-automation-intro, .draft-automation-footer { flex-direction: column; }
     }
 .draft-vat-total-footer{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 12px;margin-top:6px}.draft-vat-total-footer>.draft-template-total,.draft-vat-total-footer>.draft-edit-total{margin-left:auto;flex:0 0 auto;width:auto}.draft-vat-total-footer>.monitor-vat-pending-note{flex:1;min-width:180px}
+    [data-order-unit-price] {
+        width: 105px;
+        border: 1px solid #cbd5e1;
+        border-radius: 0;
+        text-align: center;
+    }
+    [data-unit-price-feedback] { max-width: 205px; margin: 4px auto 0; }
 </style>
 @endpush
 
@@ -571,7 +578,14 @@
                                                 </td>
                                                 <td class="text-center fw-bold draft-edit-size">{{ $selectedVariant?->size ?: rtrim(rtrim(number_format($editWeight, 3, '.', ''), '0'), '.') }}</td>
                                                 <td><input type="number" name="item_quantity" class="form-control form-control-sm draft-edit-quantity" min="1" value="{{ $editQuantity }}"></td>
-                                                <td class="text-center"><div class="draft-price-stepper"><button type="button" class="btn btn-sm js-draft-price-decrease" aria-label="Giảm đơn giá 100 đồng" title="Giảm 100đ">−</button><span class="draft-edit-price-value">{{ number_format($editPrice, 0, ',', '.') }}đ</span><button type="button" class="btn btn-sm js-draft-price-increase" aria-label="Tăng đơn giá 100 đồng" title="Tăng 100đ">+</button><input type="hidden" name="item_unit_price" value="{{ $editPrice }}"></div></td>
+                                                <td class="text-center">
+                                                    <div class="draft-price-stepper">
+                                                        <button type="button" class="btn btn-sm js-draft-price-decrease" aria-label="Giảm đơn giá 100 đồng" title="Giảm 100đ">−</button>
+                                                        <input type="text" inputmode="numeric" aria-label="Đơn giá (đồng)" data-order-unit-price class="draft-edit-price-value" value="{{ $editPrice }}">
+                                                        <button type="button" class="btn btn-sm js-draft-price-increase" aria-label="Tăng đơn giá 100 đồng" title="Tăng 100đ">+</button>
+                                                        <input type="hidden" name="item_unit_price" value="{{ $editPrice }}">
+                                                    </div>
+                                                </td>
                                                 <td class="text-end draft-edit-line-weight">{{ rtrim(rtrim(number_format($editQuantity * $editWeight, 3, ',', '.'), '0'), ',') }}kg</td>
                                                 <td class="text-end draft-edit-line-total">{{ number_format($editQuantity * $editWeight * $editPrice, 0, ',', '.') }}đ</td>
                                             </tr>
@@ -795,6 +809,7 @@
 @once
 <script src="{{ asset('js/order-discount-money.js') }}?v={{ filemtime(public_path('js/order-discount-money.js')) }}"></script>
 @endonce
+<script src="{{ asset('js/order-unit-price.js') }}?v={{ filemtime(public_path('js/order-unit-price.js')) }}"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content || @json(csrf_token());
@@ -851,7 +866,7 @@ document.addEventListener('DOMContentLoaded', () => {
         editor.querySelectorAll('[data-draft-item]').forEach(row => {
             const lineWeight = quantity(row) * weight(row);
             const lineTotal = lineWeight * price(row);
-            row.querySelector('.draft-edit-price-value').textContent = money(price(row));
+            row.querySelector('.draft-edit-price-value').value = price(row);
             row.querySelector('.draft-edit-line-weight').textContent = `${new Intl.NumberFormat('vi-VN', {maximumFractionDigits: 3}).format(lineWeight)}kg`;
             row.querySelector('.draft-edit-line-total').textContent = money(lineTotal);
             total += lineTotal;
@@ -1141,6 +1156,21 @@ document.addEventListener('DOMContentLoaded', () => {
         editor?.scrollIntoView({behavior: 'smooth', block: 'start'});
         editor?.querySelector('[name="item_quantity"]')?.focus({preventScroll: true});
     };
+    function updateDraftUnitPrice(event) {
+        const control = event.type === 'change'
+            ? event.target.closest('.draft-edit-price-value')
+            : event.target.closest('.js-draft-price-decrease, .js-draft-price-increase');
+        if (!control) return;
+
+        const row = control.closest('[data-draft-item]');
+        const input = row.querySelector('[name="item_unit_price"]');
+        input.value = window.OrderUnitPrice.resolve(event, price(row), 0, 'js-draft-price-increase');
+        updateDraftTotals(control.closest('.draft-template-editor'));
+    }
+
+    document.addEventListener('click', updateDraftUnitPrice);
+    document.addEventListener('change', updateDraftUnitPrice);
+
     document.addEventListener('click', async event => {
         const customerPin = event.target.closest('.js-draft-customer-pin');
         if (customerPin) {
@@ -1377,15 +1407,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
             updateDraftTotals(editor);
-            return;
-        }
-        const priceButton = event.target.closest('.js-draft-price-decrease, .js-draft-price-increase');
-        if (priceButton) {
-            const row = priceButton.closest('[data-draft-item]');
-            const input = row.querySelector('[name="item_unit_price"]');
-            const step = priceButton.classList.contains('js-draft-price-increase') ? 100 : -100;
-            input.value = Math.max(0, price(row) + step);
-            updateDraftTotals(priceButton.closest('.draft-template-editor'));
             return;
         }
         const deleteButton = event.target.closest('.js-delete-draft');

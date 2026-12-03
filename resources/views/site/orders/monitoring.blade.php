@@ -1209,6 +1209,13 @@
 .monitor-customer-area[open] .monitor-area-arrow{transform:rotate(90deg)}
 .monitor-area-wards{padding-left:18px}
 .monitor-area-wards .monitor-filter-link{gap:8px;white-space:normal}
+    [data-order-unit-price] {
+        width: 105px;
+        border: 1px solid #cbd5e1;
+        border-radius: 0;
+        text-align: center;
+    }
+    [data-unit-price-feedback] { max-width: 205px; margin: 4px auto 0; }
 </style>
 @endpush
 
@@ -2621,7 +2628,7 @@
                                                                 <td>
                                                                     <div class="monitor-edit-price-stepper">
                                                                         <button type="button" class="btn btn-sm monitor-edit-price-decrease" aria-label="Giảm đơn giá 100 đồng" {{ $editSellingPrice <= $editMinPrice ? 'disabled' : '' }}>−</button>
-                                                                        <span class="monitor-edit-price-value">{{ number_format($editSellingPrice, 0, ',', '.') }}đ</span>
+                                                                        <input type="text" inputmode="numeric" aria-label="Đơn giá (đồng)" data-order-unit-price class="monitor-edit-price-value" value="{{ $editSellingPrice }}">
                                                                         <button type="button" class="btn btn-sm monitor-edit-price-increase" aria-label="Tăng đơn giá 100 đồng">+</button>
                                                                     </div>
                                                                 </td>
@@ -2924,6 +2931,7 @@
 @once
 <script src="{{ asset('js/order-discount-money.js') }}?v={{ filemtime(public_path('js/order-discount-money.js')) }}"></script>
 @endonce
+<script src="{{ asset('js/order-unit-price.js') }}?v={{ filemtime(public_path('js/order-unit-price.js')) }}"></script>
 <script>
 (() => {
     const sidebar = document.getElementById('monitorSidebar');
@@ -3160,7 +3168,7 @@ document.addEventListener('click', async event => {
                     <td class="monitor-sale-price">
                         <div class="monitor-price-stepper">
                             <button type="button" class="btn btn-sm monitor-price-decrease" aria-label="Giảm đơn giá 100 đồng" title="Giảm 100đ" ${itemAdjustedPrice(item) <= item.minPrice ? 'disabled' : ''}>−</button>
-                            <span class="monitor-sale-price-value">${money(itemAdjustedPrice(item))}</span>
+                            <input type="text" inputmode="numeric" aria-label="Đơn giá (đồng)" data-order-unit-price class="monitor-sale-price-value" value="${itemAdjustedPrice(item)}">
                             <button type="button" class="btn btn-sm monitor-price-increase" aria-label="Tăng đơn giá 100 đồng" title="Tăng 100đ">+</button>
                         </div>
                     </td>
@@ -3367,24 +3375,6 @@ document.addEventListener('click', async event => {
             return;
         }
 
-        const priceButton = event.target.closest('.monitor-price-decrease, .monitor-price-increase');
-        if (priceButton) {
-            const row = priceButton.closest('[data-selected-variant]');
-            const item = selectedItems.get(Number(row.dataset.selectedVariant));
-            if (!item) return;
-
-            const step = priceButton.classList.contains('monitor-price-increase') ? 100 : -100;
-            const adjustedPrice = Math.max(item.minPrice, itemAdjustedPrice(item) + step);
-            item.discountType = adjustedPrice >= item.price ? 'increase' : 'decrease';
-            item.discount = Math.abs(adjustedPrice - item.price);
-            if (item.discount === 0) item.discountType = 'decrease';
-
-            row.querySelector('.monitor-sale-price-value').textContent = money(adjustedPrice);
-            row.querySelector('.monitor-price-decrease').disabled = adjustedPrice <= item.minPrice;
-            row.querySelector('.monitor-item-line-total').textContent = money(itemLineTotal(item));
-            document.getElementById('monitorCreateTotal').textContent = money(itemsSubtotal());
-            return;
-        }
 
         const customerButton = event.target.closest('#monitorCustomerResults .select-customer-btn');
         if (customerButton) {
@@ -3566,7 +3556,7 @@ document.addEventListener('click', async event => {
             const lineTotal = sellingPrice * (row.dataset.pricedByKg === '1' ? estimatedWeight : quantity);
 
             if (quantityInput && Number(quantityInput.value) !== quantity) quantityInput.value = quantity;
-            row.querySelector('.monitor-edit-price-value').textContent = money(sellingPrice);
+            row.querySelector('.monitor-edit-price-value').value = sellingPrice;
             row.querySelector('.monitor-edit-line-total').textContent = money(lineTotal);
             row.querySelector('.monitor-edit-price-decrease').disabled = sellingPrice <= (Number(row.dataset.minPrice) || 0);
             total += lineTotal;
@@ -3676,7 +3666,7 @@ document.addEventListener('click', async event => {
                 </td>
                 <td><div class="monitor-edit-price-stepper">
                     <button type="button" class="btn btn-sm monitor-edit-price-decrease" aria-label="Giảm đơn giá 100 đồng" ${price <= minPrice ? 'disabled' : ''}>−</button>
-                    <span class="monitor-edit-price-value">${money(price)}</span>
+                    <input type="text" inputmode="numeric" aria-label="Đơn giá (đồng)" data-order-unit-price class="monitor-edit-price-value" value="${price}">
                     <button type="button" class="btn btn-sm monitor-edit-price-increase" aria-label="Tăng đơn giá 100 đồng">+</button>
                 </div></td>
                 <td><input type="number" class="form-control form-control-sm monitor-edit-quantity" name="items[${nextIndex}][quantity]" min="1" max="100000" value="1" required></td>
@@ -3690,12 +3680,35 @@ document.addEventListener('click', async event => {
         updateInlineEditTotals(form);
     }
 
-    document.addEventListener('click', event => {
-        const priceButton = event.target.closest('.monitor-edit-price-decrease, .monitor-edit-price-increase');
-        if (!priceButton) return;
+    function updateSelectedUnitPrice(event) {
+        const control = event.type === 'change'
+            ? event.target.closest('.monitor-sale-price-value')
+            : event.target.closest('.monitor-price-decrease, .monitor-price-increase');
+        if (!control) return;
 
-        const row = priceButton.closest('[data-monitor-edit-item]');
-        const form = priceButton.closest('[data-monitor-edit-form]');
+        const row = control.closest('[data-selected-variant]');
+        const item = selectedItems.get(Number(row.dataset.selectedVariant));
+        if (!item) return;
+
+        const adjustedPrice = window.OrderUnitPrice.resolve(event, itemAdjustedPrice(item), item.minPrice, 'monitor-price-increase');
+        item.discountType = adjustedPrice >= item.price ? 'increase' : 'decrease';
+        item.discount = Math.abs(adjustedPrice - item.price);
+        if (item.discount === 0) item.discountType = 'decrease';
+
+        row.querySelector('.monitor-sale-price-value').value = adjustedPrice;
+        row.querySelector('.monitor-price-decrease').disabled = adjustedPrice <= item.minPrice;
+        row.querySelector('.monitor-item-line-total').textContent = money(itemLineTotal(item));
+        document.getElementById('monitorCreateTotal').textContent = money(itemsSubtotal());
+    }
+
+    function updateInlineUnitPrice(event) {
+        const control = event.type === 'change'
+            ? event.target.closest('.monitor-edit-price-value')
+            : event.target.closest('.monitor-edit-price-decrease, .monitor-edit-price-increase');
+        if (!control) return;
+
+        const row = control.closest('[data-monitor-edit-item]');
+        const form = control.closest('[data-monitor-edit-form]');
         if (!row || !form) return;
 
         const basePrice = Number(row.dataset.basePrice) || 0;
@@ -3704,13 +3717,18 @@ document.addEventListener('click', async event => {
         const discountTypeInput = row.querySelector('.monitor-edit-discount-type');
         const adjustment = Math.max(0, Number(discountInput.value) || 0);
         const currentPrice = discountTypeInput.value === 'increase' ? basePrice + adjustment : basePrice - adjustment;
-        const step = priceButton.classList.contains('monitor-edit-price-increase') ? 100 : -100;
-        const sellingPrice = Math.max(minPrice, currentPrice + step);
+        const sellingPrice = window.OrderUnitPrice.resolve(event, currentPrice, minPrice, 'monitor-edit-price-increase');
 
         discountTypeInput.value = sellingPrice > basePrice ? 'increase' : 'decrease';
         discountInput.value = Math.abs(sellingPrice - basePrice);
         updateInlineEditTotals(form);
-    });
+    }
+
+    document.addEventListener('click', updateInlineUnitPrice);
+    document.addEventListener('change', updateInlineUnitPrice);
+
+    document.addEventListener('click', updateSelectedUnitPrice);
+    document.addEventListener('change', updateSelectedUnitPrice);
 
     document.addEventListener('click', event => {
         const form = event.target.closest('[data-monitor-edit-form]');

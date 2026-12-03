@@ -367,6 +367,13 @@
         .monitor-product-choice-label i { font-size: .8rem; }
         .monitor-variant-grid { grid-template-columns: 1fr; }
     }
+    [data-order-unit-price] {
+        width: 105px;
+        border: 1px solid #cbd5e1;
+        border-radius: 0;
+        text-align: center;
+    }
+    [data-unit-price-feedback] { max-width: 205px; margin: 4px auto 0; }
 </style>
 @endpush
 
@@ -621,6 +628,7 @@
 @include('orders.partials.special-pickup')
 
 @push('scripts')
+<script src="{{ asset('js/order-unit-price.js') }}?v={{ filemtime(public_path('js/order-unit-price.js')) }}"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     const cartContainer = document.getElementById('cart-items-container');
@@ -782,7 +790,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
             const sellingPriceEl = row.querySelector('.selling-price-value');
             if (sellingPriceEl) {
-                sellingPriceEl.textContent = formatMoney(sellingPrice);
+                sellingPriceEl.value = sellingPrice;
             }
             const decreaseButton = row.querySelector('.selling-price-decrease');
             if (decreaseButton) {
@@ -986,7 +994,7 @@ document.addEventListener('DOMContentLoaded', function () {
             <td class="price text-center" data-price="${variantPrice}" data-min-price="${variantMinPrice}">
                 <div class="selling-price-stepper">
                     <button type="button" class="btn btn-sm selling-price-decrease" aria-label="Giảm đơn giá 100 đồng" title="Giảm 100đ" ${variantPrice <= variantMinPrice ? 'disabled' : ''}>−</button>
-                    <span class="selling-price-value">${formatMoney(variantPrice)}</span>
+                    <input type="text" inputmode="numeric" aria-label="Đơn giá (đồng)" data-order-unit-price class="selling-price-value" value="${variantPrice}">
                     <button type="button" class="btn btn-sm selling-price-increase" aria-label="Tăng đơn giá 100 đồng" title="Tăng 100đ">+</button>
                 </div>
                 <input type="hidden" class="discount-type-input" name="item_discount_type[${variantId}]" value="decrease">
@@ -1049,31 +1057,37 @@ document.addEventListener('DOMContentLoaded', function () {
         refreshVariantResults(1);
     });
 
-    cartContainer.addEventListener('click', function (event) {
-        const priceButton = event.target.closest('.selling-price-decrease, .selling-price-increase');
-        if (priceButton) {
-            const row = priceButton.closest('.cart-item-row');
-            const priceEl = row?.querySelector('.price');
-            const discountInput = row?.querySelector('.discount-input');
-            const discountTypeInput = row?.querySelector('.discount-type-input');
-            if (!row || !priceEl || !discountInput || !discountTypeInput) {
-                return;
-            }
+    function updateSellingPrice(event) {
+        const control = event.type === 'change'
+            ? event.target.closest('.selling-price-value')
+            : event.target.closest('.selling-price-decrease, .selling-price-increase');
+        if (!control) return;
 
-            const basePrice = toNumber(priceEl.dataset.price, 0);
-            const minPrice = toNumber(priceEl.dataset.minPrice, 0);
-            const adjustment = Math.max(0, toNumber(discountInput.value, 0));
-            const currentPrice = discountTypeInput.value === 'increase'
-                ? basePrice + adjustment
-                : basePrice - adjustment;
-            const step = priceButton.classList.contains('selling-price-increase') ? 100 : -100;
-            const sellingPrice = Math.max(minPrice, currentPrice + step);
-
-            discountTypeInput.value = sellingPrice > basePrice ? 'increase' : 'decrease';
-            discountInput.value = String(Math.abs(sellingPrice - basePrice));
-            updateCartTotal();
+        const row = control.closest('.cart-item-row');
+        const priceEl = row?.querySelector('.price');
+        const discountInput = row?.querySelector('.discount-input');
+        const discountTypeInput = row?.querySelector('.discount-type-input');
+        if (!row || !priceEl || !discountInput || !discountTypeInput) {
             return;
         }
+
+        const basePrice = toNumber(priceEl.dataset.price, 0);
+        const minPrice = toNumber(priceEl.dataset.minPrice, 0);
+        const adjustment = Math.max(0, toNumber(discountInput.value, 0));
+        const currentPrice = discountTypeInput.value === 'increase'
+            ? basePrice + adjustment
+            : basePrice - adjustment;
+        const sellingPrice = window.OrderUnitPrice.resolve(event, currentPrice, minPrice, 'selling-price-increase');
+
+        discountTypeInput.value = sellingPrice > basePrice ? 'increase' : 'decrease';
+        discountInput.value = String(Math.abs(sellingPrice - basePrice));
+        updateCartTotal();
+    }
+
+    cartContainer.addEventListener('click', updateSellingPrice);
+    cartContainer.addEventListener('change', updateSellingPrice);
+
+    cartContainer.addEventListener('click', function (event) {
 
         const removeBtn = event.target.closest('.remove-cart-item');
         if (!removeBtn) {
