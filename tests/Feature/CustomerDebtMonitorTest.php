@@ -2229,6 +2229,19 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame($purchaseFirst, $result['sortOrder']);
         self::assertSame([1, 2], $result['rows']->pluck('customer_id')->all());
 
+        $this->app['auth']->guard()->setUser($this->user('admin'));
+        $result['snapshot']['loaded_at'] = now()->toIso8601String();
+        $result['errors'] = new \Illuminate\Support\ViewErrorBag;
+        $template = file_get_contents(resource_path('views/customer-debt/report.blade.php'));
+        // Render the report without requiring the admin layout's unrelated data.
+        $template = substr($template, strpos($template, "\n") + 1)."\n@yield('content')";
+        $html = \Illuminate\Support\Facades\Blade::render($template, $result, deleteCachedView: true);
+        self::assertStringContainsString('Ưu tiên sắp xếp', $html);
+        self::assertMatchesRegularExpression(
+            '/class="card-body collection-pagination".*name="sort_order\[days_without_purchase\]" value="desc".*name="sort_order\[balance\]" value="desc".*name="per_page"/s',
+            $html,
+        );
+
         $paymentFirst = ['days_without_payment' => 'asc'] + $purchaseFirst;
         self::assertSame([2, 1], $report($paymentFirst)['rows']->pluck('customer_id')->all());
     }
