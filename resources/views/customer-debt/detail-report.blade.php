@@ -117,15 +117,31 @@
         </div>
     </form>
     <div class="debt-report-metrics">
+        <div class="debt-report-metric">
+            <span>Công nợ tổng</span>
+            <strong class="{{ $selected['balance'] > 0 ? 'text-danger' : 'text-success' }}">{{ number_format($selected['balance'], 0, ',', '.') }} đ</strong>
+            <small>Số dư toàn bộ lịch sử</small>
+        </div>
+        <div class="debt-report-metric">
+            <span>Công nợ trong kỳ</span>
+            <strong class="{{ $periodNetDebt > 0 ? 'text-danger' : 'text-success' }}">{{ number_format($periodNetDebt, 0, ',', '.') }} đ</strong>
+            <small>{{ \Carbon\Carbon::parse($reportFrom)->format('d/m/Y') }} – {{ \Carbon\Carbon::parse($reportTo)->format('d/m/Y') }}</small>
+        </div>
         <div class="debt-report-metric"><span>Mua hàng</span><strong>{{ number_format($detailSales, 0, ',', '.') }} đ</strong></div>
         <div class="debt-report-metric"><span>Thanh toán & hàng tặng</span><strong class="text-success">{{ number_format($detailSettlementTotal, 0, ',', '.') }} đ</strong><small>Tiền thu {{ number_format($detailPayments, 0, ',', '.') }} đ · Tặng {{ number_format($detailGifts, 0, ',', '.') }} đ</small></div>
-        <div class="debt-report-metric"><span>Công nợ</span><strong class="{{ $closing > 0 ? 'text-danger' : 'text-success' }}">{{ number_format($closing, 0, ',', '.') }} đ</strong><small>{{ $closing < 0 ? 'Khách trả trước tại cuối kỳ' : 'Số dư cuối kỳ' }}</small></div>
         <div class="debt-report-metric"><span>Mua gần nhất</span><strong>{{ $reportLastPurchase ? \Carbon\Carbon::parse($reportLastPurchase)->format('d/m/Y') : 'Chưa có' }}</strong>@if($reportLastPurchase) @php($daysFromToday = (int) \Carbon\CarbonImmutable::parse($reportLastPurchase)->startOfDay()->diffInDays(\Carbon\CarbonImmutable::today(), false))<small title="Tính so với hôm nay {{ \Carbon\CarbonImmutable::today()->format('d/m/Y') }}">{{ $daysFromToday === 0 ? 'Hôm nay · 0 ngày' : ($daysFromToday > 0 ? $daysFromToday.' ngày trước' : 'Sau hôm nay '.abs($daysFromToday).' ngày') }}</small>@endif</div>
         <div class="debt-report-metric"><span>Thanh toán gần nhất</span><strong>{{ $reportLastPayment ? \Carbon\Carbon::parse($reportLastPayment)->format('d/m/Y') : 'Chưa có' }}</strong>@if($reportLastPayment) @php($daysFromToday = (int) \Carbon\CarbonImmutable::parse($reportLastPayment)->startOfDay()->diffInDays(\Carbon\CarbonImmutable::today(), false))<small title="Tính so với hôm nay {{ \Carbon\CarbonImmutable::today()->format('d/m/Y') }}">{{ $daysFromToday === 0 ? 'Hôm nay · 0 ngày' : ($daysFromToday > 0 ? $daysFromToday.' ngày trước' : 'Sau hôm nay '.abs($daysFromToday).' ngày') }}</small>@endif</div>
         <div class="debt-report-metric"><span>Trễ thanh toán</span><strong class="{{ $reportAlerts['overdue_days'] > 0 ? 'text-danger' : '' }}">{{ $reportAlerts['overdue_days'] }} ngày</strong>@if($reportAlerts['due_date'])<small>Hạn {{ \Carbon\Carbon::parse($reportAlerts['due_date'])->format('d/m/Y') }}</small>@endif</div>
         <div class="debt-report-metric"><span>Rủi ro công nợ</span><strong class="debt-report-risk {{ in_array($reportAlerts['risk'], ['high','very_high']) ? 'text-danger' : '' }}">{{ ['medium'=>'Trung bình','high'=>'Cao','very_high'=>'Rất cao'][$reportAlerts['risk']] ?? ($reportAlerts['balance'] > 0 ? 'Dưới 15 ngày' : 'Không còn nợ') }}</strong><small>Tuổi nợ {{ $reportAlerts['age_days'] }} ngày</small></div>
     </div>
-    <div class="debt-report-reconciliation"><span>Dư đầu kỳ <strong>{{ number_format($opening, 0, ',', '.') }} đ</strong></span>@if($detailAdjustments != 0)<span>Điều chỉnh trong kỳ <strong>{{ number_format($detailAdjustments, 0, ',', '.') }} đ</strong></span>@endif<span>{{ \Carbon\Carbon::parse($reportFrom)->format('d/m/Y') }} – {{ \Carbon\Carbon::parse($reportTo)->format('d/m/Y') }} · Phát sinh theo kỳ; số dư, ngày giao dịch gần nhất và rủi ro tính đến cuối kỳ.</span></div>
+    <div class="debt-report-reconciliation">
+        <span>Dư đầu kỳ <strong>{{ number_format($opening, 0, ',', '.') }} đ</strong></span>
+        @if($detailAdjustments != 0)
+            <span>Điều chỉnh trong kỳ <strong>{{ number_format($detailAdjustments, 0, ',', '.') }} đ</strong></span>
+        @endif
+        <span>Dư cuối kỳ <strong>{{ number_format($closing, 0, ',', '.') }} đ</strong></span>
+        <span>Ngày giao dịch gần nhất và rủi ro tính đến cuối kỳ.</span>
+    </div>
     @php($showDetailPolicy = !isset($debtDetailAction) || ($saleDebtDetail ?? false))
     <div class="debt-detail-notes{{ ($showDetailPolicy || ($canManageAllocation ?? false)) ? ' debt-detail-notes-with-policy' : '' }}">
         <div>

@@ -86,7 +86,8 @@ class CustomerDebtMonitorController extends Controller
         $detailGifts = $saleEntries->sum('gift');
         $adjustmentEntries = collect($periodEntries)->where('type', 'adjustment')->values();
         $detailAdjustments = $adjustmentEntries->sum('amount');
-        $closing = $opening + $detailSales - $detailGifts - $detailPayments + $detailAdjustments;
+        $periodNetDebt = $detailSales - $detailGifts - $detailPayments + $detailAdjustments;
+        $closing = $opening + $periodNetDebt;
         $adjustmentPage = (int) ($data['adjustment_page'] ?? 1);
         $balanceAdjustments = new \Illuminate\Pagination\LengthAwarePaginator($adjustmentEntries->forPage($adjustmentPage, 50)->values(), $adjustmentEntries->count(), 50, $adjustmentPage, ['path' => $request->url(), 'pageName' => 'adjustment_page', 'query' => $request->except('adjustment_page'), 'fragment' => 'debt-detail']);
         $reportAlerts = $selected ? $policyService->evaluate($reportHistory, $selected['policy'], $reportTo) : null;
@@ -389,7 +390,7 @@ class CustomerDebtMonitorController extends Controller
             ? (string) Setting::get($this->noteKey($selected), '')
             : null;
 
-        return view('customer-debt.index', compact('purchaseReviews', 'orders', 'groups', 'debts', 'snapshot', 'canLoad', 'from', 'to', 'tab', 'selected', 'opening', 'reportFrom', 'reportTo', 'reportMode', 'reportAlerts', 'reportLastPurchase', 'reportLastPayment', 'purchases', 'purchasePageSizes', 'payments', 'detailSales', 'detailGifts', 'detailPayments', 'detailSettlementTotal', 'detailSalesPayments', 'closing', 'issueRows', 'issueTotal', 'customerDebts', 'saleOptions', 'canAdjust', 'balanceAdjustments', 'detailAdjustments', 'connectionEmail', 'canCreateQuickCustomer', 'quickCustomerSales', 'settlementMethod', 'allocation', 'changeDate', 'currentSettlementMethod', 'settlementChanges', 'nextSettlementMethod', 'latestChangeDate', 'paymentPeriods', 'billPeriods', 'billGroups', 'settlementReturnDate', 'canManageAllocation', 'canManageVouchers', 'voucherRegister', 'allocationRevision', 'settlementPreview', 'allocationForm', 'missingAllocationKeys', 'detailPolicyAction', 'detailPolicyKey', 'reminderHistory', 'debtNote', 'cycleHistory', 'cycleDocuments', 'cycleArchives', 'cyclePreview', 'cycleDraft', 'cycleError'));
+        return view('customer-debt.index', compact('purchaseReviews', 'orders', 'groups', 'debts', 'snapshot', 'canLoad', 'from', 'to', 'tab', 'selected', 'opening', 'reportFrom', 'reportTo', 'reportMode', 'reportAlerts', 'reportLastPurchase', 'reportLastPayment', 'purchases', 'purchasePageSizes', 'payments', 'detailSales', 'detailGifts', 'detailPayments', 'detailSettlementTotal', 'detailSalesPayments', 'periodNetDebt', 'closing', 'issueRows', 'issueTotal', 'customerDebts', 'saleOptions', 'canAdjust', 'balanceAdjustments', 'detailAdjustments', 'connectionEmail', 'canCreateQuickCustomer', 'quickCustomerSales', 'settlementMethod', 'allocation', 'changeDate', 'currentSettlementMethod', 'settlementChanges', 'nextSettlementMethod', 'latestChangeDate', 'paymentPeriods', 'billPeriods', 'billGroups', 'settlementReturnDate', 'canManageAllocation', 'canManageVouchers', 'voucherRegister', 'allocationRevision', 'settlementPreview', 'allocationForm', 'missingAllocationKeys', 'detailPolicyAction', 'detailPolicyKey', 'reminderHistory', 'debtNote', 'cycleHistory', 'cycleDocuments', 'cycleArchives', 'cyclePreview', 'cycleDraft', 'cycleError'));
     }
 
     public function changeSettlementMethod(Request $request, CustomerDebtSheetService $sheets, CustomerDebtManualAllocationService $manual)

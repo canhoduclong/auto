@@ -4153,6 +4153,8 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(1700, $data['detailSales']);
         self::assertSame(200, $data['detailGifts']);
         self::assertSame(500, $data['detailPayments']);
+        self::assertSame(800, $data['selected']['balance']);
+        self::assertSame(1000, $data['periodNetDebt']);
         self::assertSame(1800, $data['closing']);
         self::assertSame(2, $data['purchases']->total());
         self::assertSame(2, $data['payments']->total());
