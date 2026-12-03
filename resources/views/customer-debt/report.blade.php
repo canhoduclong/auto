@@ -95,44 +95,51 @@
         </div>
         @endif
     </div>
-    <form method="GET" class="card mb-3 p-3" data-report-sort aria-labelledby="collection-sort-title">
+    <form method="GET" class="collection-sort-bar" data-report-sort aria-labelledby="collection-sort-title">
         @foreach(request()->except(['page', 'sort', 'direction', 'sort_order']) as $key => $value)
             @if(is_scalar($value))<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endif
         @endforeach
-        <h2 class="h6" id="collection-sort-title">Ưu tiên sắp xếp</h2>
-        <p class="small text-muted mb-2">Kéo thả hoặc dùng nút lên xuống. Tiêu chí sau được dùng khi giá trị ở tiêu chí trước bằng nhau.</p>
-        <ol class="mb-2 ps-4" data-sort-list>
-            @foreach(array_intersect_key($sortOrder, $sortColumns) + array_fill_keys(array_keys($sortColumns), 'desc') as $column => $direction)
-                <li class="mb-2" data-sort-column="{{ $column }}" @if(!isset($sortOrder[$column])) hidden @endif>
-                    <div class="d-flex flex-wrap gap-2 align-items-center">
-                        <span draggable="true" class="text-muted" style="cursor: grab" data-sort-handle aria-hidden="true">⠿</span>
-                        <label for="collection-order-{{ $column }}">{{ $sortColumns[$column] }}</label>
-                        <select id="collection-order-{{ $column }}" class="form-select form-select-sm w-auto" name="sort_order[{{ $column }}]" @disabled(!isset($sortOrder[$column]))>
-                            <option value="desc" @selected($direction === 'desc')>Giảm dần</option>
-                            <option value="asc" @selected($direction === 'asc')>Tăng dần</option>
-                        </select>
-                        <button type="button" class="btn btn-sm btn-light" data-sort-move="-1" aria-label="Đưa {{ $sortColumns[$column] }} lên">↑</button>
-                        <button type="button" class="btn btn-sm btn-light" data-sort-move="1" aria-label="Đưa {{ $sortColumns[$column] }} xuống">↓</button>
-                        <button type="button" class="btn btn-sm btn-light" data-sort-remove aria-label="Bỏ tiêu chí {{ $sortColumns[$column] }}">Bỏ</button>
-                    </div>
-                </li>
-            @endforeach
-        </ol>
-        <div class="d-flex flex-wrap gap-2 align-items-center">
+        <div class="collection-sort-main">
+            <h2 id="collection-sort-title">Ưu tiên sắp xếp</h2>
+            <details class="collection-sort-help">
+                <summary aria-label="Cách sắp xếp" title="Cách sắp xếp">?</summary>
+                <div>
+                    <p>Kéo ngang hoặc dùng nút trái/phải để đổi vị trí. Khi hai khách bằng nhau ở một tiêu chí, hệ thống so tiếp theo tiêu chí kế bên.</p>
+                    @if($customSort || in_array(request('sort'), ['days_without_purchase', 'days_without_payment'], true))
+                        <p>Giá trị chưa có nằm cuối trong từng tiêu chí.</p>
+                    @else
+                        <p>Đang ưu tiên khách đã nhắc hôm nay và số sao. Bấm “Áp dụng” để ưu tiên các cột đã chọn.</p>
+                    @endif
+                </div>
+            </details>
+            <ol class="collection-sort-list" data-sort-list aria-label="Thứ tự tiêu chí sắp xếp">
+                @foreach(array_intersect_key($sortOrder, $sortColumns) + array_fill_keys(array_keys($sortColumns), 'desc') as $column => $direction)
+                    <li data-sort-column="{{ $column }}" @if(!isset($sortOrder[$column])) hidden @endif>
+                        <div class="collection-sort-item">
+                            <span draggable="true" data-sort-handle aria-hidden="true">⠿</span>
+                            <label for="collection-order-{{ $column }}">{{ $sortColumns[$column] }}</label>
+                            <select id="collection-order-{{ $column }}" class="form-select form-select-sm" name="sort_order[{{ $column }}]" aria-label="Chiều sắp xếp {{ $sortColumns[$column] }}" @disabled(!isset($sortOrder[$column]))>
+                                <option value="desc" @selected($direction === 'desc')>Giảm dần</option>
+                                <option value="asc" @selected($direction === 'asc')>Tăng dần</option>
+                            </select>
+                            <button type="button" class="btn btn-sm" data-sort-move="-1" aria-label="Đưa {{ $sortColumns[$column] }} sang trái">←</button>
+                            <button type="button" class="btn btn-sm" data-sort-move="1" aria-label="Đưa {{ $sortColumns[$column] }} sang phải">→</button>
+                            <button type="button" class="btn btn-sm" data-sort-remove aria-label="Bỏ tiêu chí {{ $sortColumns[$column] }}">×</button>
+                        </div>
+                    </li>
+                @endforeach
+            </ol>
+        </div>
+        <div class="collection-sort-actions">
             <select class="form-select form-select-sm w-auto" data-sort-add aria-label="Thêm tiêu chí">
                 <option value="">Thêm tiêu chí…</option>
                 @foreach($sortColumns as $column => $label)
                     <option value="{{ $column }}" @disabled(isset($sortOrder[$column]))>{{ $label }}</option>
                 @endforeach
             </select>
-            <button class="btn btn-primary btn-sm">Áp dụng sắp xếp</button>
+            <button class="btn btn-primary btn-sm">Áp dụng</button>
             <a class="btn btn-light btn-sm" href="{{ request()->fullUrlWithoutQuery(['sort_order', 'sort', 'direction', 'page']) }}">Về mặc định</a>
         </div>
-        @if($customSort || in_array(request('sort'), ['days_without_purchase', 'days_without_payment'], true))
-            <p class="small text-muted mt-2 mb-0">Sắp xếp trên toàn bộ danh sách. Giá trị chưa có nằm cuối trong từng tiêu chí.</p>
-        @else
-            <p class="small text-muted mt-2 mb-0">Đang ưu tiên khách đã nhắc hôm nay và số sao. Bấm “Áp dụng sắp xếp” để ưu tiên theo thứ tự cột trong panel.</p>
-        @endif
     </form>
     <div class="card"><div class="table-responsive"><table class="table table-hover collection-table collection-report-table"><thead><tr><th class="collection-select-column"><input type="checkbox" data-collection-select-all @disabled(!$canManageReport) aria-label="Chọn tất cả khách trên trang này"></th><th class="collection-compact">STT</th><th class="collection-compact">Mã KH</th><th class="collection-name">Tên khách hàng</th><th class="collection-negotiation">Chốt công nợ</th><th class="text-end">Ngưỡng cảnh báo</th><th class="text-end">Ngày cho nợ</th><th class="collection-compact">Sale</th><th class="text-end">Doanh thu</th><th class="text-end">Tặng</th><th class="text-end">Thanh toán</th>
         @foreach($sortColumns as $column => $label)

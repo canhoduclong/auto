@@ -72,7 +72,7 @@
             event.preventDefault();
             if (target !== draggedRow) {
                 const bounds = target.getBoundingClientRect();
-                if (event.clientY < bounds.top + bounds.height / 2) target.before(draggedRow);
+                if (event.clientX < bounds.left + bounds.width / 2) target.before(draggedRow);
                 else target.after(draggedRow);
                 refreshSortControls();
             }
