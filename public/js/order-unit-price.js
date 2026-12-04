@@ -20,9 +20,11 @@
     window.OrderUnitPrice = {
         resolve(event, currentPrice, minPrice, increaseClass) {
             if (event.type === 'click') {
-                const input = event.target.closest('button').parentElement.querySelector(selector);
-                warn(input, '');
-                const step = event.target.closest('button').classList.contains(increaseClass) ? 100 : -100;
+                const button = event.target.closest('button');
+                const controls = button.parentElement;
+                const input = controls.querySelector(selector) ?? controls.parentElement?.querySelector(selector);
+                if (input) warn(input, '');
+                const step = button.classList.contains(increaseClass) ? 100 : -100;
                 return Math.max(minPrice, currentPrice + step);
             }
 

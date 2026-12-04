@@ -56,7 +56,6 @@
     .draft-template-products { width: 100%; margin: 0; font-size: .7rem; }
     .draft-template-products th { padding: 6px 4px; border-color: #dce6f1; color: #64748b; font-size: .61rem; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
     .draft-template-products td { padding: 7px 4px; border-color: #edf2f7; vertical-align: middle; }
-    .draft-template-thumb { width: 34px; height: 34px; border-radius: 5px; border: 1px solid #e2e8f0; object-fit: cover; }
     .draft-template-product-name { color: #0f172a; font-weight: 800; }
     .draft-template-total { display: grid; grid-template-columns: 95px 105px; justify-content: end; gap: 8px; margin-top: 5px; padding-top: 7px; border-top: 1px solid #dce6f1; font-size: .8rem; font-weight: 900; text-align: right; }
     .draft-template-pagination {
@@ -115,14 +114,20 @@
     .draft-edit-products { width: 100%; margin: 4px 0 0; font-size: .72rem; }
     .draft-edit-products th { padding: 7px 6px; border-color: #dce6f1; color: #52617a; font-size: .62rem; font-weight: 900; letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; }
     .draft-edit-products td { padding: 7px 6px; border-color: #edf2f7; vertical-align: middle; }
-    .draft-edit-products .draft-edit-image { width: 54px; height: 54px; border: 1px solid #dce6f1; border-radius: 8px; object-fit: cover; }
     .draft-edit-products .draft-edit-product-name { display: block; color: #0f172a; font-size: .82rem; font-weight: 900; }
     .draft-edit-products .draft-edit-product-variant { display: block; color: #64748b; font-size: .68rem; }
-    .draft-edit-products .draft-edit-quantity { width: 78px; min-width: 68px; }
-    .draft-price-stepper { display: inline-flex; align-items: center; min-width: 205px; border: 1px solid #cbd5e1; border-radius: 7px; overflow: hidden; }
-    .draft-price-stepper .btn { width: 40px; border: 0; border-radius: 0; color: #087f5b; font-size: 1rem; font-weight: 900; }
-    .draft-price-stepper .draft-edit-price-value { min-width: 122px; padding: 7px 8px; border-inline: 1px solid #cbd5e1; color: #047857; font-size: .82rem; font-weight: 900; text-align: center; }
+    .draft-number-stepper { display: inline-flex; align-items: stretch; border: 1px solid #cbd5e1; border-radius: 7px; overflow: hidden; }
+    .draft-number-stepper-buttons { display: grid; grid-template-rows: 1fr 1fr; border-left: 1px solid #cbd5e1; }
+    .draft-number-stepper .btn { width: 26px; min-height: 18px; padding: 0; border: 0; border-radius: 0; color: #087f5b; font-size: .85rem; font-weight: 900; line-height: 1; }
+    .draft-number-stepper .btn + .btn { border-top: 1px solid #cbd5e1; }
+    .draft-number-stepper .draft-edit-price-value { width: 86px; padding: 4px 6px; border: 0; color: #047857; font-size: .82rem; font-weight: 900; text-align: center; }
     .draft-edit-line-weight { color: #047857; font-size: .85rem; font-weight: 900; white-space: nowrap; }
+    .draft-edit-weight-field:not([hidden]) { display: inline-flex; align-items: center; gap: 3px; }
+    .draft-number-stepper input[type="number"], .draft-number-stepper .draft-edit-total-weight { appearance: textfield; padding: 4px 6px; border: 0; border-radius: 0; text-align: right; }
+    .draft-number-stepper input::-webkit-inner-spin-button,
+    .draft-number-stepper input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+    .draft-edit-quantity { width: 44px; }
+    .draft-edit-total-weight { width: 68px; }
     .draft-edit-line-total { font-weight: 900; white-space: nowrap; }
     .draft-edit-total { display: grid; grid-template-columns: auto minmax(100px, auto); justify-content: end; gap: 18px; padding: 9px 6px 20px; color: #0f172a; font-size: .8rem; font-weight: 900; text-align: right; }
     .js-draft-fees { margin: 16px 0 !important; padding: 10px !important; }
@@ -252,7 +257,6 @@
         'is_priced_by_kg' => (bool) ($variant->is_priced_by_kg ?? $variant->product?->is_priced_by_kg ?? true),
         'price' => (float) ($variant->latestPriceRule?->price ?? $variant->price ?? $variant->product?->default_price ?? $variant->product?->price ?? 0),
         'product_name' => $variant->product?->name ?: 'Sản phẩm',
-        'image' => $variant->product?->avatar?->media?->file_path ? asset('storage/' . $variant->product->avatar->media->file_path) : '',
     ])->values();
     $draftCustomerIndexUrl = ($monitoringEmbedded ?? false)
         ? route('pages.my_orders.monitoring')
@@ -427,7 +431,7 @@
                                 <div class="draft-template-section-title">Danh sách sản phẩm</div>
                                 <div class="table-responsive">
                                     <table class="table table-sm draft-template-products">
-                                        <thead><tr><th>Ảnh</th><th>Sản phẩm</th><th class="text-end">SL</th><th class="text-end">Size</th><th class="text-end">Tổng</th><th class="text-end">Đơn giá</th><th class="text-end">Thành tiền</th></tr></thead>
+                                        <thead><tr><th>Sản phẩm</th><th class="text-end">SL</th><th class="text-end">Size</th><th class="text-end">Tổng (kg)</th><th class="text-end">Đơn giá</th><th class="text-end">Thành tiền</th></tr></thead>
                                         <tbody>
                                             @foreach($draftItems as $item)
                                                 @php
@@ -439,10 +443,8 @@
                                                     $pricedByKg = (bool) ($itemVariant?->is_priced_by_kg ?? $itemVariant?->product?->is_priced_by_kg ?? true);
                                                     $lineTotal = ($pricedByKg ? $totalWeight : $quantity) * $unitPrice;
                                                     $productName = $itemVariant?->product?->name ?? ($item['product_text'] ?? 'Sản phẩm');
-                                                    $imagePath = $itemVariant?->product?->avatar?->media?->file_path;
                                                 @endphp
                                                 <tr>
-                                                    <td>@if($imagePath)<img class="draft-template-thumb" src="{{ asset('storage/' . $imagePath) }}" alt="{{ $productName }}">@else<i class="bi bi-image text-muted"></i>@endif</td>
                                                     <td><span class="draft-template-product-name">{{ $productName }}</span>@if($itemVariant?->sku)<span class="d-block text-muted">{{ $itemVariant->sku }}</span>@endif</td>
                                                     <td class="text-end fw-bold">{{ number_format($quantity, 0, ',', '.') }}</td>
                                                     <td class="text-end">{{ $itemVariant?->size ?: number_format($weight, 2, '.', '') }}</td>
@@ -559,13 +561,12 @@
                                 </div>
                                 <div class="table-responsive">
                                     <table class="table table-sm draft-edit-products">
-                                        <thead><tr><th>#</th><th>Ảnh</th><th>Sản phẩm</th><th class="text-center">Size</th><th>SL</th><th class="text-center">Đơn giá</th><th class="text-end">Tổng</th><th class="text-end">Thành tiền</th></tr></thead>
+                                        <thead><tr><th>#</th><th>Sản phẩm</th><th class="text-center">Size</th><th>SL</th><th class="text-center">Đơn giá</th><th class="text-end">Tổng (kg)</th><th class="text-end">Thành tiền</th></tr></thead>
                                         <tbody class="draft-edit-items">
                                         @foreach($draftItems as $itemIndex => $item)
                                             @php
                                                 $selectedVariant = $variantMap->get((int) ($item['product_variant_id'] ?? 0));
                                                 $selectedProductId = (int) ($selectedVariant?->product_id ?? 0);
-                                                $editImagePath = $selectedVariant?->product?->avatar?->media?->file_path;
                                                 $editProductName = $selectedVariant?->product?->name ?? ($item['product_text'] ?? 'Chưa chọn sản phẩm');
                                                 $editVariantLabel = $selectedVariant?->sku ?: ($selectedVariant?->name ?: 'Chọn biến thể');
                                                 $editWeight = max(.01, (float) ($item['size_kg'] ?? $selectedVariant?->effective_kg ?? 1));
@@ -574,7 +575,6 @@
                                             @endphp
                                             <tr data-draft-item>
                                                 <td><button type="button" class="btn btn-sm btn-outline-danger js-remove-draft-item" title="Xóa sản phẩm" aria-label="Xóa sản phẩm"><i class="bi bi-x"></i></button></td>
-                                                <td><img class="draft-edit-image {{ $editImagePath ? '' : 'd-none' }}" src="{{ $editImagePath ? asset('storage/' . $editImagePath) : '' }}" alt=""><i class="bi bi-image text-muted draft-edit-image-placeholder {{ $editImagePath ? 'd-none' : '' }}"></i></td>
                                                 <td>
                                                     <span class="draft-edit-product-name">{{ $editProductName }}</span><span class="draft-edit-product-variant">{{ $editVariantLabel }}</span>
                                                     <select class="js-draft-product d-none"><option value="{{ $selectedProductId }}" selected></option></select>
@@ -583,20 +583,41 @@
                                                     <input type="hidden" name="item_size_kg" value="{{ $editWeight }}">
                                                 </td>
                                                 <td class="text-center fw-bold draft-edit-size">{{ $selectedVariant?->size ?: rtrim(rtrim(number_format($editWeight, 3, '.', ''), '0'), '.') }}</td>
-                                                <td><input type="number" name="item_quantity" class="form-control form-control-sm draft-edit-quantity" min="1" value="{{ $editQuantity }}"></td>
+                                                <td>
+                                                    <div class="draft-number-stepper">
+                                                        <input type="number" name="item_quantity" class="form-control form-control-sm draft-edit-quantity"
+                                                               aria-label="Số lượng" min="1" step="1" value="{{ $editQuantity }}">
+                                                        <div class="draft-number-stepper-buttons">
+                                                            <button type="button" class="btn btn-sm" data-number-step="up" aria-label="Tăng số lượng thêm 1">+</button>
+                                                            <button type="button" class="btn btn-sm" data-number-step="down" aria-label="Giảm số lượng đi 1">−</button>
+                                                        </div>
+                                                    </div>
+                                                </td>
                                                 <td class="text-center">
-                                                    <div class="draft-price-stepper">
-                                                        <button type="button" class="btn btn-sm js-draft-price-decrease" aria-label="Giảm đơn giá 100 đồng" title="Giảm 100đ">−</button>
+                                                    <div class="draft-number-stepper">
                                                         <input type="text" inputmode="numeric" aria-label="Đơn giá (đồng)" data-order-unit-price class="draft-edit-price-value" value="{{ $editPrice }}">
-                                                        <button type="button" class="btn btn-sm js-draft-price-increase" aria-label="Tăng đơn giá 100 đồng" title="Tăng 100đ">+</button>
+                                                        <div class="draft-number-stepper-buttons">
+                                                            <button type="button" class="btn btn-sm js-draft-price-increase" aria-label="Tăng đơn giá 100 đồng" title="Tăng 100đ">+</button>
+                                                            <button type="button" class="btn btn-sm js-draft-price-decrease" aria-label="Giảm đơn giá 100 đồng" title="Giảm 100đ">−</button>
+                                                        </div>
                                                         <input type="hidden" name="item_unit_price" value="{{ $editPrice }}">
                                                     </div>
                                                 </td>
                                                 <td class="text-end">
                                                     <span class="draft-edit-line-weight">{{ rtrim(rtrim(number_format($item['total_weight'] ?? ($editQuantity * $editWeight), 3, ',', '.'), '0'), ',') }}kg</span>
-                                                    <label class="mt-1" hidden>Khối lượng cả dòng (kg)
-                                                        <input type="number" name="item_total_weight" class="form-control form-control-sm draft-edit-total-weight" min="0.001" max="99999999" step="0.001" value="{{ $item['total_weight'] ?? '' }}" disabled>
-                                                    </label>
+                                                    <div class="draft-edit-weight-field" hidden>
+                                                        <div class="draft-number-stepper">
+                                                            <input type="text" name="item_total_weight" class="form-control form-control-sm draft-edit-total-weight"
+                                                                   aria-label="Khối lượng cả dòng (kg)" inputmode="decimal"
+                                                                   value="{{ rtrim(rtrim(number_format($item['total_weight'] ?? ($editQuantity * $editWeight), 3, ',', ''), '0'), ',') }}"
+                                                                   data-manual-weight="{{ isset($item['total_weight']) ? '1' : '0' }}" disabled>
+                                                            <div class="draft-number-stepper-buttons">
+                                                                <button type="button" class="btn btn-sm" data-number-step="up" aria-label="Tăng khối lượng thêm 0,01 kg">+</button>
+                                                                <button type="button" class="btn btn-sm" data-number-step="down" aria-label="Giảm khối lượng đi 0,01 kg">−</button>
+                                                            </div>
+                                                        </div>
+                                                        <span>kg</span>
+                                                    </div>
                                                 </td>
                                                 <td class="text-end draft-edit-line-total">{{ number_format($editQuantity * $editWeight * $editPrice, 0, ',', '.') }}đ</td>
                                             </tr>
@@ -836,11 +857,21 @@ document.addEventListener('DOMContentLoaded', () => {
     const money = value => new Intl.NumberFormat('vi-VN').format(Math.round(Number(value) || 0)) + 'đ';
     const quantity = row => Math.max(1, Number.parseInt(row.querySelector('[name="item_quantity"]').value || '1', 10));
     const weight = row => Math.max(.01, Number(row.querySelector('[name="item_size_kg"]').value) || 1);
-    const enteredWeight = row => {
-        const input = row.querySelector('[name="item_total_weight"]');
-        return !input.disabled && Number(input.value) > 0 ? Number(input.value) : null;
+    const weightField = row => row.querySelector('.draft-edit-total-weight');
+    const weightFormat = new Intl.NumberFormat('vi-VN', {maximumFractionDigits: 3});
+    const weightInputFormat = new Intl.NumberFormat('vi-VN', {maximumFractionDigits: 3, useGrouping: false});
+    const parseWeightInput = value => {
+        const text = value.trim();
+        if (!/^(?:[0-9]+(?:[,.][0-9]{1,3})?|[,.][0-9]{1,3})$/.test(text)) return null;
+        const kg = Number(text.replace(',', '.'));
+        return kg >= 0.001 && kg <= 99999999 ? kg : null;
     };
-    const totalWeight = row => enteredWeight(row) ?? quantity(row) * weight(row);
+    const calculatedWeight = row => Number((quantity(row) * weight(row)).toFixed(3));
+    const enteredWeight = row => {
+        const input = weightField(row);
+        return !input.disabled && input.dataset.manualWeight === '1' ? parseWeightInput(input.value) : null;
+    };
+    const totalWeight = row => enteredWeight(row) ?? calculatedWeight(row);
     const billableQuantity = row => variants.find(variant => Number(variant.id) === Number(row.querySelector('.js-draft-variant').value))?.is_priced_by_kg === false
         ? quantity(row) : totalWeight(row);
     const price = row => Math.max(0, Number(row.querySelector('[name="item_unit_price"]').value) || 0);
@@ -884,10 +915,14 @@ document.addEventListener('DOMContentLoaded', () => {
         let total = 0;
         editor.querySelectorAll('[data-draft-item]').forEach(row => {
             const lineWeight = totalWeight(row);
-            row.querySelector('[name="item_total_weight"]').placeholder = String(Number((quantity(row) * weight(row)).toFixed(3)));
+            const input = weightField(row);
+            if (input.dataset.manualWeight !== '1' && document.activeElement !== input) {
+                input.value = weightInputFormat.format(lineWeight);
+                input.setCustomValidity('');
+            }
             const lineTotal = billableQuantity(row) * price(row);
             row.querySelector('.draft-edit-price-value').value = price(row);
-            row.querySelector('.draft-edit-line-weight').textContent = `${new Intl.NumberFormat('vi-VN', {maximumFractionDigits: 3}).format(lineWeight)}kg`;
+            row.querySelector('.draft-edit-line-weight').textContent = `${weightFormat.format(lineWeight)} kg`;
             row.querySelector('.draft-edit-line-total').textContent = money(lineTotal);
             total += lineTotal;
         });
@@ -920,10 +955,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const ids = selectedVariantIds(editor);
         const productIds = [...new Set(variants.filter(v => ids.includes(Number(v.id))).map(v => Number(v.product_id)))];
         editor.querySelectorAll('[data-draft-item]').forEach(row => {
-            const productId = Number(row.querySelector('.js-draft-product').value);
-            const input = row.querySelector('[name="item_total_weight"]');
-            input.disabled = !productIds.includes(productId) || ![true, 1, '1'].includes(state[productId]?.quantity ?? true);
-            input.closest('label').hidden = input.disabled;
+            const variantId = Number(row.querySelector('.js-draft-variant').value);
+            const variant = variants.find(item => Number(item.id) === variantId);
+            const input = weightField(row);
+            input.disabled = !variant || ![true, 1, '1'].includes(state[variant.product_id]?.quantity ?? true);
+            input.closest('.draft-edit-weight-field').hidden = input.disabled;
+            row.querySelector('.draft-edit-line-weight').hidden = !input.disabled;
         });
         const signature = productIds.join(',') + '|' + ids.join(',');
         if (box._signature === signature && container.childElementCount) return;
@@ -1027,15 +1064,12 @@ document.addEventListener('DOMContentLoaded', () => {
         populateVariants(row, null);
         row.querySelector('[name="item_quantity"]').value = 1;
         row.querySelector('[name="item_size_kg"]').value = 1;
-        row.querySelector('[name="item_total_weight"]').value = '';
+        weightField(row).dataset.manualWeight = '0';
         row.querySelector('[name="item_unit_price"]').value = 0;
         row.querySelector('[name="item_product_text"]').value = '';
         row.querySelector('.draft-edit-product-name').textContent = 'Chưa chọn sản phẩm';
         row.querySelector('.draft-edit-product-variant').textContent = 'Chọn biến thể';
         row.querySelector('.draft-edit-size').textContent = '—';
-        row.querySelector('.draft-edit-image').src = '';
-        row.querySelector('.draft-edit-image').classList.add('d-none');
-        row.querySelector('.draft-edit-image-placeholder').classList.remove('d-none');
     };
     const loadCustomers = async (editor, page = 1) => {
         const results = editor.querySelector('.draft-customer-results');
@@ -1104,12 +1138,6 @@ document.addEventListener('DOMContentLoaded', () => {
         row.querySelector('.draft-edit-product-name').textContent = button.dataset.variantName || 'Sản phẩm';
         row.querySelector('.draft-edit-product-variant').textContent = button.dataset.variantSku || button.dataset.variantSize || 'Biến thể';
         row.querySelector('.draft-edit-size').textContent = button.dataset.variantSize || button.dataset.variantWeight || '—';
-        const image = row.querySelector('.draft-edit-image');
-        if (button.dataset.variantImage) {
-            image.src = button.dataset.variantImage;
-            image.classList.remove('d-none');
-            row.querySelector('.draft-edit-image-placeholder').classList.add('d-none');
-        }
         updateDraftTotals(editor);
         button.classList.add('is-selected');
         button.disabled = true;
@@ -1200,6 +1228,22 @@ document.addEventListener('DOMContentLoaded', () => {
         input.value = window.OrderUnitPrice.resolve(event, price(row), 0, 'js-draft-price-increase');
         updateDraftTotals(control.closest('.draft-template-editor'));
     }
+
+    document.addEventListener('click', event => {
+        const button = event.target.closest('[data-number-step]');
+        if (!button) return;
+        const input = button.closest('.draft-number-stepper').querySelector('input');
+        if (input.disabled) return;
+        const previous = input.value;
+        const increase = button.dataset.numberStep === 'up';
+        if (input.matches('.draft-edit-total-weight')) {
+            const current = parseWeightInput(previous) ?? calculatedWeight(input.closest('[data-draft-item]'));
+            const grams = Math.round(current * 1000) + (increase ? 10 : -10);
+            input.value = weightInputFormat.format(Math.min(99999999000, Math.max(1, grams)) / 1000);
+        } else if (increase) input.stepUp();
+        else input.stepDown();
+        if (input.value !== previous) input.dispatchEvent(new Event('input', {bubbles: true}));
+    });
 
     document.addEventListener('click', updateDraftUnitPrice);
     document.addEventListener('change', updateDraftUnitPrice);
@@ -1549,17 +1593,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const variant = variants.find(item => Number(item.id) === Number(variantSelect.value));
             if (!variant) return;
             row.querySelector('[name="item_size_kg"]').value = variant.kg;
-            row.querySelector('[name="item_total_weight"]').value = '';
+            weightField(row).dataset.manualWeight = '0';
             row.querySelector('[name="item_unit_price"]').value = variant.price;
             row.querySelector('[name="item_product_text"]').value = `${variant.product_name} ${variant.label}`.trim();
             row.querySelector('.draft-edit-product-name').textContent = variant.product_name;
             row.querySelector('.draft-edit-product-variant').textContent = variant.label;
             row.querySelector('.draft-edit-size').textContent = variant.label.split(' · ')[0];
-            if (variant.image) {
-                row.querySelector('.draft-edit-image').src = variant.image;
-                row.querySelector('.draft-edit-image').classList.remove('d-none');
-                row.querySelector('.draft-edit-image-placeholder').classList.add('d-none');
-            }
             updateDraftTotals(variantSelect.closest('.draft-template-editor'));
         }
     });
@@ -1573,7 +1612,23 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         if (!event.target.matches('.draft-edit-quantity, .draft-edit-total-weight, .js-draft-fee')) return;
+        const row = event.target.closest('[data-draft-item]');
+        if (event.target.matches('.draft-edit-quantity')) weightField(row).dataset.manualWeight = '0';
+        if (event.target.matches('.draft-edit-total-weight')) {
+            const input = event.target;
+            const hasValue = input.value.trim() !== '';
+            input.dataset.manualWeight = hasValue ? '1' : '0';
+            input.setCustomValidity(hasValue && parseWeightInput(input.value) === null
+                ? 'Nhập khối lượng từ 0,001 đến 99.999.999 kg, tối đa 3 chữ số thập phân.' : '');
+        }
         updateDraftTotals(event.target.closest('.draft-template-editor'));
+    });
+    document.addEventListener('focusout', event => {
+        const input = event.target;
+        if (!input.matches('.draft-edit-total-weight')) return;
+        const kg = input.dataset.manualWeight === '0'
+            ? calculatedWeight(input.closest('[data-draft-item]')) : parseWeightInput(input.value);
+        if (kg !== null) input.value = weightInputFormat.format(kg);
     });
     truckStationModalElement?.querySelector('.js-truck-brand-filter')?.addEventListener('change', filterTruckStations);
     document.addEventListener('keydown', event => {
