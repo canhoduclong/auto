@@ -124,7 +124,10 @@
                         <th>Loại hình</th>
                         <th class="text-end">Tỷ lệ pha lóc (%)</th>
                         <th>Trạng thái</th>
-                        @if(auth()->user()?->hasRole('admin'))<th class="text-center text-nowrap">Đóng hàng bù</th>@endif
+                        @if(auth()->user()?->hasRole('admin'))
+                            <th class="text-center text-nowrap">Đóng hàng bù</th>
+                            <th class="text-center">Cho phép kho<br>đổi số lượng</th>
+                        @endif
                 
                 <th class="text-center" >
                     <div class="padding-cell">
@@ -214,11 +217,20 @@
                 <td class="text-center">
                     @if($product->product_type === \App\Models\Product::TYPE_CUT)
                     <div class="form-check form-switch d-inline-flex align-items-center gap-2 mb-0">
-                        <input type="checkbox" class="form-check-input js-supplemental-packing-toggle" role="switch" aria-label="Đóng hàng bù cho {{ $product->name }}" data-url="{{ route('products.supplemental-packing', $product) }}" @checked($product->supplemental_packing_enabled)>
-                        <span class="small js-supplemental-packing-label">{{ $product->supplemental_packing_enabled ? 'Bật' : 'Tắt' }}</span>
+                        <input type="checkbox" class="form-check-input js-product-setting-toggle" role="switch" aria-label="Đóng hàng bù cho {{ $product->name }}" data-url="{{ route('products.supplemental-packing', $product) }}" @checked($product->supplemental_packing_enabled)>
+                        <span class="small js-product-setting-label">{{ $product->supplemental_packing_enabled ? 'Bật' : 'Tắt' }}</span>
                     </div>
-                    <div class="small text-danger js-supplemental-packing-error mt-1" role="alert"></div>
+                    <div class="small text-danger js-product-setting-error mt-1" role="alert"></div>
                     @else <span class="text-muted">—</span> @endif
+                </td>
+                <td class="text-center">
+                    <div class="form-check form-switch d-inline-flex align-items-center gap-2 mb-0">
+                        <input type="checkbox" class="form-check-input js-product-setting-toggle" role="switch"
+                               aria-label="Cho phép kho đổi số lượng cho {{ $product->name }}"
+                               data-url="{{ route('products.warehouse-quantity-change', $product) }}" @checked($product->warehouse_quantity_change_default)>
+                        <span class="small js-product-setting-label" aria-live="polite">{{ $product->warehouse_quantity_change_default ? 'Bật' : 'Tắt' }}</span>
+                    </div>
+                    <div class="small text-danger js-product-setting-error mt-1" role="alert"></div>
                 </td>
                 @endif
                 <td>
@@ -326,11 +338,11 @@
     $(function() {
         const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '{{ csrf_token() }}';
 
-        document.querySelectorAll('.js-supplemental-packing-toggle').forEach(function (toggle) {
+        document.querySelectorAll('.js-product-setting-toggle').forEach(function (toggle) {
             toggle.addEventListener('change', async function () {
                 const cell = this.closest('td');
-                const label = cell.querySelector('.js-supplemental-packing-label');
-                const error = cell.querySelector('.js-supplemental-packing-error');
+                const label = cell.querySelector('.js-product-setting-label');
+                const error = cell.querySelector('.js-product-setting-error');
                 const requested = this.checked;
                 this.disabled = true; error.textContent = ''; label.textContent = 'Đang lưu…';
                 try {

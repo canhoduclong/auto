@@ -34,6 +34,16 @@ class ProductController extends Controller
         return response()->json(['ok' => true, 'enabled' => (bool) $product->supplemental_packing_enabled]);
     }
 
+    public function toggleWarehouseQuantityChange(Request $request, Product $product)
+    {
+        abort_unless($request->user()?->isAdmin(), 403);
+        $this->authorize('update', $product);
+        $data = $request->validate(['enabled' => ['required', 'boolean']]);
+        $product->update(['warehouse_quantity_change_default' => $data['enabled']]);
+
+        return response()->json(['ok' => true, 'enabled' => (bool) $product->warehouse_quantity_change_default]);
+    }
+
     public function cuttingRatios(Request $request)
     {
         $this->authorize('viewAny', Product::class);
