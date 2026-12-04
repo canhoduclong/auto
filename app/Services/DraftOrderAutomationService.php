@@ -95,6 +95,7 @@ class DraftOrderAutomationService
                     'unit_discount' => 0,
                     'unit_discount_type' => 'decrease',
                     'unit_weight' => isset($item['size_kg']) ? (float) $item['size_kg'] : null,
+                    'total_weight' => $item['total_weight'] ?? null,
                 ];
             }
 
@@ -111,6 +112,7 @@ class DraftOrderAutomationService
                     'recipient_address' => $draft->address ?: $customer->address,
                     'note' => $draft->note,
                     'warehouse_product_permissions' => $draft->warehouse_product_permissions,
+                    'warehouse_quantity_from_template' => true,
                     'order_discount' => (float) ($draft->order_discount ?? 0),
                     'order_discount_type' => 'decrease',
                     'charge_vat' => $draft->charge_vat,

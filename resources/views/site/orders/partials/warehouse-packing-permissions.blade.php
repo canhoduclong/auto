@@ -1,15 +1,17 @@
 @php
     $packingOrder = $packingOrder ?? null;
-    $packingVariants = \App\Models\ProductVariant::with('product:id,name')->get(['id', 'product_id', 'size']);
+    $packingVariants = \App\Models\ProductVariant::with('product:id,name,warehouse_quantity_change_default')->get(['id', 'product_id', 'size']);
     $packingCatalog = $packingVariants->map(fn ($variant) => [
         'id' => $variant->id, 'product_id' => $variant->product_id,
         'name' => $variant->product?->name ?? 'Sản phẩm', 'size' => (float) $variant->size,
+        'quantity_default' => (bool) $variant->product?->warehouse_quantity_change_default,
     ])->values();
     $packingPolicy = old('warehouse_product_permissions', $packingOrder?->warehouse_product_permissions);
 @endphp
 <div class="border rounded p-3 js-sale-packing-permissions"
      data-catalog="{{ $packingCatalog->toJson() }}"
      data-policy="{{ json_encode($packingPolicy) }}"
+     data-new-order="{{ (int) ($packingOrder === null) }}"
      data-legacy-quantity="{{ (int) ($packingOrder?->warehouse_can_adjust ?? false) }}"
      data-legacy-sizes="{{ json_encode($packingOrder ? $packingOrder->warehouse_allowed_sizes : []) }}">
     <div class="fw-bold mb-2">Cho phép kho linh động chọn size</div>
@@ -56,19 +58,32 @@ document.addEventListener('DOMContentLoaded', () => {
         const legacySizes = JSON.parse(box.dataset.legacySizes);
         const state = storedPolicy || {};
         const container = box.querySelector('.js-product-packing-options');
-        let signature = '';
+        let signature = null;
+        const allowsQuantityChange = policy => [true, 1, '1'].includes(policy?.quantity);
+        function syncWeightFields() {
+            form.querySelectorAll('.js-create-line-total-weight').forEach(input => {
+                const row = input.closest('.cart-item-row');
+                const productId = catalog.find(variant => variant.id === Number(row.dataset.variantId))?.product_id;
+                input.disabled = !allowsQuantityChange(state[productId]);
+                input.closest('label').hidden = input.disabled;
+            });
+        }
         function render() {
             const ids = Array.from(form.querySelectorAll('.cart-item-row[data-variant-id], [data-monitor-edit-item][data-variant-id]')).map(row => Number(row.dataset.variantId));
             const products = [...new Set(catalog.filter(v => ids.includes(v.id)).map(v => v.product_id))];
-            const nextSignature = products.join(',');
-            if (signature === nextSignature && container.childElementCount) return;
+            const nextSignature = ids.join(',');
+            if (signature === nextSignature) return;
             signature = nextSignature;
             container.replaceChildren();
             products.forEach(productId => {
                 const variants = catalog.filter(v => v.product_id === productId);
                 const sizes = [...new Set(variants.map(v => v.size).filter(s => s > 0))].sort((a,b) => a-b);
                 const orderedSizes = [...new Set(variants.filter(v => ids.includes(v.id)).map(v => v.size).filter(s => s > 0))];
-                state[productId] ||= {quantity: storedPolicy === null && box.dataset.legacyQuantity === '1', sizes: storedPolicy === null ? (legacySizes ?? []) : []};
+                state[productId] ||= {
+                    quantity: box.dataset.newOrder === '1' ? variants[0].quantity_default : storedPolicy === null && box.dataset.legacyQuantity === '1',
+                    sizes: storedPolicy === null ? (legacySizes ?? []) : []
+                };
+                if (state[productId].inherit_sizes) state[productId].sizes ??= legacySizes ?? [];
                 const policy = state[productId];
                 const section = document.createElement('div');
                 section.className = 'mb-3';
@@ -97,8 +112,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     section.append(hiddenSize);
                     input.parentElement.classList.add('js-packing-size-locked');
                 }
-                const quantityInput = checkbox('Cho phép thay đổi số lượng', hidden.name, policy.quantity === true || policy.quantity === 1 || policy.quantity === '1', input => {
+                const quantityInput = checkbox('Cho phép kho thay đổi số lượng', hidden.name, allowsQuantityChange(policy), input => {
                     policy.quantity = input.checked;
+                    syncWeightFields();
+                    form.dispatchEvent(new Event('packing-quantity-change'));
                 });
                 quantityInput.parentElement.classList.add('js-packing-quantity-label');
                 section.append(document.createElement('br'));
@@ -118,6 +135,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
                 container.append(section);
             });
+            syncWeightFields();
+            form.dispatchEvent(new Event('packing-quantity-change'));
             if (!products.length) container.textContent = 'Chọn sản phẩm để cấu hình quyền đóng hàng.';
         }
         render();

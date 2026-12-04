@@ -884,6 +884,7 @@ class TextOrderImportController extends Controller
                     'unit_discount' => 0,
                     'unit_discount_type' => 'decrease',
                     'unit_weight' => isset($item['size_kg']) ? (float) $item['size_kg'] : null,
+                    'total_weight' => $item['total_weight'] ?? null,
                 ])->all(),
                 [
                     'creation_token' => $additionalContext['creation_token'] ?? null,
@@ -896,6 +897,7 @@ class TextOrderImportController extends Controller
                     'recipient_address' => $draft->address ?: $customer->address,
                     'note' => $draft->note,
                     'warehouse_product_permissions' => $draft->warehouse_product_permissions,
+                    'warehouse_quantity_from_template' => $draft->draft_scope === TextOrderDraft::SCOPE_SALE_PRIVATE,
                     'order_discount' => (float) ($draft->order_discount ?? 0),
                     'order_discount_type' => 'decrease',
                     'charge_vat' => $draft->charge_vat,
@@ -1089,6 +1091,7 @@ class TextOrderImportController extends Controller
             'items.*.product_variant_id' => ['nullable', 'exists:product_variants,id'],
             'items.*.quantity' => ['nullable', 'integer', 'min:1'],
             'items.*.size_kg' => ['nullable', 'numeric', 'min:0.01'],
+            'items.*.total_weight' => ['nullable', 'numeric', 'between:0.001,99999999'],
             'items.*.unit_price' => ['nullable', 'numeric', 'min:0'],
             'items.*.product_text' => ['nullable', 'string', 'max:500'],
         ]);

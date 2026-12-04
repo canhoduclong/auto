@@ -116,6 +116,20 @@ class CustomerDebtMonitorController extends Controller
             && ! $request->attributes->get('own_customer_debt', false);
         $canManageVouchers = $selected && $request->user()->canManageCustomerDebt()
             && ! $request->attributes->get('own_customer_debt', false);
+        $debtTracking = null;
+        if ($canManageVouchers) {
+            $activeReviews = collect($vouchers->reviews($selected))->whereNull('released_at');
+            $otherDiscounts = $activeReviews->where('type', CustomerDebtVouchers::OTHER_DISCOUNT);
+            $activeDebtReviews = $activeReviews->except($otherDiscounts->keys()->all());
+            $ledgerEntries = collect($history)->where('date', '<=', $today);
+            $totalReceivable = max(0, $ledgerEntries->sum(fn ($entry) => $service->movement($entry)));
+            $reviewTotal = $activeDebtReviews->sum('amount');
+            $debtTracking = [
+                'reviewTotal' => $reviewTotal,
+                'trackedReceivable' => max(0, $totalReceivable - $reviewTotal),
+            ];
+        }
+
         $voucherRegister = null;
         if (($data['debt_section'] ?? null) === 'vouchers') {
             abort_unless($canManageVouchers, 403);
@@ -127,10 +141,6 @@ class CustomerDebtMonitorController extends Controller
             $editPurchases = $editing && ($editing['by_purchase_days'] ?? !empty($editing['purchase_days']));
             $purchaseDays = $vouchers->purchaseDays($selected, $editPurchases ? $rows->except($editing['id']) : $rows);
             $heldAmount = $purchaseDays->sum('held');
-            $activeDebtReviews = collect($vouchers->reviews($selected))->whereNull('released_at');
-            $otherDiscounts = $activeDebtReviews->where('type', CustomerDebtVouchers::OTHER_DISCOUNT);
-            $activeDebtReviews = $activeDebtReviews->except($otherDiscounts->keys()->all());
-            $ledgerEntries = collect($history)->where('date', '<=', $today);
             $purchaseSize = (int) ($data['voucher_purchases_size'] ?? 20);
             $purchasePage = (int) ($data['voucher_purchases_page'] ?? 1);
             $selectedDates = array_filter((array) $request->old('purchase_dates', $data['voucher_selected'] ?? array_keys($editing['purchase_days'] ?? [])), 'is_string');
@@ -143,7 +153,7 @@ class CustomerDebtMonitorController extends Controller
                     ['path' => $request->url(), 'pageName' => 'voucher_page', 'query' => $request->except(['voucher_page', 'edit_voucher', 'new_voucher']), 'fragment' => 'debt-vouchers']
                 ),
                 'latest' => $latest,
-                'totalReceivable' => max(0, $ledgerEntries->sum(fn ($entry) => $service->movement($entry))),
+                'totalReceivable' => $totalReceivable,
                 'purchaseTotals' => [
                     'due' => $purchaseDays->sum('due'),
                     'payments' => $ledgerEntries->where('type', 'payment')->sum('amount'),
@@ -151,7 +161,7 @@ class CustomerDebtMonitorController extends Controller
                     'remaining' => $purchaseDays->where('selectable', true)->sum('remaining'),
                 ],
                 'heldAmount' => $heldAmount,
-                'reviewTotal' => $activeDebtReviews->sum('amount'),
+                'reviewTotal' => $reviewTotal,
                 'debtReviews' => $activeDebtReviews->all(),
                 'otherDiscounts' => $otherDiscounts->all(),
                 'discountTotal' => $otherDiscounts->sum('amount'),
@@ -390,7 +400,7 @@ class CustomerDebtMonitorController extends Controller
             ? (string) Setting::get($this->noteKey($selected), '')
             : null;
 
-        return view('customer-debt.index', compact('purchaseReviews', 'orders', 'groups', 'debts', 'snapshot', 'canLoad', 'from', 'to', 'tab', 'selected', 'opening', 'reportFrom', 'reportTo', 'reportMode', 'reportAlerts', 'reportLastPurchase', 'reportLastPayment', 'purchases', 'purchasePageSizes', 'payments', 'detailSales', 'detailGifts', 'detailPayments', 'detailSettlementTotal', 'detailSalesPayments', 'periodNetDebt', 'closing', 'issueRows', 'issueTotal', 'customerDebts', 'saleOptions', 'canAdjust', 'balanceAdjustments', 'detailAdjustments', 'connectionEmail', 'canCreateQuickCustomer', 'quickCustomerSales', 'settlementMethod', 'allocation', 'changeDate', 'currentSettlementMethod', 'settlementChanges', 'nextSettlementMethod', 'latestChangeDate', 'paymentPeriods', 'billPeriods', 'billGroups', 'settlementReturnDate', 'canManageAllocation', 'canManageVouchers', 'voucherRegister', 'allocationRevision', 'settlementPreview', 'allocationForm', 'missingAllocationKeys', 'detailPolicyAction', 'detailPolicyKey', 'reminderHistory', 'debtNote', 'cycleHistory', 'cycleDocuments', 'cycleArchives', 'cyclePreview', 'cycleDraft', 'cycleError'));
+        return view('customer-debt.index', compact('purchaseReviews', 'orders', 'groups', 'debts', 'snapshot', 'canLoad', 'from', 'to', 'tab', 'selected', 'opening', 'reportFrom', 'reportTo', 'reportMode', 'reportAlerts', 'reportLastPurchase', 'reportLastPayment', 'purchases', 'purchasePageSizes', 'payments', 'detailSales', 'detailGifts', 'detailPayments', 'detailSettlementTotal', 'detailSalesPayments', 'periodNetDebt', 'closing', 'issueRows', 'issueTotal', 'customerDebts', 'saleOptions', 'canAdjust', 'balanceAdjustments', 'detailAdjustments', 'connectionEmail', 'canCreateQuickCustomer', 'quickCustomerSales', 'settlementMethod', 'allocation', 'changeDate', 'currentSettlementMethod', 'settlementChanges', 'nextSettlementMethod', 'latestChangeDate', 'paymentPeriods', 'billPeriods', 'billGroups', 'settlementReturnDate', 'canManageAllocation', 'canManageVouchers', 'voucherRegister', 'debtTracking', 'allocationRevision', 'settlementPreview', 'allocationForm', 'missingAllocationKeys', 'detailPolicyAction', 'detailPolicyKey', 'reminderHistory', 'debtNote', 'cycleHistory', 'cycleDocuments', 'cycleArchives', 'cyclePreview', 'cycleDraft', 'cycleError'));
     }
 
     public function changeSettlementMethod(Request $request, CustomerDebtSheetService $sheets, CustomerDebtManualAllocationService $manual)

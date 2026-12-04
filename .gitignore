@@ -55,6 +55,7 @@ readme.txt
 !/tests/Feature/ShipperHoldingExceptionTest.php
 
 !/tests/Unit/OrderAdjustmentComparisonTest.php
+!/tests/Unit/WarehouseQuantityDefaultsTest.php
 
 !/tests/Feature/SubTaskRecallTest.php
 

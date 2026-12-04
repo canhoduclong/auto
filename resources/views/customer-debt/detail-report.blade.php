@@ -134,6 +134,20 @@
         <div class="debt-report-metric"><span>Trễ thanh toán</span><strong class="{{ $reportAlerts['overdue_days'] > 0 ? 'text-danger' : '' }}">{{ $reportAlerts['overdue_days'] }} ngày</strong>@if($reportAlerts['due_date'])<small>Hạn {{ \Carbon\Carbon::parse($reportAlerts['due_date'])->format('d/m/Y') }}</small>@endif</div>
         <div class="debt-report-metric"><span>Rủi ro công nợ</span><strong class="debt-report-risk {{ in_array($reportAlerts['risk'], ['high','very_high']) ? 'text-danger' : '' }}">{{ ['medium'=>'Trung bình','high'=>'Cao','very_high'=>'Rất cao'][$reportAlerts['risk']] ?? ($reportAlerts['balance'] > 0 ? 'Dưới 15 ngày' : 'Không còn nợ') }}</strong><small>Tuổi nợ {{ $reportAlerts['age_days'] }} ngày</small></div>
     </div>
+    @isset($debtTracking)
+        <div class="debt-report-metrics debt-report-tracking mt-2">
+            <div class="debt-report-metric">
+                <span>Nợ đang khoanh</span>
+                <strong>{{ number_format($debtTracking['reviewTotal'], 0, ',', '.') }} đ</strong>
+                <a class="small" href="{{ request()->fullUrlWithQuery(['debt_section' => 'vouchers', 'allocate' => null, 'edit_voucher' => null, 'new_voucher' => null]) }}#debt-voucher-review">Quản lý khoanh nợ</a>
+            </div>
+            <div class="debt-report-metric">
+                <span>Công nợ thực tế đang theo dõi</span>
+                <strong class="{{ $debtTracking['trackedReceivable'] > 0 ? 'text-danger' : 'text-success' }}">{{ number_format($debtTracking['trackedReceivable'], 0, ',', '.') }} đ</strong>
+                <small>Số dư đến hôm nay trừ nợ đang khoanh</small>
+            </div>
+        </div>
+    @endisset
     <div class="debt-report-reconciliation">
         <span>Dư đầu kỳ <strong>{{ number_format($opening, 0, ',', '.') }} đ</strong></span>
         @if($detailAdjustments != 0)

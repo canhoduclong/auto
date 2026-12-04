@@ -32,8 +32,11 @@ class AdditionalTemplateOrderTest extends TestCase
         DB::table('order_schedules')->insert(['id' => 1, 'text_order_draft_id' => 1, 'customer_id' => 1, 'generated_order_id' => 1, 'schedule_date' => '2026-10-28', 'status' => 'generated']);
         $user = User::findOrFail(3); $user->setRelation('roles', collect([new Role(['name' => 'sale'])])); auth()->setUser($user);
         $controller = new class extends OrderController {
+            public array $receivedItems = [];
+
             public function __construct() {}
             public function createOrderFromSchedule(array $items, array $orderData, ApprovalService $approvalService): Order {
+                $this->receivedItems = $items;
                 $order = new Order;
                 $order->forceFill(['code' => 'EXTRA-'.Order::count(), 'status' => 'pending', 'user_id' => $orderData['user_id'], 'customer_id' => $orderData['customer_id'], 'creation_token' => $orderData['creation_token'], 'creation_payload_hash' => $orderData['creation_payload_hash']])->save();
                 return $order;
@@ -71,6 +74,21 @@ class AdditionalTemplateOrderTest extends TestCase
             self::assertSame(2, TextOrderDraft::findOrFail(1)->additionalOrders()->count());
         });
     }
+    public function test_template_confirmation_forwards_the_entered_total_weight(): void
+    {
+        Model::withoutEvents(function () {
+            $request = $this->request();
+            $items = $request->input('items');
+            $items[0]['total_weight'] = 2.347;
+            $request->merge(['items' => $items]);
+
+            $this->confirm($request);
+
+            self::assertSame(2.347, app(OrderController::class)->receivedItems[0]['total_weight']);
+            self::assertSame(2, app(OrderController::class)->receivedItems[0]['quantity']);
+        });
+    }
+
     public function test_reusing_token_with_changed_data_is_rejected(): void
     {
         Model::withoutEvents(function () {

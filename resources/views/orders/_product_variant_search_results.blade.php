@@ -58,6 +58,8 @@
                                 type="button"
                                 class="monitor-variant-option"
                                 data-variant-id="{{ $variant->id }}"
+                                data-product-id="{{ $product->id }}"
+                                data-warehouse-quantity-default="{{ (int) $product->warehouse_quantity_change_default }}"
                                 data-variant-name="{{ $product->name }}"
                                 data-variant-sku="{{ $variant->sku }}"
                                 data-variant-size="{{ $size }}"

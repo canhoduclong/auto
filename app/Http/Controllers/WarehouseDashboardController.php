@@ -2660,7 +2660,7 @@ class WarehouseDashboardController extends Controller
         $this->authorizePackingOrderAccess($order);
 
         $order->loadMissing('items.variant.product', 'items.packingSizeAllocations.variant');
-        if (! empty($order->warehouse_allowed_sizes) || $order->warehouse_product_permissions !== null
+        if (! empty($order->warehouse_allowed_sizes)
             || $order->items->contains(fn ($item) => $this->packingBaseSizesForItem($order, $item) !== null)) {
             $packingWarehouseId = (int) ($request->user()?->warehouse_id ?: $order->warehouse_id ?: 0);
             $expandPackingSizeBounds = $packingWarehouseId > 0

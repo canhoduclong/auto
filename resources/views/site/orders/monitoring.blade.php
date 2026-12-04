@@ -1843,6 +1843,7 @@
                                 <tbody id="monitorSelectedItems"><tr><td colspan="6" class="text-center text-muted py-3">Chưa chọn sản phẩm.</td></tr></tbody>
                             </table>
                         </div>
+                        <div id="monitorWarehouseQuantityOptions" class="d-grid gap-2 mt-2"></div>
                         <div class="monitor-create-total">Tạm tính: <span id="monitorCreateTotal">0đ</span></div>
                     </div>
                     <div class="monitor-create-actions">
@@ -3115,6 +3116,7 @@ document.addEventListener('click', async event => {
     const storeEndpoint = @json(route('pages.my_orders.monitoring.store'));
     const selectedBusinessDate = @json($createBusinessDate);
     const selectedItems = new Map();
+    const warehouseQuantityOverrides = new Map();
     let selectedCustomer = null;
     let creationToken = null;
     let submittingOrder = false;
@@ -3127,7 +3129,10 @@ document.addEventListener('click', async event => {
     const itemAdjustedPrice = item => item.discountType === 'increase'
         ? item.price + item.discount
         : Math.max(0, item.price - item.discount);
-    const itemLineTotal = item => itemAdjustedPrice(item) * item.quantity * (item.isPricedByKg ? item.weight : 1);
+    const allowsQuantityChange = item => warehouseQuantityOverrides.get(item.productId) ?? item.warehouseQuantityDefault;
+    const enteredWeight = item => allowsQuantityChange(item) && Number(item.totalWeight) > 0 ? Number(item.totalWeight) : null;
+    const lineWeight = item => enteredWeight(item) ?? item.quantity * item.weight;
+    const itemLineTotal = item => itemAdjustedPrice(item) * (item.isPricedByKg ? lineWeight(item) : item.quantity);
     const itemsSubtotal = () => Array.from(selectedItems.values()).reduce((sum, item) => sum + itemLineTotal(item), 0);
     const selectedVatPercent = () => document.getElementById('monitorChargeVat').checked
         ? Math.min(100, Math.max(0, Number(document.getElementById('monitorVatPercent').value) || 0))
@@ -3156,6 +3161,18 @@ document.addEventListener('click', async event => {
         createPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
+    function renderWarehouseQuantityOptions() {
+        const products = new Map(Array.from(selectedItems.values(), item => [item.productId, item]));
+        const container = document.getElementById('monitorWarehouseQuantityOptions');
+        container.innerHTML = Array.from(products.values(), item => {
+            const checked = allowsQuantityChange(item);
+            return `<label class="d-flex align-items-center gap-2 small">
+                <input type="checkbox" class="form-check-input m-0" data-warehouse-quantity-product="${item.productId}" ${checked ? 'checked' : ''}>
+                Cho phép kho thay đổi số lượng · ${escapeHtml(item.name)}
+            </label>`;
+        }).join('');
+    }
+
     function renderItems() {
         const body = document.getElementById('monitorSelectedItems');
         if (!selectedItems.size) {
@@ -3172,11 +3189,17 @@ document.addEventListener('click', async event => {
                             <button type="button" class="btn btn-sm monitor-price-increase" aria-label="Tăng đơn giá 100 đồng" title="Tăng 100đ">+</button>
                         </div>
                     </td>
-                    <td><input type="number" class="form-control form-control-sm monitor-item-quantity" min="1" max="100000" value="${item.quantity}"></td>
+                    <td>
+                        <input type="number" class="form-control form-control-sm monitor-item-quantity" min="1" max="100000" value="${item.quantity}">
+                        ${allowsQuantityChange(item) ? `<label class="small mt-1">Khối lượng cả dòng (kg)
+                            <input type="number" class="form-control form-control-sm monitor-item-weight" min="0.001" max="99999999" step="0.001" value="${escapeHtml(item.totalWeight || '')}" placeholder="${Number((item.quantity * item.weight).toFixed(3))}">
+                        </label>` : ''}
+                    </td>
                     <td class="fw-semibold monitor-item-line-total">${money(itemLineTotal(item))}</td>
                     <td class="text-end"><button type="button" class="btn btn-sm btn-outline-danger monitor-remove-item" aria-label="Xóa"><i class="bi bi-x"></i></button></td>
                 </tr>`).join('');
         }
+        renderWarehouseQuantityOptions();
         document.getElementById('monitorCreateTotal').textContent = money(itemsSubtotal());
     }
 
@@ -3256,7 +3279,7 @@ document.addEventListener('click', async event => {
 
     const specialPickup = window.SpecialWarehousePickup.mount(document.getElementById('monitorSpecialPickup'), () => ({
         customer_id: selectedCustomer?.id,
-        items: Array.from(selectedItems.values()).map(item => ({variant_id: item.id, name: item.name, quantity: item.quantity, unit_price: itemAdjustedPrice(item), actual_weight: item.quantity * item.weight})),
+        items: Array.from(selectedItems.values()).map(item => ({variant_id: item.id, name: item.name, quantity: item.quantity, unit_price: itemAdjustedPrice(item), actual_weight: lineWeight(item)})),
         charge_vat: document.getElementById('monitorChargeVat').checked,
         vat_percent: selectedVatPercent(), note: document.getElementById('monitorOrderNote')?.value || '',
     }));
@@ -3273,6 +3296,7 @@ document.addEventListener('click', async event => {
         document.getElementById('monitorConfirmItems').innerHTML = Array.from(selectedItems.values()).map(item => `
             <div class="d-flex justify-content-between gap-2 border-bottom py-2 small">
                 <span><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(item.size || '—')} × ${item.quantity}
+                    ${enteredWeight(item) !== null ? ` · ${enteredWeight(item).toLocaleString('vi-VN')} kg` : ''}
                     <span class="d-block text-muted">Giá bán: ${money(itemAdjustedPrice(item))}/đơn vị${item.discount > 0 ? ` · ${item.discountType === 'increase' ? 'Tăng' : 'Giảm'} ${money(item.discount)}` : ''}</span>
                 </span>
                 <strong>${money(itemLineTotal(item))}</strong>
@@ -3343,6 +3367,8 @@ document.addEventListener('click', async event => {
                 selectedItems.set(id, {
                     id,
                     name: variantOption.dataset.variantName || 'Sản phẩm',
+                    productId: Number(variantOption.dataset.productId),
+                    warehouseQuantityDefault: variantOption.dataset.warehouseQuantityDefault === '1',
                     sku: variantOption.dataset.variantSku || '',
                     size: variantOption.dataset.variantSize || '',
                     price: Number(variantOption.dataset.variantPrice) || 0,
@@ -3405,7 +3431,14 @@ document.addEventListener('click', async event => {
         if (next) {
             const step = Number(next.dataset.createNext);
             if (step === 2 && !selectedItems.size) { notify('Vui lòng chọn ít nhất một sản phẩm.'); return; }
-            if (step === 2 && !customersLoaded) loadCustomers();
+            if (step === 2) {
+                const invalidWeight = createPanel.querySelector('.monitor-item-weight:invalid');
+                if (invalidWeight) {
+                    invalidWeight.reportValidity();
+                    return;
+                }
+                if (!customersLoaded) loadCustomers();
+            }
             if (step === 3 && !selectedCustomer) { notify('Vui lòng chọn khách hàng.'); return; }
             setStep(step);
             return;
@@ -3429,12 +3462,22 @@ document.addEventListener('click', async event => {
         if (event.target.matches('.monitor-item-quantity')) {
             item.quantity = Math.max(1, Number.parseInt(event.target.value || '1', 10));
         }
+        const weightInput = row.querySelector('.monitor-item-weight');
+        if (event.target === weightInput) item.totalWeight = weightInput.value;
+        if (weightInput) weightInput.placeholder = String(Number((item.quantity * item.weight).toFixed(3)));
         row.querySelector('.monitor-item-line-total').textContent = money(itemLineTotal(item));
         document.getElementById('monitorCreateTotal').textContent = money(itemsSubtotal());
         updateConfirmationTotals();
     });
 
     createPanel.addEventListener('change', event => {
+        if (event.target.matches('[data-warehouse-quantity-product]')) {
+            const productId = event.target.dataset.warehouseQuantityProduct;
+            warehouseQuantityOverrides.set(Number(productId), event.target.checked);
+            renderItems();
+            createPanel.querySelector(`[data-warehouse-quantity-product="${productId}"]`)?.focus();
+            return;
+        }
         if (event.target.matches('#monitorChargeVat')) {
             document.getElementById('monitorVatFields').hidden = !event.target.checked;
             if (event.target.checked) document.getElementById('monitorVatPercent').focus();
@@ -3470,6 +3513,12 @@ document.addEventListener('click', async event => {
 
     document.getElementById('monitorSubmitOrder').addEventListener('click', async event => {
         if (submittingOrder) return;
+        const invalidWeight = createPanel.querySelector('.monitor-item-weight:invalid');
+        if (invalidWeight) {
+            setStep(1);
+            invalidWeight.reportValidity();
+            return;
+        }
         const button = event.currentTarget;
         const chargeVat = document.getElementById('monitorChargeVat').checked;
         const vatPercent = selectedVatPercent();
@@ -3502,11 +3551,17 @@ document.addEventListener('click', async event => {
                     order_discount: selectedOrderDiscount(),
                     creation_token: creationToken,
                     customer_id: selectedCustomer.id,
+                    warehouse_quantity_overrides: Object.fromEntries(
+                        [...new Set(Array.from(selectedItems.values(), item => item.productId))]
+                            .filter(id => warehouseQuantityOverrides.has(id))
+                            .map(id => [id, warehouseQuantityOverrides.get(id)])
+                    ),
                     items: Array.from(selectedItems.values()).map(item => ({
                         variant_id: item.id,
                         quantity: item.quantity,
                         unit_discount: item.discount,
-                        unit_discount_type: item.discountType
+                        unit_discount_type: item.discountType,
+                        total_weight: enteredWeight(item)
                     })),
                     recipient_address: document.getElementById('monitorRecipientAddress').value.trim(),
                     delivery_time: document.getElementById('monitorDeliveryTime').value.trim(),

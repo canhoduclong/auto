@@ -118,9 +118,12 @@ class Order extends Model
 
     public function packingSizesForProduct(int $productId): ?array
     {
-        return $this->warehouse_product_permissions !== null
-            ? ($this->warehouse_product_permissions[$productId]['sizes'] ?? [])
-            : $this->warehouse_allowed_sizes;
+        $permissions = $this->warehouse_product_permissions;
+        if ($permissions === null || ($permissions[$productId]['inherit_sizes'] ?? false)) {
+            return $this->warehouse_allowed_sizes;
+        }
+
+        return $permissions[$productId]['sizes'] ?? [];
     }
 
     public function allowsPackingSize(float $size, ?int $productId = null): bool

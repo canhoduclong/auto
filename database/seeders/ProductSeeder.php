@@ -64,6 +64,7 @@ class ProductSeeder extends Seeder
 
         $hasUnit = Schema::hasColumn('products', 'unit');
         $hasIsKg = Schema::hasColumn('products', 'is_priced_by_kg');
+        $hasWarehouseQuantityDefault = Schema::hasColumn('products', 'warehouse_quantity_change_default');
 
         $rows = [];
         foreach ($products as $product) {
@@ -91,6 +92,10 @@ class ProductSeeder extends Seeder
             if ($hasIsKg) {
                 $row['is_priced_by_kg'] = 1;
                 $row['kg'] = 1;
+            }
+
+            if ($hasWarehouseQuantityDefault) {
+                $row['warehouse_quantity_change_default'] = $product['name'] === 'Vịt bọng';
             }
 
             $rows[] = $row;

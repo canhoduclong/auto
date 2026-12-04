@@ -103,6 +103,14 @@
 
 @if(auth()->user()?->isAdmin())
 <div class="col-12 my-3">
+    <input type="hidden" name="warehouse_quantity_change_default" value="0">
+    <div class="form-check form-switch">
+        <input class="form-check-input" type="checkbox" role="switch" id="warehouse_quantity_change_default" name="warehouse_quantity_change_default" value="1" @checked(old('warehouse_quantity_change_default', $product->warehouse_quantity_change_default ?? false))>
+        <label class="form-check-label fw-semibold" for="warehouse_quantity_change_default">Mặc định cho phép kho thay đổi số lượng</label>
+    </div>
+    <div class="form-text">Tự chọn quyền này khi thêm sản phẩm vào đơn mới.</div>
+</div>
+<div class="col-12 my-3">
     <input type="hidden" name="special_pickup_enabled" value="0">
     <div class="form-check form-switch">
         <input class="form-check-input" type="checkbox" role="switch" id="special_pickup_enabled" name="special_pickup_enabled" value="1" @checked(old('special_pickup_enabled', $product->special_pickup_enabled ?? false))>

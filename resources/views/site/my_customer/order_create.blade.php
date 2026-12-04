@@ -767,10 +767,13 @@ document.addEventListener('DOMContentLoaded', function () {
             unitDiscount = Math.max(0, unitDiscount);
 
             const lineWeightEl = row.querySelector('.line-weight');
+            const enteredWeight = row.querySelector('.js-create-line-total-weight');
+            const unitWeight = Number(lineWeightEl.dataset.unitWeight);
+            const lineWeight = !enteredWeight.disabled && Number(enteredWeight.value) > 0
+                ? Number(enteredWeight.value) : unitWeight * quantity;
+            enteredWeight.placeholder = String(Number((unitWeight * quantity).toFixed(3)));
             if (lineWeightEl) {
-                const unitWeight = parseFloat(lineWeightEl.getAttribute('data-unit-weight') || '0');
                 const weightUnit = lineWeightEl.getAttribute('data-weight-unit') || 'Kg';
-                const lineWeight = Math.max(0, unitWeight * quantity);
                 lineWeightEl.textContent = isPricedByKg
                     ? formatKg(lineWeight)
                     : `${formatNumber(quantity)} ${weightUnit}`;
@@ -778,13 +781,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
             discountInput.max = discountType === 'decrease' ? String(Math.max(price - minPrice, 0)) : '';
 
-            const weightEl = row.querySelector('.line-weight');
-            const unitWeight = weightEl
-                ? parseFloat(weightEl.getAttribute('data-unit-weight') || '0')
-                : 0;
-            const pricingFactor = isPricedByKg ? Math.max(unitWeight, 0) : 1;
-            const lineSubtotal = price * quantity * pricingFactor;
-            const lineAdjustment = (discountType === 'increase' ? -1 : 1) * unitDiscount * quantity * pricingFactor;
+            const billableQuantity = isPricedByKg ? lineWeight : quantity;
+            const lineSubtotal = price * billableQuantity;
+            const lineAdjustment = (discountType === 'increase' ? -1 : 1) * unitDiscount * billableQuantity;
             const lineTotal = Math.max(lineSubtotal - lineAdjustment, 0);
             const sellingPrice = discountType === 'increase' ? price + unitDiscount : price - unitDiscount;
 
@@ -1008,6 +1007,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 <span class="line-weight" data-unit-weight="${variantWeight.toFixed(3)}" data-weight-unit="${variantUnitLabel}">
                     ${variantIsPricedByKg ? formatKg(variantWeight) : `1 ${variantUnitLabel}`}
                 </span>
+                <label class="mt-1" hidden>Khối lượng cả dòng (kg)
+                    <input type="number" name="item_total_weight[${variantId}]" class="form-control form-control-sm js-create-line-total-weight" min="0.001" max="99999999" step="0.001" disabled>
+                </label>
             </td>
             <td class="text-end row-total">${formatNumber(variantPrice)}đ</td>
             <td class="text-end">
@@ -1104,8 +1106,10 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 
+    form.addEventListener('packing-quantity-change', updateCartTotal);
+
     cartContainer.addEventListener('input', function (event) {
-        if (!event.target.classList.contains('quantity-input') && !event.target.classList.contains('discount-input')) {
+        if (!event.target.matches('.quantity-input, .discount-input, .js-create-line-total-weight')) {
             return;
         }
 
@@ -1176,7 +1180,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const quantity = Number(row.querySelector('.quantity-input').value);
             const base = Number(row.querySelector('.price').dataset.price);
             const discount = Number(row.querySelector('.discount-input').value);
-            return {variant_id: id, quantity, unit_price: base + (row.querySelector('.discount-type-input').value === 'increase' ? discount : -discount), actual_weight: quantity * Number(row.querySelector('.line-weight').dataset.unitWeight)};
+            const weight = row.querySelector('.js-create-line-total-weight');
+            const actualWeight = (!weight.disabled && Number(weight.value)) || quantity * Number(row.querySelector('.line-weight').dataset.unitWeight);
+            return {variant_id: id, quantity, unit_price: base + (row.querySelector('.discount-type-input').value === 'increase' ? discount : -discount), actual_weight: actualWeight};
         }),
         charge_vat: false, vat_percent: 0, note: form.querySelector('[name="note"]')?.value || '',
     }));

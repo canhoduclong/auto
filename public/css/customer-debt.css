@@ -303,3 +303,5 @@ details > form > .debt-cycle-edit-name { margin-top: 14px; }
     .debt-cycle-heading { gap: 8px; }
     .debt-cycle-balance strong { font-size: 14px; }
 }
+
+.debt-report-tracking { grid-template-columns:repeat(2,minmax(0,1fr)); }

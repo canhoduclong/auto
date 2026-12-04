@@ -417,6 +417,8 @@ class OrderController extends Controller
             'item_discount.*' => 'nullable|numeric|min:0',
             'item_discount_type' => 'nullable|array',
             'item_discount_type.*' => 'nullable|in:decrease,increase',
+            'item_total_weight' => 'nullable|array',
+            'item_total_weight.*' => 'nullable|numeric|between:0.001,99999999',
             'item_weight' => 'nullable|array',
             'item_weight.*' => 'nullable|numeric|min:0',
             'order_discount' => 'nullable|numeric|min:0',
@@ -446,6 +448,7 @@ class OrderController extends Controller
                 'base_price' => isset($item['base_price']) ? (float) $item['base_price'] : null,
                 'unit_discount' => (float) $request->input('item_discount.' . $variantId, 0),
                 'unit_discount_type' => $this->normalizeDiscountType($request->input('item_discount_type.' . $variantId)),
+                'total_weight' => $request->input('item_total_weight.' . $variantId),
                 'unit_weight' => $request->input('item_weight.' . $variantId) !== null ? (float) $request->input('item_weight.' . $variantId) : null,
             ];
         })->values()->all();
@@ -717,6 +720,7 @@ class OrderController extends Controller
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:100000'],
             'items.*.unit_discount' => ['nullable', 'numeric', 'min:0'],
             'items.*.unit_discount_type' => ['nullable', Rule::in(['decrease', 'increase'])],
+            'items.*.total_weight' => ['nullable', 'numeric', 'between:0.001,99999999'],
             'delivery_time' => ['nullable', 'string', 'max:255'],
             'recipient_address' => ['nullable', 'string', 'max:1000'],
             'note' => ['nullable', 'string', 'max:2000'],
@@ -731,6 +735,8 @@ class OrderController extends Controller
             'collect_customer_shipping_fee' => ['nullable', 'boolean'],
             'customer_shipping_fee' => [Rule::requiredIf($request->boolean('collect_customer_shipping_fee')), 'nullable', 'numeric', 'gt:0', 'max:999999999999.99'],
             'business_date' => ['nullable', 'date', 'before_or_equal:today'],
+            'warehouse_quantity_overrides' => ['nullable', 'array'],
+            'warehouse_quantity_overrides.*' => ['required', 'boolean'],
         ]);
 
         $customerQuery = Customer::query()->whereKey((int) $validated['customer_id']);
@@ -756,6 +762,7 @@ class OrderController extends Controller
             'unit_discount' => max(0, (float) ($item['unit_discount'] ?? 0)),
             'unit_discount_type' => $this->normalizeDiscountType($item['unit_discount_type'] ?? null),
             'unit_weight' => null,
+            'total_weight' => $item['total_weight'] ?? null,
         ])->values()->all();
 
         $useTruckStation = (bool) ($validated['use_truck_station'] ?? false);
@@ -775,6 +782,7 @@ class OrderController extends Controller
                     'order_discount_type' => 'decrease',
                     'creation_token' => $validated['creation_token'] ?? null,
                     'creation_payload_hash' => hash('sha256', json_encode($validated)),
+                    'warehouse_quantity_overrides' => $validated['warehouse_quantity_overrides'] ?? [],
                     'customer_id' => (int) $customer->id,
                     'user_id' => auth()->id(),
                     'recipient_name' => $customer->name,
@@ -1961,6 +1969,37 @@ class OrderController extends Controller
         return $this->createOrderWithUnifiedStockFlow($items, $orderData, $approvalService);
     }
 
+    private function warehousePermissionsForNewOrder(array $variantsData, array $orderData, ?User $actor): ?array
+    {
+        $explicit = $orderData['warehouse_product_permissions'] ?? null;
+        $fromTemplate = (bool) ($orderData['warehouse_quantity_from_template'] ?? false);
+        $useProductDefaults = empty($orderData['special_pickup'])
+            && ($actor?->isSalesFlowRole() || $actor?->isAdmin());
+        $overrides = $orderData['warehouse_quantity_overrides'] ?? [];
+        if (! $fromTemplate && ! $useProductDefaults && ! $overrides) {
+            return $explicit;
+        }
+
+        $legacyQuantity = (bool) ($orderData['warehouse_can_adjust'] ?? false);
+        $permissions = $explicit ?? [];
+        $hasNewPermission = false;
+        foreach ($variantsData as ['variant' => $variant]) {
+            $productId = (int) $variant->product_id;
+            if (isset($permissions[$productId])) {
+                continue;
+            }
+
+            $quantity = $overrides[$productId] ?? ($fromTemplate || $legacyQuantity
+                || ($useProductDefaults && $variant->product?->warehouse_quantity_change_default));
+            $permissions[$productId] = $explicit === null
+                ? ['quantity' => (bool) $quantity, 'inherit_sizes' => true]
+                : ['quantity' => (bool) $quantity, 'sizes' => []];
+            $hasNewPermission = $hasNewPermission || (bool) $quantity !== ($explicit === null && $legacyQuantity);
+        }
+
+        return $hasNewPermission ? $permissions : $explicit;
+    }
+
     private function createOrderWithUnifiedStockFlow(array $items, array $orderData, ApprovalService $approvalService): Order
     {
         if (auth()->check() && auth()->user()->hasRole('warehouse') && !auth()->user()->warehouse_id) {
@@ -2066,10 +2105,10 @@ class OrderController extends Controller
                     ? round((float) $item['unit_weight'], 3)
                     : round(max(0.01, $this->resolveVariantKg($variant)), 3);
                 $isPricedByKg = !empty($orderData['special_pickup']) ? (bool) $variant->effective_priced_by_kg : $this->resolveVariantPricedByKg($variant);
-                $lineWeight = !empty($orderData['special_pickup']) && isset($item['total_weight'])
+                $lineWeight = isset($item['total_weight'])
                     ? round((float) $item['total_weight'], 3) : $unitWeight * $quantity;
-                $pricingFactor = $isPricedByKg ? (!empty($orderData['special_pickup']) ? $lineWeight / $quantity : $unitWeight) : 1;
-                $lineDiscount = ($unitDiscountType === 'increase' ? -1 : 1) * $unitDiscount * $quantity * $pricingFactor;
+                $billableQuantity = $isPricedByKg ? $lineWeight : $quantity;
+                $lineDiscount = ($unitDiscountType === 'increase' ? -1 : 1) * $unitDiscount * $billableQuantity;
 
                 $variantsData[] = [
                     'variant' => $variant,
@@ -2083,11 +2122,11 @@ class OrderController extends Controller
                     'is_priced_by_kg' => $isPricedByKg,
                     'total_weight' => $lineWeight,
                     'price' => $price,
-                    'pricing_factor' => $pricingFactor,
+                    'billable_quantity' => $billableQuantity,
                 ];
 
-                $subtotalBeforeDiscount += $basePrice * $quantity * $pricingFactor;
-                $subtotalAfterItemAdjustment += $price * $quantity * $pricingFactor;
+                $subtotalBeforeDiscount += $basePrice * $billableQuantity;
+                $subtotalAfterItemAdjustment += $price * $billableQuantity;
                 $itemDiscountTotal += $lineDiscount;
                 $totalWeight += $lineWeight;
             }
@@ -2136,13 +2175,14 @@ class OrderController extends Controller
 
             $isBusinessDateException = isset($orderData['created_at'])
                 && Order::isNonCurrentBusinessDate($orderData['created_at']);
+            $permissions = $this->warehousePermissionsForNewOrder($variantsData, $orderData, $actorUser);
             $orderInsert = $this->filterExistingColumns('orders', [
                 'creation_token' => $orderData['creation_token'] ?? null,
                 'creation_payload_hash' => $orderData['creation_payload_hash'] ?? null,
                 'customer_id' => $orderData['customer_id'] ?? null,
                 'user_id' => $orderData['user_id'] ?? auth()->id(),
                 'shipper_id' => $orderData['shipper_id'] ?? $customer?->default_shipper_id,
-                'warehouse_product_permissions' => $orderData['warehouse_product_permissions'] ?? null,
+                'warehouse_product_permissions' => $permissions,
                 'warehouse_can_adjust' => (bool) ($orderData['warehouse_can_adjust'] ?? false),
                 'warehouse_allowed_sizes' => $orderData['warehouse_allowed_sizes'] ?? null,
                 'recipient_name' => $orderData['recipient_name'] ?? null,
@@ -2209,7 +2249,7 @@ class OrderController extends Controller
                     'unit_weight' => $info['unit_weight'],
                     'is_priced_by_kg' => $info['is_priced_by_kg'],
                     'total_weight' => round($info['total_weight'], 3),
-                    'total' => $info['quantity'] * $info['price'] * $info['pricing_factor'],
+                    'total' => $info['price'] * $info['billable_quantity'],
                 ]);
 
                 $order->items()->create($itemInsert);
@@ -2424,33 +2464,38 @@ class OrderController extends Controller
     {
         $order->loadMissing('items');
 
-        $subtotalAmount = (float) $order->items->sum(function ($item) {
-            $kg = max(0.01, (float) ($item->unit_weight ?? 1));
-            $factor = (bool) ($item->is_priced_by_kg ?? true) ? $kg : 1;
-            return (float) ($item->base_price ?? $item->price ?? 0) * (int) $item->quantity * $factor;
-        });
+        $billableQuantity = static function ($item): float {
+            $quantity = (int) $item->quantity;
+            if (! ($item->is_priced_by_kg ?? true)) {
+                return $quantity;
+            }
 
-        $itemDiscountTotal = (float) $order->items->sum(function ($item) {
+            return (float) $item->total_weight > 0
+                ? (float) $item->total_weight
+                : $quantity * max(0.01, (float) ($item->unit_weight ?? 1));
+        };
+
+        $subtotalAmount = (float) $order->items->sum(fn ($item) =>
+            (float) ($item->base_price ?? $item->price ?? 0) * $billableQuantity($item)
+        );
+
+        $itemDiscountTotal = (float) $order->items->sum(function ($item) use ($billableQuantity) {
             if ($item->discount_total !== null) {
                 return (float) $item->discount_total;
             }
 
-            $kg = max(0.01, (float) ($item->unit_weight ?? 1));
-            $factor = (bool) ($item->is_priced_by_kg ?? true) ? $kg : 1;
-            $amount = (float) ($item->unit_discount ?? 0) * (int) $item->quantity * $factor;
+            $amount = (float) ($item->unit_discount ?? 0) * $billableQuantity($item);
             $type = strtolower((string) ($item->discount_type ?? 'decrease'));
 
             return $type === 'increase' ? -1 * $amount : $amount;
         });
 
-        $subtotalAfterItemDiscount = (float) $order->items->sum(function ($item) {
+        $subtotalAfterItemDiscount = (float) $order->items->sum(function ($item) use ($billableQuantity) {
             if ($item->total !== null) {
                 return (float) $item->total;
             }
 
-            $kg = max(0.01, (float) ($item->unit_weight ?? 1));
-            $factor = (bool) ($item->is_priced_by_kg ?? true) ? $kg : 1;
-            return (float) $item->price * (int) $item->quantity * $factor;
+            return (float) $item->price * $billableQuantity($item);
         });
 
         $orderLevelDiscountAmount = (float) ($order->order_discount ?? 0);

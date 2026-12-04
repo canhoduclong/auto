@@ -327,7 +327,7 @@ class SaleApiController extends BaseApiController
         $sortDir = strtolower((string) $request->query('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
         $inStock = $request->boolean('in_stock');
         $variants = ProductVariant::query()
-            ->with(['product:id,name,unit,is_priced_by_kg,sort_order', 'latestPriceRule'])
+            ->with(['product:id,name,unit,is_priced_by_kg,sort_order,warehouse_quantity_change_default', 'latestPriceRule'])
             ->withAvailableStock()
             ->when($search !== '', fn ($query) => $query->where(fn ($scope) => $scope
                 ->where('product_variants.sku', 'like', "%{$search}%")
@@ -362,6 +362,7 @@ class SaleApiController extends BaseApiController
             'id' => (int) $variant->id,
             'name' => (string) ($variant->name ?: $variant->product?->name ?: 'Sản phẩm'),
             'product_name' => (string) ($variant->product?->name ?? ''),
+            'warehouse_quantity_change_default' => (bool) $variant->product?->warehouse_quantity_change_default,
             'sku' => (string) ($variant->sku ?? ''),
             'size' => (string) ($variant->size ?? ''),
             'price' => (float) ($variant->latestPriceRule?->price ?? $variant->final_price ?? 0),
@@ -440,6 +441,7 @@ class SaleApiController extends BaseApiController
                 'name' => (string) $product->name,
                 'unit' => (string) $product->unit_label,
                 'image_url' => $imageUrl,
+                'warehouse_quantity_change_default' => (bool) $product->warehouse_quantity_change_default,
                 'variant_count' => $variants->count(),
                 'variants' => $variants,
             ];
@@ -1073,7 +1075,7 @@ class SaleApiController extends BaseApiController
             'unit_price' => $draft->unit_price,
         ]]);
         $variants = ProductVariant::query()
-            ->with('product:id,name')
+            ->with('product:id,name,is_priced_by_kg')
             ->whereIn('id', $draftItems->pluck('product_variant_id')->filter()->unique()->all())
             ->get()
             ->keyBy('id');
@@ -1088,6 +1090,8 @@ class SaleApiController extends BaseApiController
                 'size' => (float) ($variant?->size ?? $item['size_kg'] ?? 0),
                 'quantity' => (int) ($item['quantity'] ?? 0),
                 'size_kg' => (float) ($item['size_kg'] ?? 0),
+                'total_weight' => isset($item['total_weight']) ? (float) $item['total_weight'] : null,
+                'is_priced_by_kg' => (bool) ($variant?->is_priced_by_kg ?? $variant?->product?->is_priced_by_kg ?? true),
                 'price' => (float) ($item['unit_price'] ?? 0),
             ];
         })->values();
@@ -1103,7 +1107,9 @@ class SaleApiController extends BaseApiController
                 'address' => (string) ($draft->address ?: $draft->customer?->address ?: ''),
             ],
             'items' => $items,
-            'total' => $items->sum(fn ($item) => $item['quantity'] * $item['price']),
+            'total' => $items->sum(fn ($item) => $item['price'] * ($item['is_priced_by_kg']
+                ? ($item['total_weight'] ?? ($item['quantity'] * max(0.01, $item['size_kg'] ?: $item['size'] ?: 1)))
+                : $item['quantity'])),
             'delivery_date' => optional($draft->delivery_date)->toDateString(),
             'customer_id' => (int) ($draft->customer_id ?? 0),
             'recipient_name' => (string) ($draft->customer_name ?: $draft->customer?->name ?: ''),
@@ -1111,7 +1117,7 @@ class SaleApiController extends BaseApiController
             'recipient_address' => (string) ($draft->address ?: $draft->customer?->address ?: ''),
             'delivery_time' => (string) ($draft->delivery_time ?? ''),
             'shipper_note' => '',
-            'warehouse_product_permissions' => null,
+            'warehouse_product_permissions' => $draft->warehouse_product_permissions,
             'generated_for_selected_date' => $selectedDate !== null
                 && $draft->automatedSchedules->contains(
                     fn ($schedule) => $schedule->hasActiveGeneratedOrder()

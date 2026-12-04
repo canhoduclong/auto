@@ -1,4 +1,4 @@
-<details class="border rounded p-3 mb-3" @if($voucherRegister['reviewTotal'] || $errors->hasAny(['review', 'review_dates', 'review_amount', 'review_type', 'review_note'])) open @endif>
+<details id="debt-voucher-review" class="border rounded p-3 mb-3" @if($voucherRegister['reviewTotal'] || $errors->hasAny(['review', 'review_dates', 'review_amount', 'review_type', 'review_note'])) open @endif>
     <summary class="fw-semibold">Công nợ cần xác định · {{ $currency($voucherRegister['reviewTotal']) }}</summary>
     <p class="small my-2">
         Số còn phải thu theo các ngày mua <strong>{{ $currency($voucherRegister['purchaseTotals']['remaining']) }}</strong>.
