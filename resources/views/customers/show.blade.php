@@ -4,7 +4,7 @@
 <div class="container-fluid py-3">
     <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-start gap-3 mb-3">
         <div>
-            <h3 class="mb-1">Chi tiet khach hang</h3>
+            <h3 class="mb-1">Chi tiết khách hàng</h3>
             <div class="text-muted">
                 {{ $customer->name }}
                 @if($customer->phone)
@@ -13,12 +13,12 @@
             </div>
         </div>
         <div class="d-flex flex-wrap gap-2">
-            <a href="{{ route('customers.edit', $customer) }}" class="btn btn-outline-primary">Chinh sua thong tin</a>
+            <a href="{{ route('customers.edit', $customer) }}" class="btn btn-outline-primary">Chỉnh sửa thông tin</a>
             @if($customer->phone)
-                <a href="tel:{{ preg_replace('/\D+/', '', $customer->phone) }}" class="btn btn-outline-success">Goi nhanh</a>
+                <a href="tel:{{ preg_replace('/\D+/', '', $customer->phone) }}" class="btn btn-outline-success">Gọi nhanh</a>
             @endif
-            <a href="{{ route('orders.create_new', ['customer_id' => $customer->id]) }}" class="btn btn-primary">Tao don hang moi</a>
-            <a href="{{ route('customers.index') }}" class="btn btn-outline-secondary">Quay lai</a>
+            <a href="{{ route('orders.create_new', ['customer_id' => $customer->id]) }}" class="btn btn-primary">Tạo đơn hàng mới</a>
+            <a href="{{ route('customers.index') }}" class="btn btn-outline-secondary">Quay lại</a>
         </div>
     </div>
 
@@ -69,13 +69,13 @@
         }
 
         $periodLabel = match($period) {
-            'today' => 'Hom nay',
-            'week' => 'Tuan nay',
+            'today' => 'Hôm nay',
+            'week' => 'Tuần này',
             'custom' => 'Tuy chon',
-            default => 'Thang nay',
+            default => 'Tháng này',
         };
 
-        $queryParams = request()->except('orders_page', 'debt_page', 'payments_page');
+        $queryParams = request()->except('tab', 'customer', 'orders_page', 'debt_page', 'payments_page', 'purchases_page');
     @endphp
 
     <div class="card border-0 shadow-sm mb-3">
@@ -83,35 +83,35 @@
             <form method="GET" action="{{ route('customers.show', $customer) }}" class="row g-2 align-items-end">
                 <input type="hidden" name="tab" value="{{ $activeTab }}">
                 <div class="col-md-2">
-                    <label class="form-label">Thoi gian</label>
+                    <label class="form-label">Thời gian</label>
                     <select name="period" class="form-select" onchange="toggleDateRange(this.value)">
-                        <option value="today" {{ $period === 'today' ? 'selected' : '' }}>Hom nay</option>
-                        <option value="week" {{ $period === 'week' ? 'selected' : '' }}>Tuan nay</option>
-                        <option value="month" {{ $period === 'month' ? 'selected' : '' }}>Thang nay</option>
-                        <option value="custom" {{ $period === 'custom' ? 'selected' : '' }}>Khoang tuy chon</option>
+                        <option value="today" {{ $period === 'today' ? 'selected' : '' }}>Hôm nay</option>
+                        <option value="week" {{ $period === 'week' ? 'selected' : '' }}>Tuần này</option>
+                        <option value="month" {{ $period === 'month' ? 'selected' : '' }}>Tháng này</option>
+                        <option value="custom" {{ $period === 'custom' ? 'selected' : '' }}>Khoảng tùy chọn</option>
                     </select>
                 </div>
                 <div class="col-md-2 date-range-input" style="display: {{ $period === 'custom' ? 'block' : 'none' }};">
-                    <label class="form-label">Tu ngay</label>
+                    <label class="form-label">Từ ngày</label>
                     <input type="date" name="from_date" value="{{ $fromDate->toDateString() }}" class="form-control">
                 </div>
                 <div class="col-md-2 date-range-input" style="display: {{ $period === 'custom' ? 'block' : 'none' }};">
-                    <label class="form-label">Den ngay</label>
+                    <label class="form-label">Đến ngày</label>
                     <input type="date" name="to_date" value="{{ $toDate->toDateString() }}" class="form-control">
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label">Trang thai don</label>
+                    <label class="form-label">Trạng thái đơn</label>
                     <select name="order_status" class="form-select">
-                        <option value="">Tat ca</option>
+                        <option value="">Tất cả</option>
                         @foreach($orderStatuses as $status)
                             <option value="{{ $status }}" {{ request('order_status') === $status ? 'selected' : '' }}>{{ $status }}</option>
                         @endforeach
                     </select>
                 </div>
                 <div class="col-md-4 d-flex gap-2">
-                    <button type="submit" class="btn btn-primary">Loc du lieu</button>
+                    <button type="submit" class="btn btn-primary">Lọc dữ liệu</button>
                     <a href="{{ route('customers.show', $customer) }}" class="btn btn-outline-secondary">Reset</a>
-                    <div class="ms-auto text-muted align-self-center small">Bo loc: {{ $periodLabel }} ({{ $fromDate->format('d/m/Y') }} - {{ $toDate->format('d/m/Y') }})</div>
+                    <div class="ms-auto text-muted align-self-center small">Bộ lọc: {{ $periodLabel }} ({{ $fromDate->format('d/m/Y') }} - {{ $toDate->format('d/m/Y') }})</div>
                 </div>
             </form>
         </div>
@@ -119,19 +119,22 @@
 
     <ul class="nav nav-tabs mb-3">
         <li class="nav-item">
-            <a class="nav-link {{ $activeTab === 'info' ? 'active' : '' }}" href="{{ route('customers.show', array_merge(['customer' => $customer, 'tab' => 'info'], $queryParams)) }}">Thong tin</a>
+            <a class="nav-link {{ $activeTab === 'info' ? 'active' : '' }}" href="{{ route('customers.show', array_merge(['customer' => $customer, 'tab' => 'info'], $queryParams)) }}">Thông tin</a>
         </li>
         <li class="nav-item">
-            <a class="nav-link {{ $activeTab === 'debt' ? 'active' : '' }}" href="{{ route('customers.show', array_merge(['customer' => $customer, 'tab' => 'debt'], $queryParams)) }}">Cong no</a>
+            <a class="nav-link {{ $activeTab === 'debt' ? 'active' : '' }}" href="{{ route('customers.show', array_merge(['customer' => $customer, 'tab' => 'debt'], $queryParams)) }}">Công nợ</a>
         </li>
         <li class="nav-item">
-            <a class="nav-link {{ $activeTab === 'orders' ? 'active' : '' }}" href="{{ route('customers.show', array_merge(['customer' => $customer, 'tab' => 'orders'], $queryParams)) }}">Don hang</a>
+            <a class="nav-link {{ $activeTab === 'orders' ? 'active' : '' }}" href="{{ route('customers.show', array_merge(['customer' => $customer, 'tab' => 'orders'], $queryParams)) }}">Đơn hàng</a>
         </li>
         <li class="nav-item">
-            <a class="nav-link {{ $activeTab === 'payments' ? 'active' : '' }}" href="{{ route('customers.show', array_merge(['customer' => $customer, 'tab' => 'payments'], $queryParams)) }}">Thanh toan</a>
+            <a class="nav-link {{ $activeTab === 'purchases' ? 'active' : '' }}" href="{{ route('customers.show', array_merge(['customer' => $customer, 'tab' => 'purchases'], $queryParams)) }}">Lịch sử lấy hàng</a>
         </li>
         <li class="nav-item">
-            <a class="nav-link {{ $activeTab === 'reports' ? 'active' : '' }}" href="{{ route('customers.show', array_merge(['customer' => $customer, 'tab' => 'reports'], $queryParams)) }}">Bao cao</a>
+            <a class="nav-link {{ $activeTab === 'payments' ? 'active' : '' }}" href="{{ route('customers.show', array_merge(['customer' => $customer, 'tab' => 'payments'], $queryParams)) }}">Thanh toán</a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link {{ $activeTab === 'reports' ? 'active' : '' }}" href="{{ route('customers.show', array_merge(['customer' => $customer, 'tab' => 'reports'], $queryParams)) }}">Báo cáo</a>
         </li>
     </ul>
 
@@ -153,6 +156,10 @@
                             <div class="col-md-6">
                                 <div class="text-muted small">Email</div>
                                 <div class="fw-semibold">{{ $customer->email ?: '-' }}</div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="text-muted small">Giá bán cộng thêm</div>
+                                <div class="fw-semibold">{{ $customer->selling_price_markup === null ? 'Chưa thiết lập' : number_format($customer->selling_price_markup, 0, ',', '.').' đ' }}</div>
                             </div>
                             <div class="col-md-6">
                                 <div class="text-muted small">Loai khach hang</div>
@@ -180,7 +187,7 @@
             </div>
             <div class="col-lg-5">
                 <div class="card border-0 shadow-sm h-100">
-                    <div class="card-header bg-white fw-semibold">Tong quan cong no</div>
+                    <div class="card-header bg-white fw-semibold">Tổng quan công nợ theo kỳ</div>
                     <div class="card-body d-grid gap-3">
                         <div class="p-3 rounded border bg-light">
                             <div class="text-muted small">Tong tien don hang</div>
@@ -191,7 +198,7 @@
                             <div class="fs-5 fw-bold text-success">{{ number_format($totalPaidAmount, 0, ',', '.') }} đ</div>
                         </div>
                         <div class="p-3 rounded border bg-light">
-                            <div class="text-muted small">Cong no hien tai</div>
+                            <div class="text-muted small">Công nợ của các đơn trong kỳ</div>
                             <div class="fs-5 fw-bold {{ $totalOutstandingAmount > 0 ? 'text-danger' : 'text-success' }}">{{ number_format($totalOutstandingAmount, 0, ',', '.') }} đ</div>
                             <span class="badge bg-{{ $customerDebtClass }} mt-2">{{ $customerDebtStatus }}</span>
                         </div>
@@ -222,7 +229,7 @@
             <div class="col-md-4">
                 <div class="card border-0 shadow-sm h-100">
                     <div class="card-body">
-                        <div class="text-muted small">Cong no hien tai</div>
+                        <div class="text-muted small">Công nợ của các đơn trong kỳ</div>
                         <div class="fs-5 fw-bold {{ $totalOutstandingAmount > 0 ? 'text-danger' : 'text-success' }}">{{ number_format($totalOutstandingAmount, 0, ',', '.') }} đ</div>
                         <span class="badge bg-{{ $customerDebtClass }} mt-1">{{ $customerDebtStatus }}</span>
                     </div>
@@ -373,6 +380,10 @@
         </div>
     @endif
 
+    @if($activeTab === 'purchases')
+        @include('customers.purchase-history')
+    @endif
+
     @if($activeTab === 'payments')
         <div class="row g-3 mb-3">
             <div class="col-lg-4">
@@ -396,7 +407,7 @@
                                 <div class="form-text">Gia tri > 0 va khong vuot qua cong no hien tai ({{ number_format($totalOutstandingAmount, 0, ',', '.') }} đ).</div>
                             </div>
                             <div class="mb-3">
-                                <label class="form-label">Phuong thuc</label>
+                                <label class="form-label">Phương thức</label>
                                 <select name="method" class="form-select" required>
                                     <option value="cash" {{ old('method') === 'cash' ? 'selected' : '' }}>Tien mat</option>
                                     <option value="bank_transfer" {{ old('method') === 'bank_transfer' ? 'selected' : '' }}>Chuyen khoan</option>
@@ -420,17 +431,20 @@
             </div>
             <div class="col-lg-8">
                 <div class="card border-0 shadow-sm h-100">
-                    <div class="card-header bg-white fw-semibold">Lich su thanh toan</div>
+                    <div class="card-header bg-white d-flex flex-wrap justify-content-between gap-2">
+                        <span class="fw-semibold">Lịch sử thanh toán</span>
+                        <span>{{ number_format($payments->total(), 0, ',', '.') }} khoản · {{ number_format($paymentTotal, 0, ',', '.') }} đ</span>
+                    </div>
                     <div class="card-body p-0">
                         <div class="table-responsive">
                             <table class="table table-hover align-middle mb-0">
                                 <thead class="table-light">
                                     <tr>
-                                        <th>Ngay thanh toan</th>
-                                        <th>Don hang</th>
+                                        <th>Ngày thanh toán</th>
+                                        <th>Đơn hàng</th>
                                         <th>So tien</th>
-                                        <th>Phuong thuc</th>
-                                        <th>Nguoi xac nhan</th>
+                                        <th>Phương thức</th>
+                                        <th>Người xác nhận</th>
                                         <th>Ghi chu</th>
                                         <th>Chung tu</th>
                                     </tr>
@@ -469,7 +483,7 @@
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="7" class="text-center text-muted py-4">Chua co lich su thanh toan trong khoang loc.</td>
+                                            <td colspan="7" class="text-center text-muted py-4">Chưa có lịch sử thanh toán trong khoảng đã lọc.</td>
                                         </tr>
                                     @endforelse
                                 </tbody>
@@ -547,7 +561,7 @@
                                 <th>Giam them</th>
                                 <th>Tong gia tri don</th>
                                 <th>Tong da thanh toan</th>
-                                <th>Cong no</th>
+                                <th>Công nợ</th>
                             </tr>
                         </thead>
                         <tbody>

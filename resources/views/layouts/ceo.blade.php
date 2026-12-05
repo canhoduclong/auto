@@ -411,6 +411,9 @@ body.ceo-menu-collapsed .ceo-task-links{padding:0}
             </a>
 
             <div style="padding: 12px 16px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #64748b; letter-spacing: 0.06em; margin-top: 8px;">Quản Lý</div>
+            <a href="{{ route('ceo.selling-prices.index') }}" class="ceo-nav-link {{ request()->routeIs('ceo.selling-prices.*') ? 'active' : '' }}">
+                <i class="bi bi-sliders"></i> Thiết lập giá bán
+            </a>
             <a href="{{ route('ceo.price-management.index') }}" class="ceo-nav-link {{ request()->routeIs('ceo.price-management.*') ? 'active' : '' }}">
                 <i class="bi bi-tags"></i> Quản lý giá
             </a>

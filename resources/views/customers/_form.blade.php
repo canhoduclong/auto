@@ -114,6 +114,15 @@
     </div>
 
     <div class="col-md-6">
+        <label class="form-label" for="selling_price_markup">Giá bán cộng thêm (đ)</label>
+        <input type="number" id="selling_price_markup" name="selling_price_markup"
+            class="form-control @error('selling_price_markup') is-invalid @enderror"
+            min="0" max="999999999999" step="1"
+            value="{{ old('selling_price_markup', $customer->selling_price_markup ?? '') }}">
+        @error('selling_price_markup') <div class="invalid-feedback">{{ $message }}</div> @enderror
+    </div>
+
+    <div class="col-md-6">
         <label class="form-label">Mã Code cũ <span class="text-muted small">(hệ thống cũ)</span></label>
         <input
             type="text"

@@ -468,10 +468,18 @@
                 </thead>
                 <tbody role="rowgroup">
                     @forelse($customers as $customer)
+                    @php($canViewCustomer = auth()->user()->can('view', $customer))
                     <tr role="row">
                         <td class="cust-select"><input type="checkbox" class="row-check" value="{{ $customer->id }}" data-customer-name="{{ $customer->name }}" aria-label="Chọn {{ $customer->name }}"></td>
                         <td class="cust-identity">
-                            <div class="cust-name">{{ $customer->name }} <span class="text-muted fw-normal small">#{{ $customer->id }}</span></div>
+                            <div class="cust-name">
+                                @if($canViewCustomer)
+                                    <a href="{{ route('customers.show', $customer) }}">{{ $customer->name }}</a>
+                                @else
+                                    {{ $customer->name }}
+                                @endif
+                                <span class="text-muted fw-normal small">#{{ $customer->id }}</span>
+                            </div>
                             @if($customer->is_employee)
                                 <div class="mt-1"><span class="badge-employee">{{ __('customers.index.employee_badge') }}</span></div>
                             @endif
@@ -614,9 +622,11 @@
                                 <a href="{{ route('customers.addresses.index', $customer->id) }}" class="btn btn-sm btn-outline-info" title="Địa chỉ" aria-label="Địa chỉ của {{ $customer->name }}">
                                     <i class="ph ph-map-pin"></i>
                                 </a>
-                                <a href="{{ route('customers.show', $customer) }}" class="btn btn-sm btn-outline-primary" title="Báo cáo" aria-label="Báo cáo của {{ $customer->name }}">
-                                    <i class="ph ph-chart-bar"></i>
-                                </a>
+                                @if($canViewCustomer)
+                                    <a href="{{ route('customers.show', $customer) }}" class="btn btn-sm btn-outline-primary" title="Xem chi tiết" aria-label="Xem chi tiết {{ $customer->name }}">
+                                        <i class="ph ph-eye"></i>
+                                    </a>
+                                @endif
                                 <form action="{{ route('customers.destroy', $customer) }}" method="POST" class="d-inline"
                                     onsubmit="return confirm('{{ __('customers.index.delete_confirm') }}')">
                                     @csrf @method('DELETE')

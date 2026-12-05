@@ -56,7 +56,8 @@ class CompletedSalesJournalService
         string $toDate,
         int $saleId = 0,
         int $customerId = 0,
-        string $sort = 'date_desc'
+        string $sort = 'date_desc',
+        array $variantIds = []
     ): Collection {
         // Keep the journal on the same business date as order monitoring:
         // imported workflow orders belong to their delivery/operational day,
@@ -95,6 +96,7 @@ class CompletedSalesJournalService
                     });
             })
             ->whereRaw("{$dateExpression} BETWEEN ? AND ?", [$fromDate, $toDate])
+            ->when($variantIds !== [], fn ($orders) => $orders->whereHas('items', fn ($items) => $items->whereIn('product_variant_id', $variantIds)))
             ->when($saleId > 0, fn ($orders) => $orders->where('user_id', $saleId))
             ->when($customerId > 0, fn ($orders) => $orders->where('customer_id', $customerId))
             ->orderByRaw("{$dateExpression}")
@@ -162,6 +164,8 @@ class CompletedSalesJournalService
 
             $rows->push((object) array_merge($base, [
                 'row_key' => 'item:'.$item->id,
+                'product_variant_id' => (int) $item->product_variant_id,
+                'priced_by_kg' => $pricedByKg,
                 'product_name' => (string) ($product?->name ?: $item->display_name ?: 'Sản phẩm'),
                 'unit' => $this->ledgerService->ledgerUnit($product?->name ?: $item->display_name, $product?->unit_label),
                 'quantity' => $quantity,

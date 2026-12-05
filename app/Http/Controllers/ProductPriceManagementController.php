@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Product;
 use App\Models\ProductPriceLog;
 use App\Models\ProductPriceRule;
+use App\Services\ProductPricePublisher;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -254,7 +255,7 @@ class ProductPriceManagementController extends Controller
         ]);
     }
 
-    public function update(Request $request, Product $product)
+    public function update(Request $request, Product $product, ProductPricePublisher $publisher)
     {
         $validated = $request->validate([
             'price' => 'required|numeric|min:0',
@@ -268,85 +269,23 @@ class ProductPriceManagementController extends Controller
         $effectiveDate = Carbon::parse($validated['effective_date'])->toDateString();
         $reason = $validated['reason'] ?? 'Cập nhật giá theo sản phẩm';
 
-        $variants = $product->variants()->get();
+        $updatedCount = DB::transaction(function () use ($product, $newPrice, $newMinPrice, $effectiveDate, $reason, $publisher) {
+            $variants = $product->variants()->orderBy('id')->lockForUpdate()->get();
+            if ($variants->isEmpty()) {
+                return null;
+            }
 
-        if ($variants->isEmpty()) {
+            $updatedCount = 0;
+            foreach ($variants as $variant) {
+                $updatedCount += (int) $publisher->publish($variant, $newPrice, $newMinPrice, $effectiveDate, $reason, Auth::id());
+            }
+
+            return $updatedCount;
+        }, 3);
+
+        if ($updatedCount === null) {
             return back()->with('error', 'Sản phẩm chưa có biến thể để cập nhật giá.');
         }
-
-        $updatedCount = 0;
-
-        DB::transaction(function () use ($variants, $newPrice, $newMinPrice, $effectiveDate, $reason, &$updatedCount) {
-            foreach ($variants as $variant) {
-                $currentRule = $variant->priceRules()
-                    ->where(function ($query) use ($effectiveDate) {
-                        $query->whereNull('start_date')
-                            ->orWhereDate('start_date', '<=', $effectiveDate);
-                    })
-                    ->where(function ($query) use ($effectiveDate) {
-                        $query->whereNull('end_date')
-                            ->orWhereDate('end_date', '>=', $effectiveDate);
-                    })
-                    ->orderByDesc('start_date')
-                    ->orderByDesc('id')
-                    ->first();
-
-                $oldPrice = (float) ($currentRule?->price ?? $variant->final_price ?? 0);
-
-                if (
-                    $currentRule
-                    && (float) $currentRule->price === $newPrice
-                    && (float) ($currentRule->min_price ?? 0) === $newMinPrice
-                ) {
-                    continue;
-                }
-
-                $variant->priceRules()
-                    ->where(function ($query) use ($effectiveDate) {
-                        $query->whereNull('start_date')
-                            ->orWhereDate('start_date', '<=', $effectiveDate);
-                    })
-                    ->where(function ($query) use ($effectiveDate) {
-                        $query->whereNull('end_date')
-                            ->orWhereDate('end_date', '>=', $effectiveDate);
-                    })
-                    ->update([
-                        'end_date' => Carbon::parse($effectiveDate)->subDay()->toDateString(),
-                    ]);
-
-                $nextRule = $variant->priceRules()
-                    ->whereDate('start_date', '>', $effectiveDate)
-                    ->orderBy('start_date')
-                    ->first();
-
-                $endDate = null;
-                if ($nextRule && !empty($nextRule->start_date)) {
-                    $endDate = Carbon::parse($nextRule->start_date)->subDay()->toDateString();
-                }
-
-                $newRule = ProductPriceRule::create([
-                    'product_variant_id' => $variant->id,
-                    'reason' => $reason,
-                    'price' => $newPrice,
-                    'min_price' => $newMinPrice,
-                    'start_date' => $effectiveDate,
-                    'end_date' => $endDate,
-                    'created_by' => Auth::id(),
-                ]);
-
-                ProductPriceLog::create([
-                    'product_variant_id' => $variant->id,
-                    'price_rule_id' => $newRule->id,
-                    'old_price' => $oldPrice,
-                    'new_price' => $newPrice,
-                    'applied_at' => now(),
-                    'applied_by' => Auth::id(),
-                    'user_id' => Auth::id(),
-                ]);
-
-                $updatedCount++;
-            }
-        });
 
         if ($updatedCount === 0) {
             return back()->with('success', 'Không có biến thể nào thay đổi giá vì giá mới trùng với giá hiện tại.');

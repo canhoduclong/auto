@@ -707,6 +707,8 @@ Route::middleware(['auth', 'assigned'])->group(function () {
 });
 
     Route::prefix('ceo')->name('ceo.')->middleware('role:ceo,admin')->group(function () {
+        Route::get('/selling-prices', [\App\Http\Controllers\CeoSellingPriceController::class, 'index'])->name('selling-prices.index');
+        Route::post('/selling-prices/{product}', [\App\Http\Controllers\CeoSellingPriceController::class, 'update'])->whereNumber('product')->name('selling-prices.update');
         Route::get('/sales-tax-policy', [\App\Http\Controllers\CeoSalesTaxPolicyController::class, 'edit'])->name('sales-tax-policy.edit');
         Route::put('/sales-tax-policy', [\App\Http\Controllers\CeoSalesTaxPolicyController::class, 'update'])->name('sales-tax-policy.update');
         Route::get('/tax-settings/products', [\App\Http\Controllers\ProductTaxSettingController::class, 'index'])->name('tax-settings.products');

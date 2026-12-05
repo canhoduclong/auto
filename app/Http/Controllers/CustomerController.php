@@ -4,6 +4,7 @@ use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use App\Models\Customer;
 use App\Models\CustomerType;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Province;
 use App\Models\Transaction;
 use App\Models\TruckStation;
@@ -452,7 +453,7 @@ class CustomerController extends Controller
         $this->authorize('view', $customer);
 
         $validated = $request->validate([
-            'tab' => 'nullable|in:info,debt,orders,payments,reports',
+            'tab' => 'nullable|in:info,debt,orders,purchases,payments,reports',
             'period' => 'nullable|in:today,week,month,custom',
             'from_date' => 'nullable|date',
             'to_date' => 'nullable|date|after_or_equal:from_date',
@@ -619,6 +620,18 @@ class CustomerController extends Controller
             ->values();
 
         $activeTab = $validated['tab'] ?? 'info';
+        $purchaseItems = null;
+        if ($activeTab === 'purchases') {
+            $purchaseOrders = (clone $ordersBaseQuery)->validForCustomerHistory()->select('orders.id', 'orders.created_at');
+            $purchaseItems = OrderItem::query()
+                ->joinSub($purchaseOrders, 'customer_orders', 'customer_orders.id', '=', 'order_items.order_id')
+                ->with(['order', 'product', 'variant.product'])
+                ->orderByDesc('customer_orders.created_at')
+                ->orderByDesc('order_items.id')
+                ->paginate(25, ['order_items.*'], 'purchases_page')
+                ->withQueryString();
+        }
+        $paymentTotal = $activeTab === 'payments' ? (clone $paymentsBaseQuery)->sum('amount') : null;
         $debtPolicy = in_array($activeTab, ['debt', 'payments'], true)
             ? $debtPolicies->effective(['customer_id' => $customer->id], $debtPolicies->policies())
             : null;
@@ -628,6 +641,8 @@ class CustomerController extends Controller
             'orders' => $orders,
             'debtOrders' => $debtOrders,
             'payments' => $payments,
+            'paymentTotal' => $paymentTotal,
+            'purchaseItems' => $purchaseItems,
             'filteredOrderCount' => $filteredOrderCount,
             'filteredOrderTotal' => $filteredOrderTotal,
             'filteredSubtotalAmount' => $filteredSubtotalAmount,
@@ -663,7 +678,7 @@ class CustomerController extends Controller
             'period' => 'nullable|in:today,week,month,custom',
             'from_date' => 'nullable|date',
             'to_date' => 'nullable|date|after_or_equal:from_date',
-            'tab' => 'nullable|in:info,debt,orders,payments,reports',
+            'tab' => 'nullable|in:info,debt,orders,purchases,payments,reports',
             'order_status' => 'nullable|string|max:50',
             'orders_per_page' => 'nullable|integer|min:5|max:100',
             'debt_per_page' => 'nullable|integer|min:5|max:100',
@@ -893,6 +908,7 @@ class CustomerController extends Controller
             'gender' => 'nullable|in:male,female,other',
             'dob' => 'nullable|date',
             'customer_type_id' => 'nullable|exists:customer_types,id',
+            'selling_price_markup' => 'nullable|integer|min:0|max:999999999999',
             'commission_percent' => 'nullable|numeric|min:0|max:100',
             'legacy_code' => 'nullable|string|max:50',
             'old_name' => 'nullable|string|max:5000',
@@ -1112,6 +1128,7 @@ class CustomerController extends Controller
             'gender' => 'nullable|in:male,female,other',
             'dob' => 'nullable|date',
             'customer_type_id' => 'nullable|exists:customer_types,id',
+            'selling_price_markup' => 'nullable|integer|min:0|max:999999999999',
             'commission_percent' => 'nullable|numeric|min:0|max:100',
             'legacy_code' => 'nullable|string|max:50',
             'old_name' => 'nullable|string|max:5000',
