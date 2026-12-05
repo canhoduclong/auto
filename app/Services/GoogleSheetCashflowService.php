@@ -17,7 +17,7 @@ class GoogleSheetCashflowService
         'TKCTVPB' => ['39876555', 'Công ty VPBank', 'VPBank', 'company'],
     ];
 
-    public function parse(array $tabs, CustomerDebtSheetService $sheets): array
+    public function parse(array $tabs, CustomerDebtSheetService $sheets, ?array &$rowErrors = null): array
     {
         $ledgers = [];
         foreach ($tabs as $tab => $values) {
@@ -35,6 +35,7 @@ class GoogleSheetCashflowService
                 throw new RuntimeException("Thiếu cột Thu, Chi hoặc Còn lại trong tab {$tab}.");
             }
 
+            $errorCount = count($rowErrors ?? []);
             $opening = $closing = null;
             $rows = [];
             foreach (array_slice($values, $header + 1, null, true) as $index => $cells) {
@@ -59,8 +60,20 @@ class GoogleSheetCashflowService
                     $rows[] = ['row' => $row, 'date' => $date, 'in' => $in, 'out' => $out, 'balance' => $balance, 'difference' => $difference,
                         'category' => trim((string) ($cells[2] ?? '')), 'counterparty' => trim((string) ($cells[3] ?? '')), 'note' => trim((string) ($cells[5] ?? ''))];
                 } catch (RuntimeException $e) {
+                    if ($rowErrors !== null) {
+                        $rowErrors[$tab.':'.$row] = [
+                            'tab' => $tab, 'row' => $row, 'message' => $e->getMessage(),
+                            'fields' => [0 => 'Ngày (dd/mm/yyyy)', 6 => 'Thu', 7 => 'Chi', 8 => 'Còn lại'],
+                            'context' => trim((string) ($cells[5] ?? '')),
+                        ];
+                        continue;
+                    }
+
                     throw new RuntimeException("Thu chi {$tab}, dòng {$row}: ".$e->getMessage(), 0, $e);
                 }
+            }
+            if ($opening === null && count($rowErrors ?? []) > $errorCount) {
+                continue;
             }
             if ($opening === null) {
                 throw new RuntimeException("Tab {$tab} không có giao dịch để đối chiếu số dư.");

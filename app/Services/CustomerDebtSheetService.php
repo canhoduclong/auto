@@ -21,6 +21,8 @@ class CustomerDebtSheetService
 
     private const FILE = 'customer-debt/snapshot.json';
 
+    private const PENDING_FILE = 'customer-debt/pending-google-update.json';
+
     public function snapshot(): ?array
     {
         $disk = Storage::disk('local');
@@ -89,6 +91,11 @@ class CustomerDebtSheetService
     {
         $data = $this->parseSnapshot($sales, $payments, $userId, $source, $bankPayments, $additionalPayments);
 
+        return $this->saveSnapshot($data, $cashflowLedgers);
+    }
+
+    private function saveSnapshot(array $data, ?array $cashflowLedgers): array
+    {
         return Cache::lock('customer-debt-load', 60)->block(5, function () use ($data, $cashflowLedgers) {
             $disk = Storage::disk('local');
             $previous = $this->snapshot() ?? [];
@@ -96,6 +103,7 @@ class CustomerDebtSheetService
                 unset($previous['entries'][$index]['purchase_review']);
             }
             $previous = $this->withPaymentGroupKeys($previous);
+            $data['applied_google_update'] = $data['applied_google_update'] ?? $previous['applied_google_update'] ?? null;
             if ($cashflowLedgers !== null) {
                 $data['cashflow_ledgers'] = $cashflowLedgers;
                 $data['cashflow_loaded_at'] = $data['loaded_at'];
@@ -144,18 +152,18 @@ class CustomerDebtSheetService
         });
     }
 
-    public function parseSnapshot(array $sales, array $payments, ?int $userId, string $source, ?array $bankPayments = null, array $additionalPayments = []): array
+    public function parseSnapshot(array $sales, array $payments, ?int $userId, string $source, ?array $bankPayments = null, array $additionalPayments = [], ?array &$rowErrors = null): array
     {
         // Validate every supplied tab before atomically replacing the complete snapshot.
         $issues = [];
-        $saleEntries = $this->parse($sales, 'sale', $issues);
+        $saleEntries = $this->parse($sales, 'sale', $issues, rowErrors: $rowErrors);
         $entries = $saleEntries;
         foreach ($saleEntries as $sale) {
             if (($sale['inline_payment'] ?? 0) != 0) {
                 $entries[] = array_replace($sale, ['type' => 'payment', 'amount' => $sale['inline_payment'], 'gift' => 0, 'gift_note' => '', 'note' => 'Thanh toán tại bán hàng'.($sale['note'] !== '' ? ' · '.$sale['note'] : '')]);
             }
         }
-        $entries = array_merge($entries, $this->parse($payments, 'payment', $issues, 'Dongtienhoatdong'));
+        $entries = array_merge($entries, $this->parse($payments, 'payment', $issues, 'Dongtienhoatdong', $rowErrors));
         $paymentTabs = ['nhatkybanhang', 'Dongtienhoatdong'];
         $bankTabs = $bankPayments === null ? [] : ['TKCNMBBDUE' => $bankPayments];
         foreach ($additionalPayments as $tab => $values) {
@@ -165,7 +173,7 @@ class CustomerDebtSheetService
             $bankTabs[$tab] = $values;
         }
         foreach ($bankTabs as $tab => $values) {
-            $entries = array_merge($entries, $this->parse($values, 'payment', $issues, $tab));
+            $entries = array_merge($entries, $this->parse($values, 'payment', $issues, $tab, $rowErrors));
             $paymentTabs[] = $tab;
         }
         return ['entries' => $entries, 'gift_note_count' => count(array_filter($entries, fn ($entry) => ($entry['gift_note'] ?? '') !== '')), 'issues' => $issues, 'spreadsheet_id' => config('services.google_sheets.debt_spreadsheet_id'), 'loaded_at' => now()->toIso8601String(), 'loaded_by' => $userId, 'source' => $source, 'payment_tabs' => $paymentTabs];
@@ -174,6 +182,66 @@ class CustomerDebtSheetService
     /** Positional tabs from fetch/workbook: sales, then PAYMENT_TABS in order. */
     public function saveTabs(array $tabs, ?int $userId, string $source): array
     {
+        if ($source !== 'google') {
+            return $this->storeTabs($tabs, $userId, $source);
+        }
+
+        return Cache::lock('customer-debt-google-review', 180)->block(5, function () use ($tabs, $userId) {
+            if ($this->pendingGoogleBatch()) {
+                return ['pending' => true];
+            }
+
+            return $this->storeTabs($tabs, $userId, 'google', (string) Str::uuid());
+        });
+    }
+
+    public function pendingGoogleRows(?array $snapshot): array
+    {
+        $batch = $this->pendingGoogleBatch($snapshot);
+        $rows = [];
+        foreach ($batch['errors'] ?? [] as $key => $error) {
+            $index = array_search($error['tab'], self::SETTLEMENT_TABS, true);
+            $rows[$key] = $error + ['cells' => $batch['tabs'][$index][$error['row'] - 1]];
+        }
+
+        return ['id' => $batch['id'] ?? null, 'rows' => $rows];
+    }
+
+    public function applyGoogleRow(string $batchId, string $key, array $values, int $userId): array
+    {
+        return Cache::lock('customer-debt-google-review', 180)->block(5, function () use ($batchId, $key, $values, $userId) {
+            $batch = $this->pendingGoogleBatch();
+            $error = $batch['errors'][$key] ?? null;
+            if (($batch['id'] ?? null) !== $batchId || $error === null) {
+                throw new RuntimeException('Dòng này đã được xử lý. Vui lòng tải lại danh sách.');
+            }
+            if (array_diff_key($error['fields'], $values) || array_diff_key($values, $error['fields'])) {
+                throw new RuntimeException('Dữ liệu sửa không khớp với các cột của dòng đang chờ.');
+            }
+
+            $index = array_search($error['tab'], self::SETTLEMENT_TABS, true);
+            $row = $error['row'] - 1;
+            $batch['tabs'][$index][$row] = array_replace($batch['tabs'][$index][$row], $values);
+
+            return $this->storeTabs($batch['tabs'], $userId, 'google', $batchId, $key, $batch['errors']);
+        });
+    }
+
+    private function pendingGoogleBatch(?array $snapshot = null): ?array
+    {
+        $disk = Storage::disk('local');
+        if (! $disk->exists(self::PENDING_FILE)) {
+            return null;
+        }
+        $batch = json_decode($disk->get(self::PENDING_FILE), true, 512, JSON_THROW_ON_ERROR);
+        $snapshot ??= $this->snapshot();
+
+        return ($snapshot['applied_google_update'] ?? null) === $batch['id'] ? null : $batch;
+    }
+
+    private function storeTabs(array $tabs, ?int $userId, string $source, ?string $batchId = null, ?string $editedKey = null, array $pendingErrors = []): array
+    {
+        $rowErrors = $batchId === null ? null : [];
         $additional = [];
         foreach (array_slice(self::PAYMENT_TABS, 2, null, true) as $index => $tab) {
             if (isset($tabs[$index + 1])) {
@@ -182,10 +250,38 @@ class CustomerDebtSheetService
         }
 
         $cashflowLedgers = $source === 'google' && count($tabs) === count(self::SETTLEMENT_TABS)
-            ? app(GoogleSheetCashflowService::class)->parse(array_combine(self::PAYMENT_TABS, array_values(array_slice($tabs, 1))), $this)
+            ? app(GoogleSheetCashflowService::class)->parse(array_combine(self::PAYMENT_TABS, array_values(array_slice($tabs, 1))), $this, $rowErrors)
             : null;
+        $data = $this->parseSnapshot($tabs[0], $tabs[1], $userId, $source, $tabs[2] ?? null, $additional, $rowErrors);
 
-        return $this->save($tabs[0], $tabs[1], $userId, $source, $tabs[2] ?? null, $additional, $cashflowLedgers);
+        if (isset($rowErrors[$editedKey])) {
+            throw new RuntimeException($rowErrors[$editedKey]['message']);
+        }
+        unset($pendingErrors[$editedKey]);
+        foreach (array_diff_key($pendingErrors, $rowErrors ?? []) as $key => $error) {
+            $rowErrors[$key] = array_replace($error, ['message' => 'Dữ liệu đã hợp lệ sau khi sửa dòng liên quan. Bấm Áp dụng để xác nhận.']);
+        }
+        if ($rowErrors) {
+            uasort($rowErrors, fn ($a, $b) => array_search($a['tab'], self::SETTLEMENT_TABS, true) <=> array_search($b['tab'], self::SETTLEMENT_TABS, true) ?: $a['row'] <=> $b['row']);
+            $disk = Storage::disk('local');
+            $temporary = 'customer-debt/'.Str::uuid().'.tmp';
+            try {
+                if (! $disk->put($temporary, json_encode(['id' => $batchId, 'tabs' => $tabs, 'errors' => $rowErrors], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'private')
+                    || ! rename($disk->path($temporary), $disk->path(self::PENDING_FILE))) {
+                    throw new RuntimeException('Không lưu được danh sách dòng Google Sheet đang chờ.');
+                }
+            } finally {
+                $disk->delete($temporary);
+            }
+
+            return ['pending' => true];
+        }
+
+        if ($editedKey !== null) {
+            $data['applied_google_update'] = $batchId;
+        }
+
+        return $this->saveSnapshot($data, $cashflowLedgers);
     }
 
     private function withPaymentGroupKeys(array $data): array
@@ -423,7 +519,7 @@ class CustomerDebtSheetService
         return \App\Models\Customer::normalizeName($value);
     }
 
-    public function parse(array $values, string $type, ?array &$issues = null, ?string $sourceSheet = null): array
+    public function parse(array $values, string $type, ?array &$issues = null, ?string $sourceSheet = null, ?array &$rowErrors = null): array
     {
         $aliases = [
             'date' => ['ngay', 'ngay thang', 'ngay giao dich', 'date'],
@@ -447,6 +543,7 @@ class CustomerDebtSheetService
             'note' => ['noi dung', 'dien giai', 'ghi chu', 'san pham', 'dvt'],
         ];
         $headers = null;
+        $tab = $sourceSheet ?? ($type === 'sale' ? 'nhatkybanhang' : 'Dongtienhoatdong');
         $carry = [];
         $entries = [];
         foreach ($values as $index => $cells) {
@@ -460,6 +557,7 @@ class CustomerDebtSheetService
             }
             if (isset($candidate['date'], $candidate['name']) && (isset($candidate['amount']) || ($type === 'payment' && isset($candidate['generic_amount'], $candidate['direction'])))) {
                 $headers = $candidate;
+                $headerCells = $cells;
                 $carry = [];
 
                 continue;
@@ -471,94 +569,115 @@ class CustomerDebtSheetService
             foreach ($headers as $field => $column) {
                 $row[$field] = trim((string) ($cells[$column] ?? ''));
             }
-            if (($row['date'] ?? '') !== '') {
-                $carry['date'] = $row['date'];
-            }
-            if (in_array($this->normalize($row['name'] ?? ''), ['tong', 'tong cong', 'tong tien', 'cong', 'cong tien', 'total', 'grand total'], true)) {
-                $carry = [];
+            $previousCarry = $carry;
+            try {
+                if (($row['date'] ?? '') !== '') {
+                    $carry['date'] = $row['date'];
+                }
+                if (in_array($this->normalize($row['name'] ?? ''), ['tong', 'tong cong', 'tong tien', 'cong', 'cong tien', 'total', 'grand total'], true)) {
+                    $carry = [];
 
-                continue;
-            }
-            if ($type === 'payment' && isset($headers['category']) && $this->normalize($row['category'] ?? '') !== 'ttbh') {
-                continue;
-            }
-            if ($type === 'payment' && ! isset($headers['amount'])) {
-                $direction = $this->normalize($row['direction'] ?? '');
-                if (in_array($direction, ['chi', 'tien chi', 'phieu chi'], true)) {
                     continue;
                 }
-                if (! in_array($direction, ['thu', 'tien thu', 'phieu thu'], true)) {
-                    if (($row['generic_amount'] ?? '') === '') {
+                if ($type === 'payment' && isset($headers['category']) && $this->normalize($row['category'] ?? '') !== 'ttbh') {
+                    continue;
+                }
+                if ($type === 'payment' && ! isset($headers['amount'])) {
+                    $direction = $this->normalize($row['direction'] ?? '');
+                    if (in_array($direction, ['chi', 'tien chi', 'phieu chi'], true)) {
                         continue;
                     }
-                    throw new RuntimeException('Dòng '.($index + 1).' thanh toán chưa xác định Thu/Chi.');
-                }
-            }
-            $amount = $row['amount'] ?? $row['generic_amount'] ?? '';
-            if ($amount === '' || $amount === '-') {
-                if ($type === 'sale' && (trim($row['inline_payment'] ?? '') !== '' || trim($row['gift'] ?? '') !== '')) {
-                    $amount = '0';
-                } else {
-                    continue;
-                }
-            }
-            if ($type === 'payment') {
-                // Operating cash flow also includes expenses and non-customer receipts. Never inherit a previous payer.
-                unset($carry['name'], $carry['code']);
-                if (($row['name'] ?? '') === '' && ($row['code'] ?? '') === '') {
-                    $issues[] = ['type' => 'payment', 'row' => $index + 1, 'date' => ($row['date'] ?? '') !== '' ? $row['date'] : ($carry['date'] ?? ''), 'amount' => $this->money($amount), 'note' => $row['note'] ?? '', 'reason' => 'Khoản thu TTBH chưa có tên / mã khách hàng', 'source_sheet' => $sourceSheet ?? 'Dongtienhoatdong', 'sale_name' => $row['sale_name'] ?? ''];
-
-                    continue;
-                }
-            }
-            if (($row['name'] ?? '') !== '') {
-                $carry['name'] = $row['name'];
-                $carry['code'] = $row['code'] ?? '';
-            } elseif (($row['code'] ?? '') !== '') {
-                $carry['code'] = $row['code'];
-                unset($carry['name']);
-            }
-            if (($row['date'] ?? '') !== '') {
-                $carry['date'] = $row['date'];
-            }
-            foreach (['date', 'name', 'code'] as $field) {
-                if (($row[$field] ?? '') === '') {
-                    $row[$field] = $carry[$field] ?? '';
-                }
-            }
-            if ($row['name'] === '' || $row['date'] === '') {
-                throw new RuntimeException('Dòng '.($index + 1).' thiếu ngày hoặc khách hàng.');
-            }
-            $date = null;
-            foreach (['d/m/Y', 'j/n/Y', 'd/n/Y', 'j/m/Y', 'Y-m-d', 'd-m-Y'] as $format) {
-                try {
-                    $parsed = CarbonImmutable::createFromFormat('!'.$format, $row['date']);
-                    if ($parsed && $parsed->format($format) === $row['date']) {
-                        $date = $parsed->toDateString();
-                        break;
+                    if (! in_array($direction, ['thu', 'tien thu', 'phieu thu'], true)) {
+                        if (($row['generic_amount'] ?? '') === '') {
+                            continue;
+                        }
+                        throw new RuntimeException('Dòng '.($index + 1).' thanh toán chưa xác định Thu/Chi.');
                     }
-                } catch (\Throwable) {
                 }
+                $amount = $row['amount'] ?? $row['generic_amount'] ?? '';
+                if ($amount === '' || $amount === '-') {
+                    if ($type === 'sale' && (trim($row['inline_payment'] ?? '') !== '' || trim($row['gift'] ?? '') !== '')) {
+                        $amount = '0';
+                    } else {
+                        continue;
+                    }
+                }
+                if ($type === 'payment') {
+                    // Operating cash flow also includes expenses and non-customer receipts. Never inherit a previous payer.
+                    unset($carry['name'], $carry['code']);
+                    if (($row['name'] ?? '') === '' && ($row['code'] ?? '') === '') {
+                        $issues[] = ['type' => 'payment', 'row' => $index + 1, 'date' => ($row['date'] ?? '') !== '' ? $row['date'] : ($carry['date'] ?? ''), 'amount' => $this->money($amount), 'note' => $row['note'] ?? '', 'reason' => 'Khoản thu TTBH chưa có tên / mã khách hàng', 'source_sheet' => $sourceSheet ?? 'Dongtienhoatdong', 'sale_name' => $row['sale_name'] ?? ''];
+
+                        continue;
+                    }
+                }
+                if (($row['name'] ?? '') !== '') {
+                    $carry['name'] = $row['name'];
+                    $carry['code'] = $row['code'] ?? '';
+                } elseif (($row['code'] ?? '') !== '') {
+                    $carry['code'] = $row['code'];
+                    unset($carry['name']);
+                }
+                if (($row['date'] ?? '') !== '') {
+                    $carry['date'] = $row['date'];
+                }
+                foreach (['date', 'name', 'code'] as $field) {
+                    if (($row[$field] ?? '') === '') {
+                        $row[$field] = $carry[$field] ?? '';
+                    }
+                }
+                if ($row['name'] === '' || $row['date'] === '') {
+                    throw new RuntimeException('Dòng '.($index + 1).' thiếu ngày hoặc khách hàng.');
+                }
+                $date = null;
+                foreach (['d/m/Y', 'j/n/Y', 'd/n/Y', 'j/m/Y', 'Y-m-d', 'd-m-Y'] as $format) {
+                    try {
+                        $parsed = CarbonImmutable::createFromFormat('!'.$format, $row['date']);
+                        if ($parsed && $parsed->format($format) === $row['date']) {
+                            $date = $parsed->toDateString();
+                            break;
+                        }
+                    } catch (\Throwable) {
+                    }
+                }
+                if (! $date) {
+                    throw new RuntimeException('Ngày không hợp lệ ở dòng '.($index + 1).'.');
+                }
+                if (str_starts_with($row['code'], '#')) {
+                    $row['code'] = '';
+                }
+                $gift = $type === 'sale' ? trim($row['gift'] ?? '') : '';
+                $giftNote = preg_match('/^\p{L}/u', $gift) ? $gift : '';
+                $giftAmount = $gift === '' || $gift === '-' || $giftNote !== '' ? 0 : $this->money($gift);
+                $note = $row['note'] ?? '';
+                if ($giftNote !== '') {
+                    $note = ($note !== '' ? $note.' · ' : '').'Ghi chú cột Tặng: '.$giftNote;
+                }
+                $entries[] = ['sale_details' => array_intersect_key($row, array_flip(['quantity', 'unit_weight', 'total_quantity', 'unit_price'])), 'date' => $date, 'code' => $row['code'], 'name' => $row['name'], 'type' => $type, 'order_code' => $row['order_code'] ?? '', 'sale_name' => $row['sale_name'] ?? '', 'phone' => $row['phone'] ?? '', 'address' => $row['address'] ?? '', 'delivery_time' => $row['delivery_time'] ?? '', 'amount' => $this->money($amount), 'gift' => $giftAmount, 'gift_note' => $giftNote, 'inline_payment' => $type === 'sale' && ! in_array(trim($row['inline_payment'] ?? ''), ['', '-'], true) ? $this->money($row['inline_payment']) : 0, 'note' => $note, 'row' => $index + 1, 'source_sheet' => $sourceSheet ?? ($type === 'sale' ? 'nhatkybanhang' : 'Dongtienhoatdong')];
+            } catch (RuntimeException $exception) {
+                if ($rowErrors === null) {
+                    throw $exception;
+                }
+                $carry = $previousCarry;
+                $key = $tab.':'.($index + 1);
+                $fields = $rowErrors[$key]['fields'] ?? [];
+                foreach (['date', 'name', 'code', 'amount', 'generic_amount', 'direction', 'gift', 'inline_payment'] as $field) {
+                    if (isset($headers[$field])) {
+                        $column = $headers[$field];
+                        $fields[$column] ??= (string) $headerCells[$column];
+                    }
+                }
+                $rowErrors[$key] = [
+                    'tab' => $tab, 'row' => $index + 1,
+                    'message' => implode(' · ', array_unique(array_filter([$rowErrors[$key]['message'] ?? null, $exception->getMessage()]))),
+                    'fields' => $fields, 'context' => $row['note'] ?? '',
+                ];
             }
-            if (! $date) {
-                throw new RuntimeException('Ngày không hợp lệ ở dòng '.($index + 1).'.');
-            }
-            if (str_starts_with($row['code'], '#')) {
-                $row['code'] = '';
-            }
-            $gift = $type === 'sale' ? trim($row['gift'] ?? '') : '';
-            $giftNote = preg_match('/^\p{L}/u', $gift) ? $gift : '';
-            $giftAmount = $gift === '' || $gift === '-' || $giftNote !== '' ? 0 : $this->money($gift);
-            $note = $row['note'] ?? '';
-            if ($giftNote !== '') {
-                $note = ($note !== '' ? $note.' · ' : '').'Ghi chú cột Tặng: '.$giftNote;
-            }
-            $entries[] = ['sale_details' => array_intersect_key($row, array_flip(['quantity', 'unit_weight', 'total_quantity', 'unit_price'])), 'date' => $date, 'code' => $row['code'], 'name' => $row['name'], 'type' => $type, 'order_code' => $row['order_code'] ?? '', 'sale_name' => $row['sale_name'] ?? '', 'phone' => $row['phone'] ?? '', 'address' => $row['address'] ?? '', 'delivery_time' => $row['delivery_time'] ?? '', 'amount' => $this->money($amount), 'gift' => $giftAmount, 'gift_note' => $giftNote, 'inline_payment' => $type === 'sale' && ! in_array(trim($row['inline_payment'] ?? ''), ['', '-'], true) ? $this->money($row['inline_payment']) : 0, 'note' => $note, 'row' => $index + 1, 'source_sheet' => $sourceSheet ?? ($type === 'sale' ? 'nhatkybanhang' : 'Dongtienhoatdong')];
         }
         if (! $headers) {
             throw new RuntimeException('Không nhận diện tiêu đề tab '.($type === 'sale' ? 'nhatkybanhang (Ngày, Mã KH, Khách hàng, Tổng tiền).' : 'Dongtienhoatdong (Ngày, Mã KH, Khách hàng, Tiền thu hoặc Số tiền và Thu/Chi).'));
         }
-        if (! $entries && ! in_array($sourceSheet, array_slice(self::PAYMENT_TABS, 1), true)) {
+        if (! $entries && ! in_array($sourceSheet, array_slice(self::PAYMENT_TABS, 1), true) && ! in_array($tab, array_column($rowErrors ?? [], 'tab'), true)) {
             throw new RuntimeException('Tab '.($type === 'sale' ? 'lấy hàng' : 'thanh toán').' không có giao dịch hợp lệ; dữ liệu cũ được giữ lại.');
         }
 

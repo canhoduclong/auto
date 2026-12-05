@@ -3434,6 +3434,37 @@ class CustomerDebtMonitorTest extends TestCase
             self::assertSame($tab, $filtered['rows']->first()['source_sheet']);
         }
         $snapshot = $service->snapshot();
+        $invalid = $tabs;
+        $invalid[3][3][0] = '';
+        $invalid[3][4][8] = '';
+        $reportUrl = route('customer-debt.report', ['report_source' => 'sheet']).'#google-sheet-errors';
+
+        self::assertSame(['pending' => true], $service->saveTabs($invalid, 7, 'google'));
+        self::assertSame($snapshot, $service->snapshot());
+        $reopened = new CustomerDebtSheetService;
+        $pending = $reopened->pendingGoogleRows($snapshot);
+        self::assertSame(['TKCTVCB:4', 'TKCTVCB:5'], array_keys($pending['rows']));
+        self::assertSame('Nộp tiền', $pending['rows']['TKCTVCB:4']['context']);
+        self::assertSame(['pending' => true], $reopened->saveTabs($tabs, 7, 'google'));
+
+        $controller = new CustomerDebtMonitorController;
+        $firstRow = ['batch' => $pending['id'], 'row' => 'TKCTVCB:4', 'cells' => [0 => '31/11/2026', 6 => '9000', 7 => null, 8 => '9600']];
+        $invalidResponse = $controller->applyGoogleRow($this->request($firstRow, 'admin'), $reopened);
+        self::assertSame($reportUrl, $invalidResponse->getTargetUrl());
+        self::assertCount(2, $reopened->pendingGoogleRows($snapshot)['rows']);
+
+        $firstRow['cells'][0] = '14/11/2026';
+        $response = $controller->applyGoogleRow($this->request($firstRow, 'admin'), $reopened);
+        self::assertSame($reportUrl, $response->getTargetUrl());
+        self::assertSame($snapshot, $reopened->snapshot());
+        self::assertSame(['TKCTVCB:5'], array_keys((new CustomerDebtSheetService)->pendingGoogleRows($snapshot)['rows']));
+
+        $result = $reopened->applyGoogleRow($pending['id'], 'TKCTVCB:5', [0 => '14/11/2026', 6 => null, 7 => '10', 8 => '9590'], 7);
+        $snapshot = $reopened->snapshot();
+        self::assertSame($result['id'], $snapshot['payment_syncs'][0]['id']);
+        self::assertSame('2026-11-14', $snapshot['cashflow_ledgers']['TKCTVCB']['rows'][1]['date']);
+        self::assertSame([], $reopened->pendingGoogleRows($snapshot)['rows']);
+
         $tabs[5] = [['Sai tiêu đề']];
         try {
             $service->saveTabs($tabs, 7, 'google');

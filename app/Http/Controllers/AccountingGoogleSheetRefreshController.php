@@ -37,6 +37,14 @@ class AccountingGoogleSheetRefreshController extends Controller
                     : $this->refreshSource(function () use ($tabs, $sheets, $actor) {
                         $batch = $sheets->saveTabs(array_map(fn ($name) => $tabs[$name], CustomerDebtSheetService::SETTLEMENT_TABS), $actor->id, 'google');
 
+                        if ($batch['pending'] ?? false) {
+                            return [
+                                'ok' => false,
+                                'message' => 'Có dòng Google Sheet chờ sửa và áp dụng.',
+                                'url' => route('customer-debt.report', ['report_source' => 'sheet']).'#google-sheet-errors',
+                            ];
+                        }
+
                         return [
                             'message' => sprintf('%d khoản mới, %d thay đổi, %d đã bỏ khỏi nguồn.', $batch['new_count'], $batch['updated_count'], $batch['removed_count']),
                             'url' => route('customer-debt.payments', ['batch' => $batch['id'], 'change' => 'all']),
@@ -74,7 +82,7 @@ class AccountingGoogleSheetRefreshController extends Controller
     private function refreshSource(callable $operation, string $fallback): array
     {
         try {
-            return ['ok' => true] + $operation();
+            return $operation() + ['ok' => true];
         } catch (Throwable $exception) {
             report($exception);
 

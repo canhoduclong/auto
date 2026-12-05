@@ -88,6 +88,14 @@ class CustomerPaymentController extends Controller
             return back()->with('error', 'Không cập nhật được Google Sheet. Bản dữ liệu trước được giữ lại; kiểm tra quyền đọc và cấu trúc các tab nguồn.');
         }
 
+        if ($summary['pending'] ?? false) {
+            if ($request->user()->canManageCustomerDebt()) {
+                return redirect()->route('customer-debt.report', ['report_source' => 'sheet'], 303)->withFragment('google-sheet-errors');
+            }
+
+            return back()->with('error', 'Có dòng Google Sheet đang chờ kế toán xử lý.');
+        }
+
         return redirect()->route('customer-debt.payments', ['batch' => $summary['id'], 'change' => 'new'])->with('success', "Đã cập nhật: {$summary['new_count']} khoản mới, {$summary['updated_count']} khoản thay đổi, {$summary['removed_count']} khoản bị bỏ khỏi nguồn.");
     }
 

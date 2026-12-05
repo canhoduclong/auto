@@ -9,7 +9,7 @@
             <div class="btn-group collection-source-toggle" role="group" aria-label="Nguồn dữ liệu báo cáo"><a class="btn {{ $reportSource === 'system' ? 'btn-primary' : 'btn-light' }}" href="{{ request()->fullUrlWithQuery(['report_source'=>'system','page'=>1]) }}" aria-current="{{ $reportSource === 'system' ? 'page' : 'false' }}">Đơn hệ thống</a><a class="btn {{ $reportSource === 'sheet' ? 'btn-primary' : 'btn-light' }}" href="{{ request()->fullUrlWithQuery(['report_source'=>'sheet','page'=>1]) }}" aria-current="{{ $reportSource === 'sheet' ? 'page' : 'false' }}">Google Sheet</a></div>
             @if($reportSource === 'sheet')<a class="btn btn-light" href="{{ route('customer-debt.payments') }}">Đối chiếu thanh toán</a>@endif
             <a class="btn btn-light" href="{{ $reportSource === 'system' ? accounting_route('customer-debts') : route('customer-debt.index',['tab'=>'all']) }}">Nguồn & quản lý công nợ</a>
-            @if($reportSource === 'sheet')<form method="POST" action="{{ route('customer-debt.load') }}" data-report-sheet-refresh>@csrf<input type="hidden" name="source" value="google"><button class="btn btn-primary">Cập nhật Google Sheet</button></form>@else<a class="btn btn-outline-primary" href="{{ request()->fullUrl() }}">Tải lại hệ thống</a>@endif
+            @if($reportSource === 'sheet' && !empty($pendingGoogleUpdate['rows']))<a class="btn btn-outline-primary" href="#google-sheet-errors">Xử lý dòng lỗi</a>@elseif($reportSource === 'sheet')<form method="POST" action="{{ route('customer-debt.load') }}" data-report-sheet-refresh>@csrf<input type="hidden" name="source" value="google"><button class="btn btn-primary">Cập nhật Google Sheet</button></form>@else<a class="btn btn-outline-primary" href="{{ request()->fullUrl() }}">Tải lại hệ thống</a>@endif
         </div>
     </header>
     @foreach(['success'=>'success','error'=>'danger'] as $key=>$color)
@@ -17,6 +17,9 @@
     @endforeach
     @if(session('payment_update_id'))<div class="small mb-3"><a href="{{ route('customer-debt.payments',['batch'=>session('payment_update_id'),'change'=>'all']) }}">Xem danh sách thanh toán của lần cập nhật vừa xong →</a></div>@endif
     @if($errors->any())<div class="alert alert-danger py-2">{{ $errors->first() }}</div>@endif
+    @if(!empty($pendingGoogleUpdate['rows']))
+        @include('customer-debt.google-sheet-errors')
+    @endif
     @if($reportSource === 'sheet' && $snapshot && array_diff(\App\Services\CustomerDebtSheetService::SETTLEMENT_TABS, $snapshot['payment_tabs'] ?? []))<div class="small text-muted mb-2">Bản đang hiển thị còn thiếu: {{ implode(', ', array_diff(\App\Services\CustomerDebtSheetService::SETTLEMENT_TABS, $snapshot['payment_tabs'] ?? [])) }}. Bấm <strong>Cập nhật Google Sheet</strong> để lấy đủ 6 nguồn thanh toán / giảm trừ.</div>@endif
     <nav class="collection-recovery-tabs mb-3" aria-label="Lịch thanh toán khách hàng">
         @foreach(['all' => 'Tất cả lịch thanh toán', 'cycle' => 'Thanh toán định kỳ'] as $mode => $label)
