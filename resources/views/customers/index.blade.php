@@ -468,7 +468,10 @@
                 </thead>
                 <tbody role="rowgroup">
                     @forelse($customers as $customer)
-                    @php($canViewCustomer = auth()->user()->can('view', $customer))
+                    @php
+                        $canViewCustomer = auth()->user()->can('view', $customer);
+                        $defaultAddr = $customer->addresses->firstWhere('is_default', 1) ?? $customer->addresses->first();
+                    @endphp
                     <tr role="row">
                         <td class="cust-select"><input type="checkbox" class="row-check" value="{{ $customer->id }}" data-customer-name="{{ $customer->name }}" aria-label="Chọn {{ $customer->name }}"></td>
                         <td class="cust-identity">
@@ -488,10 +491,6 @@
                                     {{ $customer->dob->format('d/m/Y') }} &bull; {{ $customer->dob->age }} tuổi
                                 </div>
                             @endif
-                            @php
-                                $defaultAddr = $customer->addresses->firstWhere('is_default', 1)
-                                    ?? $customer->addresses->first();
-                            @endphp
                             <div class="cust-dob mt-1" style="font-size:.78rem;color:#64748b;">
                                 {{ $defaultAddr?->note ?: 'Chưa có địa chỉ mặc định' }}
                             </div>
