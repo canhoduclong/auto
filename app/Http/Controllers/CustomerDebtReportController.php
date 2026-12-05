@@ -38,6 +38,14 @@ class CustomerDebtReportController extends Controller
         ]);
         [$rows, $snapshot] = $this->sourceData($request, $sheets, $report);
         $reportSource = $request->input('report_source') ?: 'sheet';
+        $purchaseReviews = collect($reportSource === 'sheet' ? ($snapshot['entries'] ?? []) : [])
+            ->filter(fn ($entry) => isset($entry['purchase_review']))
+            ->sortBy([
+                fn ($a, $b) => ($b['purchase_review']['status'] === 'pending') <=> ($a['purchase_review']['status'] === 'pending'),
+                ['date', 'desc'],
+                ['row', 'asc'],
+            ])
+            ->values();
         $records = $collections->records($reportSource);
         $priorities = app(\App\Services\CustomerDebtPriorityService::class);
         $priorityRecords = $priorities->records();
@@ -164,7 +172,7 @@ class CustomerDebtReportController extends Controller
             ? $sheets->pendingGoogleRows($snapshot)
             : ['rows' => []];
 
-        return view('customer-debt.report', ['rows' => $rows, 'sales' => $sales, 'summary' => $summary, 'period' => $period, 'hasPeriodFilter' => $hasPeriodFilter, 'pendingGoogleUpdate' => $pendingGoogleUpdate, 'snapshot' => $snapshot, 'canAdjust' => $reportSource === 'sheet', 'reportSource' => $reportSource, 'remindedCopyRows' => $remindedCopyRows, 'sortColumns' => $sortColumns, 'sortOrder' => $sortOrder, 'customSort' => (bool) $customSort]);
+        return view('customer-debt.report', ['rows' => $rows, 'sales' => $sales, 'summary' => $summary, 'period' => $period, 'hasPeriodFilter' => $hasPeriodFilter, 'pendingGoogleUpdate' => $pendingGoogleUpdate, 'purchaseReviews' => $purchaseReviews, 'snapshot' => $snapshot, 'canAdjust' => $reportSource === 'sheet', 'reportSource' => $reportSource, 'remindedCopyRows' => $remindedCopyRows, 'sortColumns' => $sortColumns, 'sortOrder' => $sortOrder, 'customSort' => (bool) $customSort]);
     }
 
     public function updatePriority(Request $request, CustomerDebtSheetService $sheets, \App\Services\CustomerDebtPriorityService $priorities)

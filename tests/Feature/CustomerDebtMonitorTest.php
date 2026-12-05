@@ -2012,6 +2012,14 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(3976000, $group['balance']);
         self::assertSame([9], array_column($group['entries'], 'row'));
 
+        $filteredReport = (new \App\Http\Controllers\CustomerDebtReportController)->index(
+            $this->request(['report_source' => 'sheet', 'search' => 'Khách khác', 'per_page' => 200, 'sort' => 'days_without_payment', 'direction' => 'asc'], 'admin'),
+            $service, new \App\Services\CustomerDebtReportService, new \App\Services\DebtCollectionService
+        )->getData();
+        self::assertSame(0, $filteredReport['rows']->total());
+        self::assertSame([1, 8], $filteredReport['purchaseReviews']->pluck('row')->all());
+        self::assertSame(['pending', 'pending'], $filteredReport['purchaseReviews']->pluck('purchase_review.status')->all());
+
         $id = $snapshot['entries'][1]['purchase_review']['id'];
         $service->reviewPurchase($id, 'accepted', 1);
         $group = array_values($service->summarize($service->snapshot()['entries']))[0];
@@ -2028,6 +2036,7 @@ class CustomerDebtMonitorTest extends TestCase
             new \App\Services\CustomerDebtReportService, new \App\Services\DebtCollectionService
         )->getData();
         self::assertSame(7952000, $report['rows']->first()['balance']);
+        self::assertSame(['pending', 'accepted'], $report['purchaseReviews']->pluck('purchase_review.status')->all());
 
         $service->reviewPurchase($id, 'excluded', 1);
         $snapshot = $service->snapshot();

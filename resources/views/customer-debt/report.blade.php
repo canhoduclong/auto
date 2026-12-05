@@ -10,6 +10,9 @@
             @if($reportSource === 'sheet')<a class="btn btn-light" href="{{ route('customer-debt.payments') }}">Đối chiếu thanh toán</a>@endif
             <a class="btn btn-light" href="{{ $reportSource === 'system' ? accounting_route('customer-debts') : route('customer-debt.index',['tab'=>'all']) }}">Nguồn & quản lý công nợ</a>
             @if($reportSource === 'sheet' && !empty($pendingGoogleUpdate['rows']))<a class="btn btn-outline-primary" href="#google-sheet-errors">Dòng chờ xem xét</a>@endif
+            @if($purchaseReviews->isNotEmpty())
+                <a class="btn btn-outline-primary" href="#google-sheet-purchase-reviews">Mua hàng nghi trùng · {{ $purchaseReviews->where('purchase_review.status', 'pending')->count() }} chờ duyệt</a>
+            @endif
             @if($reportSource === 'sheet')<form method="POST" action="{{ route('customer-debt.load') }}" data-report-sheet-refresh>@csrf<input type="hidden" name="source" value="google"><button class="btn btn-primary">Cập nhật Google Sheet</button></form>@else<a class="btn btn-outline-primary" href="{{ request()->fullUrl() }}">Tải lại hệ thống</a>@endif
         </div>
     </header>
@@ -20,6 +23,9 @@
     @if($errors->any())<div class="alert alert-danger py-2">{{ $errors->first() }}</div>@endif
     @if(!empty($pendingGoogleUpdate['rows']))
         @include('customer-debt.google-sheet-errors')
+    @endif
+    @if($purchaseReviews->isNotEmpty())
+        @include('customer-debt.purchase-reviews', ['showPurchaseReviewCustomer' => true])
     @endif
     @if($reportSource === 'sheet' && $snapshot && array_diff(\App\Services\CustomerDebtSheetService::SETTLEMENT_TABS, $snapshot['payment_tabs'] ?? []))<div class="small text-muted mb-2">Bản đang hiển thị còn thiếu: {{ implode(', ', array_diff(\App\Services\CustomerDebtSheetService::SETTLEMENT_TABS, $snapshot['payment_tabs'] ?? [])) }}. Bấm <strong>Cập nhật Google Sheet</strong> để lấy đủ 6 nguồn thanh toán / giảm trừ.</div>@endif
     <nav class="collection-recovery-tabs mb-3" aria-label="Lịch thanh toán khách hàng">
