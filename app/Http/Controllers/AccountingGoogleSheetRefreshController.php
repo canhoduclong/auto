@@ -39,8 +39,7 @@ class AccountingGoogleSheetRefreshController extends Controller
 
                         if ($batch['pending'] ?? false) {
                             return [
-                                'ok' => false,
-                                'message' => 'Có dòng Google Sheet chờ sửa và áp dụng.',
+                                'message' => sprintf('Đã cập nhật các dòng hợp lệ. %d dòng chờ xem xét.', $batch['pending']),
                                 'url' => route('customer-debt.report', ['report_source' => 'sheet']).'#google-sheet-errors',
                             ];
                         }

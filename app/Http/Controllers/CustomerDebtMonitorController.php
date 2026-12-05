@@ -1433,14 +1433,17 @@ class CustomerDebtMonitorController extends Controller
 
         if ($paymentUpdate['pending'] ?? false) {
             if ($request->user()->canManageCustomerDebt()) {
-                return redirect()->route('customer-debt.report', ['report_source' => 'sheet'], 303)->withFragment('google-sheet-errors');
+                return redirect()->route('customer-debt.report', ['report_source' => 'sheet'], 303)->withFragment('google-sheet-errors')
+                    ->with('success', 'Đã cập nhật các dòng hợp lệ. Các dòng đang làm dở có thể xem xét sau.')
+                    ->with('payment_update_id', $paymentUpdate['id']);
             }
 
-            return back()->with('error', 'Có dòng Google Sheet đang chờ kế toán xử lý.');
+            return back()->with('success', 'Đã cập nhật các dòng hợp lệ.');
         }
 
         return back()->with('success', 'Đã cập nhật bán hàng, thanh toán và tính lại công nợ từ các tab nguồn. Liên kết khách và tiêu chí cảnh báo được giữ nguyên; không cộng trùng lần tải trước.')->with('payment_update_id', $paymentUpdate['id']);
     }
+
     public function applyGoogleRow(Request $request, CustomerDebtSheetService $service)
     {
         abort_unless($request->user()->canManageCustomerDebt(), 403);
@@ -1459,10 +1462,10 @@ class CustomerDebtMonitorController extends Controller
         }
 
         if ($result['pending'] ?? false) {
-            return $report->withFragment('google-sheet-errors')->with('success', 'Đã lưu dòng vừa áp dụng. Hãy xử lý các dòng còn lại để hoàn tất cập nhật.');
+            return $report->withFragment('google-sheet-errors')->with('success', 'Đã áp dụng dòng này vào báo cáo công nợ.')->with('payment_update_id', $result['id']);
         }
 
-        return $report->with('success', 'Đã áp dụng dòng cuối và cập nhật báo cáo công nợ.')
+        return $report->with('success', 'Đã áp dụng dòng này vào báo cáo công nợ.')
             ->with('payment_update_id', $result['id']);
     }
 

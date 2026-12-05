@@ -3437,15 +3437,19 @@ class CustomerDebtMonitorTest extends TestCase
         $invalid = $tabs;
         $invalid[3][3][0] = '';
         $invalid[3][4][8] = '';
+        $invalid[2][] = ['13/11/2026', '11', 'TTBH', 'Chị Bình', '', 'Thu khách', '3.300.000', '', '3.309.640'];
         $reportUrl = route('customer-debt.report', ['report_source' => 'sheet']).'#google-sheet-errors';
 
-        self::assertSame(['pending' => true], $service->saveTabs($invalid, 7, 'google'));
-        self::assertSame($snapshot, $service->snapshot());
+        self::assertSame(2, $service->saveTabs($invalid, 7, 'google')['pending']);
         $reopened = new CustomerDebtSheetService;
+        $snapshot = $reopened->snapshot();
+        self::assertSame([3, 6], array_column($snapshot['cashflow_ledgers']['TKCTVCB']['rows'], 'row'));
+        self::assertTrue(collect($snapshot['entries'])->contains(fn ($entry) => $entry['source_sheet'] === 'TKCNMBBDUE' && $entry['amount'] === 3300000));
+        self::assertSame(2, $reopened->saveTabs($invalid, 7, 'google')['pending']);
+        $snapshot = $reopened->snapshot();
         $pending = $reopened->pendingGoogleRows($snapshot);
         self::assertSame(['TKCTVCB:4', 'TKCTVCB:5'], array_keys($pending['rows']));
         self::assertSame('Nộp tiền', $pending['rows']['TKCTVCB:4']['context']);
-        self::assertSame(['pending' => true], $reopened->saveTabs($tabs, 7, 'google'));
 
         $controller = new CustomerDebtMonitorController;
         $firstRow = ['batch' => $pending['id'], 'row' => 'TKCTVCB:4', 'cells' => [0 => '31/11/2026', 6 => '9000', 7 => null, 8 => '9600']];
@@ -3456,8 +3460,10 @@ class CustomerDebtMonitorTest extends TestCase
         $firstRow['cells'][0] = '14/11/2026';
         $response = $controller->applyGoogleRow($this->request($firstRow, 'admin'), $reopened);
         self::assertSame($reportUrl, $response->getTargetUrl());
-        self::assertSame($snapshot, $reopened->snapshot());
-        self::assertSame(['TKCTVCB:5'], array_keys((new CustomerDebtSheetService)->pendingGoogleRows($snapshot)['rows']));
+        $snapshot = $reopened->snapshot();
+        self::assertSame('2026-11-14', $snapshot['cashflow_ledgers']['TKCTVCB']['rows'][1]['date']);
+        $pending = (new CustomerDebtSheetService)->pendingGoogleRows($snapshot);
+        self::assertSame(['TKCTVCB:5'], array_keys($pending['rows']));
 
         $result = $reopened->applyGoogleRow($pending['id'], 'TKCTVCB:5', [0 => '14/11/2026', 6 => null, 7 => '10', 8 => '9590'], 7);
         $snapshot = $reopened->snapshot();

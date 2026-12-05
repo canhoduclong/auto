@@ -103,7 +103,11 @@ class CustomerDebtSheetService
                 unset($previous['entries'][$index]['purchase_review']);
             }
             $previous = $this->withPaymentGroupKeys($previous);
-            $data['applied_google_update'] = $data['applied_google_update'] ?? $previous['applied_google_update'] ?? null;
+            foreach (['google_review_file', 'applied_google_update'] as $key) {
+                if (! array_key_exists($key, $data) && array_key_exists($key, $previous)) {
+                    $data[$key] = $previous[$key];
+                }
+            }
             if ($cashflowLedgers !== null) {
                 $data['cashflow_ledgers'] = $cashflowLedgers;
                 $data['cashflow_loaded_at'] = $data['loaded_at'];
@@ -187,11 +191,7 @@ class CustomerDebtSheetService
         }
 
         return Cache::lock('customer-debt-google-review', 180)->block(5, function () use ($tabs, $userId) {
-            if ($this->pendingGoogleBatch()) {
-                return ['pending' => true];
-            }
-
-            return $this->storeTabs($tabs, $userId, 'google', (string) Str::uuid());
+            return $this->storeTabs($tabs, $userId, 'google', $this->pendingGoogleBatch());
         });
     }
 
@@ -223,25 +223,86 @@ class CustomerDebtSheetService
             $row = $error['row'] - 1;
             $batch['tabs'][$index][$row] = array_replace($batch['tabs'][$index][$row], $values);
 
-            return $this->storeTabs($batch['tabs'], $userId, 'google', $batchId, $key, $batch['errors']);
+            return $this->storeTabs($batch['tabs'], $userId, 'google', $batch, $key);
         });
     }
 
     private function pendingGoogleBatch(?array $snapshot = null): ?array
     {
+        $snapshot ??= $this->snapshot();
+        $file = array_key_exists('google_review_file', $snapshot ?? [])
+            ? ($snapshot['google_review_file'] ?? null)
+            : self::PENDING_FILE;
         $disk = Storage::disk('local');
-        if (! $disk->exists(self::PENDING_FILE)) {
+        if ($file === null || ! $disk->exists($file) || ($contents = $disk->get($file)) === null) {
             return null;
         }
-        $batch = json_decode($disk->get(self::PENDING_FILE), true, 512, JSON_THROW_ON_ERROR);
-        $snapshot ??= $this->snapshot();
+        $batch = json_decode($contents, true, 512, JSON_THROW_ON_ERROR);
 
-        return ($snapshot['applied_google_update'] ?? null) === $batch['id'] ? null : $batch;
+        return ($snapshot['applied_google_update'] ?? null) === $batch['id'] ? null : $batch + ['file' => $file];
     }
 
-    private function storeTabs(array $tabs, ?int $userId, string $source, ?string $batchId = null, ?string $editedKey = null, array $pendingErrors = []): array
+    private function storeTabs(array $tabs, ?int $userId, string $source, ?array $previousReview = null, ?string $editedKey = null): array
     {
-        $rowErrors = $batchId === null ? null : [];
+        $pending = [];
+        foreach ($previousReview['errors'] ?? [] as $key => $issue) {
+            $pos = array_search($issue['tab'], self::SETTLEMENT_TABS, true);
+            $row = $issue['row'] - 1;
+            if ($key !== $editedKey && ($tabs[$pos][$row] ?? null) === $previousReview['tabs'][$pos][$row]) {
+                $pending[$key] = $issue;
+            }
+        }
+
+        do {
+            $working = $tabs;
+            foreach ($pending as $issue) {
+                $pos = array_search($issue['tab'], self::SETTLEMENT_TABS, true);
+                unset($working[$pos][$issue['row'] - 1]);
+            }
+            $errors = $source === 'google' ? $pending : null;
+            $data = $this->parseTabs($working, $userId, $source, $errors, $ledgers);
+            if ($editedKey !== null && isset($errors[$editedKey])) {
+                throw new RuntimeException($errors[$editedKey]['message']);
+            }
+            $newRows = array_diff_key($errors ?? [], $pending);
+            $pending += $newRows;
+        } while ($newRows);
+
+        if ($source !== 'google') {
+            return $this->saveSnapshot($data, $ledgers);
+        }
+
+        $disk = Storage::disk('local');
+        $id = (string) Str::uuid();
+        $file = $pending ? 'customer-debt/google-review-'.$id.'.json' : null;
+        $data['google_review_file'] = $file;
+        try {
+            if ($file !== null) {
+                uasort($pending, fn ($a, $b) => array_search($a['tab'], self::SETTLEMENT_TABS, true) <=> array_search($b['tab'], self::SETTLEMENT_TABS, true) ?: $a['row'] <=> $b['row']);
+                if (! $disk->put($file, json_encode(['id' => $id, 'tabs' => $tabs, 'errors' => $pending], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'private')
+                    || ! chmod($disk->path($file), 0660)) {
+                    throw new RuntimeException('Không lưu được danh sách dòng Google Sheet chờ xem xét.');
+                }
+            }
+
+            $result = $this->saveSnapshot($data, $ledgers);
+        } catch (\Throwable $exception) {
+            if ($file !== null) {
+                $disk->delete($file);
+            }
+
+            throw $exception;
+        }
+
+        if (isset($previousReview['file'])) {
+            $disk->delete($previousReview['file']);
+        }
+
+        return $result + ['pending' => count($pending)];
+    }
+
+    private function parseTabs(array $tabs, ?int $userId, string $source, ?array &$errors, ?array &$ledgers): array
+    {
         $additional = [];
         foreach (array_slice(self::PAYMENT_TABS, 2, null, true) as $index => $tab) {
             if (isset($tabs[$index + 1])) {
@@ -249,39 +310,11 @@ class CustomerDebtSheetService
             }
         }
 
-        $cashflowLedgers = $source === 'google' && count($tabs) === count(self::SETTLEMENT_TABS)
-            ? app(GoogleSheetCashflowService::class)->parse(array_combine(self::PAYMENT_TABS, array_values(array_slice($tabs, 1))), $this, $rowErrors)
+        $ledgers = $source === 'google' && count($tabs) === count(self::SETTLEMENT_TABS)
+            ? app(GoogleSheetCashflowService::class)->parse(array_combine(self::PAYMENT_TABS, array_values(array_slice($tabs, 1))), $this, $errors)
             : null;
-        $data = $this->parseSnapshot($tabs[0], $tabs[1], $userId, $source, $tabs[2] ?? null, $additional, $rowErrors);
 
-        if (isset($rowErrors[$editedKey])) {
-            throw new RuntimeException($rowErrors[$editedKey]['message']);
-        }
-        unset($pendingErrors[$editedKey]);
-        foreach (array_diff_key($pendingErrors, $rowErrors ?? []) as $key => $error) {
-            $rowErrors[$key] = array_replace($error, ['message' => 'Dữ liệu đã hợp lệ sau khi sửa dòng liên quan. Bấm Áp dụng để xác nhận.']);
-        }
-        if ($rowErrors) {
-            uasort($rowErrors, fn ($a, $b) => array_search($a['tab'], self::SETTLEMENT_TABS, true) <=> array_search($b['tab'], self::SETTLEMENT_TABS, true) ?: $a['row'] <=> $b['row']);
-            $disk = Storage::disk('local');
-            $temporary = 'customer-debt/'.Str::uuid().'.tmp';
-            try {
-                if (! $disk->put($temporary, json_encode(['id' => $batchId, 'tabs' => $tabs, 'errors' => $rowErrors], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'private')
-                    || ! rename($disk->path($temporary), $disk->path(self::PENDING_FILE))) {
-                    throw new RuntimeException('Không lưu được danh sách dòng Google Sheet đang chờ.');
-                }
-            } finally {
-                $disk->delete($temporary);
-            }
-
-            return ['pending' => true];
-        }
-
-        if ($editedKey !== null) {
-            $data['applied_google_update'] = $batchId;
-        }
-
-        return $this->saveSnapshot($data, $cashflowLedgers);
+        return $this->parseSnapshot($tabs[0], $tabs[1], $userId, $source, $tabs[2] ?? null, $additional, $errors);
     }
 
     private function withPaymentGroupKeys(array $data): array

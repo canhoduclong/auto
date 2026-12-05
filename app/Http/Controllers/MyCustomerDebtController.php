@@ -146,10 +146,10 @@ class MyCustomerDebtController extends Controller
     {
         abort_unless($request->user() && ($request->user()->isAdmin() || $request->user()->isSalesFlowRole()), 403);
         try {
-            $result = Cache::lock('customer-debt-refresh', 180)->block(3, function () use ($request, $sheets) {
+            Cache::lock('customer-debt-refresh', 180)->block(3, function () use ($request, $sheets) {
                 // Always use the configured, read-only Google source; never accept pasted data from a sale.
                 $tabs = $sheets->fetch();
-                return $sheets->saveTabs($tabs, $request->user()->id, 'google');
+                $sheets->saveTabs($tabs, $request->user()->id, 'google');
             });
         } catch (\Throwable $e) {
             report($e);
@@ -157,12 +157,6 @@ class MyCustomerDebtController extends Controller
 
             return $request->expectsJson() ? response()->json(['message' => $message], 503) : redirect()->route('pages.my_customer_debt')->with('error', $message);
         }
-        if ($result['pending'] ?? false) {
-            $message = 'Có dòng Google Sheet đang chờ kế toán xử lý. Báo cáo đang dùng bản dữ liệu đã lưu.';
-
-            return $request->expectsJson() ? response()->json(['message' => $message], 409) : redirect()->route('pages.my_customer_debt')->with('error', $message);
-        }
-
         $message = 'Đã cập nhật dữ liệu từ Google Sheet.';
 
         return $request->expectsJson() ? response()->json(['message' => $message]) : redirect()->route('pages.my_customer_debt')->with('success', $message);

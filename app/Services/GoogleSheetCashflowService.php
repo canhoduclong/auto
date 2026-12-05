@@ -35,7 +35,6 @@ class GoogleSheetCashflowService
                 throw new RuntimeException("Thiếu cột Thu, Chi hoặc Còn lại trong tab {$tab}.");
             }
 
-            $errorCount = count($rowErrors ?? []);
             $opening = $closing = null;
             $rows = [];
             foreach (array_slice($values, $header + 1, null, true) as $index => $cells) {
@@ -72,7 +71,7 @@ class GoogleSheetCashflowService
                     throw new RuntimeException("Thu chi {$tab}, dòng {$row}: ".$e->getMessage(), 0, $e);
                 }
             }
-            if ($opening === null && count($rowErrors ?? []) > $errorCount) {
+            if ($opening === null && in_array($tab, array_column($rowErrors ?? [], 'tab'), true)) {
                 continue;
             }
             if ($opening === null) {
