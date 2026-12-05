@@ -631,6 +631,7 @@
 <script src="{{ asset('js/order-unit-price.js') }}?v={{ filemtime(public_path('js/order-unit-price.js')) }}"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    const customerPriceAdjustment = @json((int) $customer->selling_price_markup);
     const cartContainer = document.getElementById('cart-items-container');
     const variantSearchInput = document.getElementById('variant-search');
     const variantSearchButton = document.getElementById('variant-search-button');
@@ -966,12 +967,15 @@ document.addEventListener('DOMContentLoaded', function () {
         const variantName = addBtn.dataset.variantName || 'N/A';
         const variantSku = addBtn.dataset.variantSku || 'N/A';
         const variantSize = addBtn.dataset.variantSize || '';
-        const variantPrice = parseFloat(addBtn.dataset.variantPrice || '0');
+        const catalogPrice = parseFloat(addBtn.dataset.variantPrice || '0');
         const variantImage = addBtn.dataset.variantImage || 'https://via.placeholder.com/48';
         const variantUnitLabel = addBtn.dataset.variantUnitLabel || 'Cái';
         const variantWeight = parseFloat(addBtn.dataset.variantWeight || '0');
         const variantIsPricedByKg = addBtn.dataset.variantIsPricedByKg === '1';
         const variantMinPrice = parseFloat(addBtn.dataset.variantMinPrice || '0');
+        const variantPrice = customerPriceAdjustment
+            ? Math.max(variantMinPrice, catalogPrice + customerPriceAdjustment)
+            : catalogPrice;
 
         const row = document.createElement('tr');
         row.className = 'cart-item-row';

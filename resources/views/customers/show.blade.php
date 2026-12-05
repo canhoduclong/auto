@@ -13,11 +13,13 @@
             </div>
         </div>
         <div class="d-flex flex-wrap gap-2">
-            <a href="{{ route('customers.edit', $customer) }}" class="btn btn-outline-primary">Chỉnh sửa thông tin</a>
+            <a href="{{ route('customers.edit', ['customer' => $customer, 'return_to_profile' => 1]) }}" class="btn btn-outline-primary">Chỉnh sửa thông tin</a>
             @if($customer->phone)
                 <a href="tel:{{ preg_replace('/\D+/', '', $customer->phone) }}" class="btn btn-outline-success">Gọi nhanh</a>
             @endif
-            <a href="{{ route('orders.create_new', ['customer_id' => $customer->id]) }}" class="btn btn-primary">Tạo đơn hàng mới</a>
+            @if(auth()->user()->hasRole(['admin', 'sale', 'leader', 'leader_sale', 'sale_manager', 'manager', 'manager_sale']))
+                <a href="{{ route('my_customer.order.create', $customer) }}" class="btn btn-primary">Tạo đơn hàng mới</a>
+            @endif
             <a href="{{ route('customers.index') }}" class="btn btn-outline-secondary">Quay lại</a>
         </div>
     </div>
@@ -38,11 +40,9 @@
 
     @php
         $defaultAddress = $customer->addresses->firstWhere('is_default', 1) ?? $customer->addresses->first();
-        $region = collect([
-            optional($defaultAddress)->district,
-            optional($defaultAddress)->city,
-            optional($defaultAddress)->province,
-        ])->filter()->implode(', ');
+        $region = collect([$defaultAddress?->ward, $defaultAddress?->district, $defaultAddress?->city])
+            ->filter()->unique()->implode(', ');
+        $priceAdjustment = (int) $customer->selling_price_markup;
 
         $customerDebtStatus = 'Da thanh toan du';
         $customerDebtClass = 'success';
@@ -142,15 +142,15 @@
         <div class="row g-3">
             <div class="col-lg-7">
                 <div class="card border-0 shadow-sm h-100">
-                    <div class="card-header bg-white fw-semibold">Thong tin khach hang</div>
+                    <div class="card-header bg-white fw-semibold">Thông tin khách hàng</div>
                     <div class="card-body">
                         <div class="row g-3">
                             <div class="col-md-6">
-                                <div class="text-muted small">Ten khach hang</div>
+                                <div class="text-muted small">Tên khách hàng</div>
                                 <div class="fw-semibold">{{ $customer->name }}</div>
                             </div>
                             <div class="col-md-6">
-                                <div class="text-muted small">So dien thoai</div>
+                                <div class="text-muted small">Số điện thoại</div>
                                 <div class="fw-semibold">{{ $customer->phone ?: '-' }}</div>
                             </div>
                             <div class="col-md-6">
@@ -158,29 +158,72 @@
                                 <div class="fw-semibold">{{ $customer->email ?: '-' }}</div>
                             </div>
                             <div class="col-md-6">
-                                <div class="text-muted small">Giá bán cộng thêm</div>
-                                <div class="fw-semibold">{{ $customer->selling_price_markup === null ? 'Chưa thiết lập' : number_format($customer->selling_price_markup, 0, ',', '.').' đ' }}</div>
+                                <div class="text-muted small">Điều chỉnh giá bán</div>
+                                <div class="fw-semibold">
+                                    @if($priceAdjustment !== 0)
+                                        {{ $priceAdjustment > 0 ? 'Tăng' : 'Giảm' }} {{ number_format(abs($priceAdjustment), 0, ',', '.') }} đ
+                                    @else
+                                        Theo giá bán hiện tại
+                                    @endif
+                                </div>
+                                <div class="small text-muted">Theo kg hoặc đơn vị bán của sản phẩm, có áp dụng mức giá tối thiểu của hệ thống.</div>
                             </div>
                             <div class="col-md-6">
-                                <div class="text-muted small">Loai khach hang</div>
+                                <div class="text-muted small">Loại khách hàng</div>
                                 <div class="fw-semibold">{{ optional($customer->type)->name ?: '-' }}</div>
                             </div>
                             <div class="col-md-6">
-                                <div class="text-muted small">Khu vuc / tinh thanh</div>
+                                <div class="text-muted small">Khu vực / tỉnh thành</div>
                                 <div class="fw-semibold">{{ $region ?: '-' }}</div>
                             </div>
                             <div class="col-md-6">
-                                <div class="text-muted small">Nguoi phu trach</div>
-                                <div class="fw-semibold">{{ optional($customer->assignedTo)->name ?: '-' }}</div>
+                                <div class="text-muted small">Sale phụ trách</div>
+                                <div class="fw-semibold">{{ $customer->currentOwner?->name ?? $customer->assignedTo?->name ?? '—' }}</div>
                             </div>
                             <div class="col-md-6">
-                                <div class="text-muted small">Ngay tao khach</div>
+                                <div class="text-muted small">Ngày tạo khách</div>
                                 <div class="fw-semibold">{{ optional($customer->created_at)->format('d/m/Y H:i') ?: '-' }}</div>
                             </div>
                             <div class="col-md-6">
-                                <div class="text-muted small">Dia chi</div>
+                                <div class="text-muted small">Địa chỉ</div>
                                 <div class="fw-semibold">{{ optional($defaultAddress)->note ?: ($customer->address ?: '-') }}</div>
                             </div>
+                            <div class="col-md-6">
+                                <div class="text-muted small">Mã khách hàng</div>
+                                <div class="fw-semibold">{{ $customer->customer_code ?: '—' }}</div>
+                                @if($customer->legacy_code)<div class="small text-muted">Mã cũ {{ $customer->legacy_code }}</div>@endif
+                            </div>
+                            <div class="col-md-6">
+                                <div class="text-muted small">Giờ giao hàng</div>
+                                <div class="fw-semibold">{{ $customer->delivery_time ?: '—' }}</div>
+                                @if($customer->delivery_time_note)<div class="small text-muted">{{ $customer->delivery_time_note }}</div>@endif
+                            </div>
+                            <div class="col-md-6">
+                                <div class="text-muted small">Người giao hàng mặc định</div>
+                                <div class="fw-semibold">{{ $customer->defaultShipper?->name ?: '—' }}</div>
+                            </div>
+                            @if($customer->use_truck_station)
+                                <div class="col-md-6">
+                                    <div class="text-muted small">Trạm xe</div>
+                                    <div class="fw-semibold">{{ $customer->truckStation?->name ?: '—' }}</div>
+                                    <div class="small text-muted">{{ $customer->truck_station_address ?: $customer->truckStation?->address }}</div>
+                                </div>
+                            @endif
+                            @if($customer->company_name || $customer->tax_code)
+                                <div class="col-md-6">
+                                    <div class="text-muted small">Thông tin xuất hóa đơn</div>
+                                    <div class="fw-semibold">{{ $customer->company_name ?: '—' }}</div>
+                                    @if($customer->tax_code)<div class="small">Mã số thuế {{ $customer->tax_code }}</div>@endif
+                                    <div class="small text-muted">{{ $customer->company_address }}</div>
+                                    <div class="small text-muted">{{ $customer->company_email }}</div>
+                                </div>
+                            @endif
+                            @if($customer->note)
+                                <div class="col-12">
+                                    <div class="text-muted small">Ghi chú khách hàng</div>
+                                    <div>{{ $customer->note }}</div>
+                                </div>
+                            @endif
                         </div>
                     </div>
                 </div>
@@ -190,11 +233,11 @@
                     <div class="card-header bg-white fw-semibold">Tổng quan công nợ theo kỳ</div>
                     <div class="card-body d-grid gap-3">
                         <div class="p-3 rounded border bg-light">
-                            <div class="text-muted small">Tong tien don hang</div>
+                            <div class="text-muted small">Tổng tiền đơn hàng</div>
                             <div class="fs-5 fw-bold">{{ number_format($totalOrderAmount, 0, ',', '.') }} đ</div>
                         </div>
                         <div class="p-3 rounded border bg-light">
-                            <div class="text-muted small">Tong da thanh toan</div>
+                            <div class="text-muted small">Tổng đã thanh toán</div>
                             <div class="fs-5 fw-bold text-success">{{ number_format($totalPaidAmount, 0, ',', '.') }} đ</div>
                         </div>
                         <div class="p-3 rounded border bg-light">
@@ -213,7 +256,7 @@
             <div class="col-md-4">
                 <div class="card border-0 shadow-sm h-100">
                     <div class="card-body">
-                        <div class="text-muted small">Tong tien don hang</div>
+                        <div class="text-muted small">Tổng tiền đơn hàng</div>
                         <div class="fs-5 fw-bold">{{ number_format($totalOrderAmount, 0, ',', '.') }} đ</div>
                     </div>
                 </div>
@@ -221,7 +264,7 @@
             <div class="col-md-4">
                 <div class="card border-0 shadow-sm h-100">
                     <div class="card-body">
-                        <div class="text-muted small">Tong da thanh toan</div>
+                        <div class="text-muted small">Tổng đã thanh toán</div>
                         <div class="fs-5 fw-bold text-success">{{ number_format($totalPaidAmount, 0, ',', '.') }} đ</div>
                     </div>
                 </div>
@@ -560,7 +603,7 @@
                                 <th>Tien giam</th>
                                 <th>Giam them</th>
                                 <th>Tong gia tri don</th>
-                                <th>Tong da thanh toan</th>
+                                <th>Tổng đã thanh toán</th>
                                 <th>Công nợ</th>
                             </tr>
                         </thead>

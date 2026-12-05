@@ -708,6 +708,11 @@
                                                     $isPricedByKg = (bool) ($details['is_priced_by_kg'] ?? true);
                                                     $inputDiscountType = old('item_discount_type.' . $id, (string) ($details['discount_type'] ?? 'decrease')) === 'increase' ? 'increase' : 'decrease';
                                                     $minPrice = \App\Support\OrderPriceBounds::minimum((float) ($details['min_price'] ?? 0));
+                                                    $checkoutVariant = $checkoutVariants->get((int) $id);
+                                                    $catalogPrice = $checkoutVariant?->latestPriceRule?->price ?? $checkoutVariant?->final_price ?? $unitPrice;
+                                                    $catalogMin = $checkoutVariant
+                                                        ? \App\Support\OrderPriceBounds::minimum((float) ($checkoutVariant->latestPriceRule?->min_price ?? 0))
+                                                        : $minPrice;
                                                     $unitDiscount = max(0, $inputDiscount);
                                                     $pricingFactor = $isPricedByKg ? max($unitSize, 0) : 1;
                                                     $lineSubtotal = $unitPrice * $quantity * $pricingFactor;
@@ -716,6 +721,10 @@
                                                 @endphp
                                                 <tr class="checkout-item-row"
                                                     data-unit-price="{{ $unitPrice }}"
+                                                    data-cart-price="{{ $unitPrice }}"
+                                                    data-cart-min="{{ $minPrice }}"
+                                                    data-catalog-price="{{ $catalogPrice }}"
+                                                    data-catalog-min="{{ $catalogMin }}"
                                                     data-quantity="{{ $quantity }}"
                                                     data-unit-size="{{ $unitSize }}"
                                                     data-is-priced-by-kg="{{ $isPricedByKg ? '1' : '0' }}"
@@ -882,6 +891,7 @@
     const getOrderDiscountTypeInput = () => document.querySelector('.order-discount-type-input:checked');
     const submitButton = document.getElementById('checkoutSubmitButton');
     const validationAlert = document.getElementById('sellingPriceValidationAlert');
+    let customerPriceAdjustment = 0;
 
     if (!rows.length) return;
 
@@ -1047,7 +1057,7 @@
 
             const data = await response.json();
 
-            if (!data.success) return;
+            if (!data.success || customerPriceAdjustment) return;
 
             subtotalEl.textContent = data.summary.formatted_subtotal;
             itemDiscountEl.textContent = data.summary.formatted_item_discount;
@@ -1091,6 +1101,17 @@
         row.querySelectorAll('[data-discount-type-input]').forEach((discountTypeInput) => {
             discountTypeInput.addEventListener('change', triggerUpdate);
         });
+    });
+
+    document.addEventListener('checkout-customer-price', event => {
+        customerPriceAdjustment = Number(event.detail) || 0;
+        for (const row of rows) {
+            row.dataset.minPrice = customerPriceAdjustment ? row.dataset.catalogMin : row.dataset.cartMin;
+            row.dataset.unitPrice = customerPriceAdjustment
+                ? Math.max(Number(row.dataset.catalogMin), Number(row.dataset.catalogPrice) + customerPriceAdjustment)
+                : row.dataset.cartPrice;
+        }
+        recalcLocal();
     });
 
     document.getElementById('checkoutForm')?.addEventListener('submit', (event) => {
@@ -1178,6 +1199,7 @@
         noteInput.value = note;
 
         selectedCustomerIdInput.value = String(customer.id);
+        document.dispatchEvent(new CustomEvent('checkout-customer-price', { detail: customer.selling_price_markup }));
 
         selectedPreview.style.display = 'block';
         selectedPreview.innerHTML = '<strong>Đã chọn:</strong> ' + escapeHtml(name) +
@@ -1190,6 +1212,7 @@
 
     function clearSelectedCustomer() {
         selectedCustomerIdInput.value = '';
+        document.dispatchEvent(new CustomEvent('checkout-customer-price', { detail: 0 }));
         selectedPreview.style.display = 'none';
         selectedPreview.innerHTML = '';
         clearCustomerBtn.style.display = 'none';
@@ -1210,6 +1233,7 @@
                 phone: customer.phone || '',
                 address: customer.address || '',
                 delivery_time: customer.delivery_time || '',
+                selling_price_markup: Number(customer.selling_price_markup) || 0,
                 note: customer.note || '',
             }));
 

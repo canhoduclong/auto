@@ -10,4 +10,9 @@ final class OrderPriceBounds
     {
         return max(0, $configuredMinimum - self::ADDITIONAL_DECREASE);
     }
+
+    public static function forCustomer(float $catalogPrice, float $allowedMinimum, int $adjustment): float
+    {
+        return $adjustment === 0 ? $catalogPrice : max($allowedMinimum, $catalogPrice + $adjustment);
+    }
 }

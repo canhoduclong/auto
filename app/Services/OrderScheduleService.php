@@ -13,7 +13,7 @@ class OrderScheduleService
 {
     public function evaluateSchedule(OrderSchedule $schedule): array
     {
-        $schedule->loadMissing('items.variant.product');
+        $schedule->loadMissing(['customer', 'items.variant.product']);
 
         $priceIssue = false;
         $stockIssue = false;
@@ -36,7 +36,7 @@ class OrderScheduleService
                     continue;
                 }
 
-                $currentPrice = (float) ($variant->latestPriceRule?->price ?? $variant->final_price ?? 0);
+                $currentPrice = $variant->sellingPriceForCustomer($schedule->customer);
                 $availableStock = max(0, (int) ($variant->available_stock ?? 0));
 
                 $item->current_price = $currentPrice;

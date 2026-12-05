@@ -469,7 +469,7 @@ class CustomerController extends Controller
             $validated['to_date'] ?? null
         );
 
-        $customer->load(['type', 'assignedTo', 'addresses']);
+        $customer->load(['type', 'currentOwner', 'assignedTo', 'defaultShipper', 'truckStation', 'addresses']);
 
         $ordersBaseQuery = Order::query()->where('customer_id', $customer->id);
 
@@ -908,7 +908,7 @@ class CustomerController extends Controller
             'gender' => 'nullable|in:male,female,other',
             'dob' => 'nullable|date',
             'customer_type_id' => 'nullable|exists:customer_types,id',
-            'selling_price_markup' => 'nullable|integer|min:0|max:999999999999',
+            'selling_price_markup' => 'nullable|integer|between:-999999999999,999999999999',
             'commission_percent' => 'nullable|numeric|min:0|max:100',
             'legacy_code' => 'nullable|string|max:50',
             'old_name' => 'nullable|string|max:5000',
@@ -1128,7 +1128,7 @@ class CustomerController extends Controller
             'gender' => 'nullable|in:male,female,other',
             'dob' => 'nullable|date',
             'customer_type_id' => 'nullable|exists:customer_types,id',
-            'selling_price_markup' => 'nullable|integer|min:0|max:999999999999',
+            'selling_price_markup' => 'nullable|integer|between:-999999999999,999999999999',
             'commission_percent' => 'nullable|numeric|min:0|max:100',
             'legacy_code' => 'nullable|string|max:50',
             'old_name' => 'nullable|string|max:5000',
@@ -1207,6 +1207,11 @@ class CustomerController extends Controller
                     'ward_id' => $ward?->id,
                 ]
             );
+        }
+
+        if ($request->boolean('return_to_profile') && $request->user()->can('view', $customer)) {
+            return redirect()->route('customers.show', ['customer' => $customer, 'tab' => 'info'])
+                ->with('success', __('customers.messages.updated'));
         }
 
         return redirect()->route('customers.index')->with('success', __('customers.messages.updated'));

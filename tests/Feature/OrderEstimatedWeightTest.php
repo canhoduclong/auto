@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Support\OrderEstimatedLine;
+use App\Support\OrderPriceBounds;
 use PHPUnit\Framework\TestCase;
 
 class OrderEstimatedWeightTest extends TestCase
@@ -19,6 +20,20 @@ class OrderEstimatedWeightTest extends TestCase
         $item = new OrderItem(['quantity' => 163, 'unit_weight' => 2.5, 'total_weight' => 406, 'is_priced_by_kg' => true]);
         self::assertSame(406.0, $item->display_total_value);
         self::assertSame(2.5, $item->effective_unit_weight);
+    }
+
+    public function test_customer_price_adjustments_precede_order_discounts_and_respect_the_floor(): void
+    {
+        $minimum = OrderPriceBounds::minimum(60000);
+        self::assertSame(65000.0, OrderPriceBounds::forCustomer(62000, $minimum, 3000));
+        self::assertSame(60000.0, OrderPriceBounds::forCustomer(62000, $minimum, -2000));
+        self::assertSame(48000.0, OrderPriceBounds::forCustomer(62000, $minimum, -20000));
+        self::assertSame(62000.0, OrderPriceBounds::forCustomer(62000, $minimum, 0));
+
+        $base = OrderPriceBounds::forCustomer(62000, $minimum, -2000);
+        $amounts = OrderEstimatedLine::amounts(2, 5, true, $base, 1000, 'decrease');
+        self::assertSame(59000.0, $amounts['price']);
+        self::assertSame(295000.0, $amounts['total']);
     }
 
     public function test_piece_pricing_keeps_quantity_as_billing_basis(): void

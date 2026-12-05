@@ -596,7 +596,8 @@ class OrderController extends Controller
                 ->where('id', $selectedCustomerId)
                 ->where(function ($q) use ($authUser) {
                     $q->where('user_id', $authUser->id)
-                        ->orWhere('assigned_to', $authUser->id);
+                        ->orWhere('assigned_to', $authUser->id)
+                        ->orWhereHas('orders', fn ($orders) => $orders->where('user_id', $authUser->id));
                 })
                 ->first();
 
@@ -2076,16 +2077,16 @@ class OrderController extends Controller
                     ]));
                 }
 
-                $basePrice = isset($item['base_price']) && $item['base_price'] !== null
-                    ? (float) $item['base_price']
-                    : (float) ($variant->latestPriceRule?->price ?? $variant->final_price ?? 0);
+                $rule = $variant->latestPriceRule;
+                $catalogPrice = (float) ($rule?->price ?? $variant->final_price);
+                $minPrice = \App\Support\OrderPriceBounds::minimum((float) ($rule?->min_price ?? 0));
+                $customerAdjustment = empty($orderData['special_pickup']) ? (int) $customer?->selling_price_markup : 0;
+                $basePrice = $customerAdjustment !== 0
+                    ? \App\Support\OrderPriceBounds::forCustomer($catalogPrice, $minPrice, $customerAdjustment)
+                    : (float) ($item['base_price'] ?? $catalogPrice);
 
-                $unitDiscount = isset($item['unit_discount']) && $item['unit_discount'] !== null
-                    ? (float) $item['unit_discount']
-                    : 0;
-
+                $unitDiscount = (float) ($item['unit_discount'] ?? 0);
                 $unitDiscountType = $this->normalizeDiscountType($item['unit_discount_type'] ?? null);
-                $minPrice = \App\Support\OrderPriceBounds::minimum((float) ($variant->latestPriceRule?->min_price ?? 0));
 
                 $unitDiscount = max(0, $unitDiscount);
                 if ($unitDiscountType === 'decrease') {
@@ -2115,6 +2116,7 @@ class OrderController extends Controller
                     'variant_id' => $variantId,
                     'quantity' => $quantity,
                     'base_price' => $basePrice,
+                    'company_price_at_order' => $customerAdjustment !== 0 ? $catalogPrice : null,
                     'unit_discount' => $unitDiscount,
                     'discount_type' => $unitDiscountType,
                     'discount_total' => $lineDiscount,
@@ -2243,6 +2245,7 @@ class OrderController extends Controller
                     'quantity' => $info['quantity'],
                     'price' => $info['price'],
                     'base_price' => $info['base_price'],
+                    'company_price_at_order' => $info['company_price_at_order'],
                     'unit_discount' => $info['unit_discount'],
                     'discount_type' => $info['discount_type'],
                     'discount_total' => $info['discount_total'],

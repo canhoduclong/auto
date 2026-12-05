@@ -114,11 +114,12 @@
     </div>
 
     <div class="col-md-6">
-        <label class="form-label" for="selling_price_markup">Giá bán cộng thêm (đ)</label>
+        <label class="form-label" for="selling_price_markup">Tăng / giảm giá bán (đ)</label>
         <input type="number" id="selling_price_markup" name="selling_price_markup"
             class="form-control @error('selling_price_markup') is-invalid @enderror"
-            min="0" max="999999999999" step="1"
+            min="-999999999999" max="999999999999" step="1"
             value="{{ old('selling_price_markup', $customer->selling_price_markup ?? '') }}">
+        <div class="form-text">Nhập 3000 để tăng, -2000 để giảm. Mức này tính theo kg hoặc đơn vị bán của sản phẩm.</div>
         @error('selling_price_markup') <div class="invalid-feedback">{{ $message }}</div> @enderror
     </div>
 

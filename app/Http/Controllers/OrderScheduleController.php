@@ -234,7 +234,7 @@ class OrderScheduleController extends Controller
                     continue;
                 }
 
-                $scheduledPrice = (float) ($variant->latestPriceRule?->price ?? $variant->final_price ?? 0);
+                $scheduledPrice = $variant->sellingPriceForCustomer($customer);
 
                 $dailySchedule->items()->create([
                     'product_id' => (int) $variant->product_id,
@@ -291,7 +291,7 @@ class OrderScheduleController extends Controller
                     continue;
                 }
 
-                $scheduledPrice = (float) ($variant->latestPriceRule?->price ?? $variant->final_price ?? 0);
+                $scheduledPrice = $variant->sellingPriceForCustomer($customer);
 
                 // Kho chưa biết vào ngày hẹn — không so sánh lúc tạo lịch
                 $schedule->items()->create([
@@ -369,7 +369,7 @@ class OrderScheduleController extends Controller
             $variant = $variants->get($variantId);
             if (!$variant) continue;
 
-            $scheduledPrice = (float) ($variant->latestPriceRule?->price ?? $variant->final_price ?? 0);
+            $scheduledPrice = $variant->sellingPriceForCustomer($schedule->customer);
 
             // Kho chưa biết vào ngày hẹn — không so sánh lúc sửa lịch
             $schedule->items()->create([
@@ -447,7 +447,7 @@ class OrderScheduleController extends Controller
                 continue;
             }
 
-            $scheduledPrice = (float) ($variant->latestPriceRule?->price ?? $variant->final_price ?? 0);
+            $scheduledPrice = $variant->sellingPriceForCustomer($dailySchedule->customer);
 
             $dailySchedule->items()->create([
                 'product_id' => (int) $variant->product_id,

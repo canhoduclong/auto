@@ -168,6 +168,16 @@ class ProductVariant extends Model
         return (float) ($this->product?->default_price ?? $this->product?->price ?? 0);
     }
 
+    public function sellingPriceForCustomer(?Customer $customer): float
+    {
+        $rule = $this->latestPriceRule;
+        return \App\Support\OrderPriceBounds::forCustomer(
+            (float) ($rule?->price ?? $this->final_price),
+            \App\Support\OrderPriceBounds::minimum((float) ($rule?->min_price ?? 0)),
+            (int) $customer?->selling_price_markup,
+        );
+    }
+
     public function getUnitLabelAttribute(): string
     {
         return strtolower($this->product?->unit_label ?? 'cai');

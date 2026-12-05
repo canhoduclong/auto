@@ -7,6 +7,9 @@
     <form action="{{ route('customers.update', $customer) }}" method="POST">
         @csrf
         @method('PUT')
+        @if(request()->boolean('return_to_profile') || old('return_to_profile'))
+            <input type="hidden" name="return_to_profile" value="1">
+        @endif
         @include('customers._form', ['customer' => $customer, 'types' => $types])
         <div class="mt-3">
             <button class="btn btn-primary">{{ __('common.actions.update') }}</button>

@@ -3126,9 +3126,12 @@ document.addEventListener('click', async event => {
     let customersLoaded = false;
 
     const money = value => new Intl.NumberFormat('vi-VN').format(Math.round(Number(value) || 0)) + 'đ';
+    const itemBasePrice = item => selectedCustomer?.priceAdjustment
+        ? Math.max(item.minPrice, item.price + selectedCustomer.priceAdjustment)
+        : item.price;
     const itemAdjustedPrice = item => item.discountType === 'increase'
-        ? item.price + item.discount
-        : Math.max(0, item.price - item.discount);
+        ? itemBasePrice(item) + item.discount
+        : Math.max(0, itemBasePrice(item) - item.discount);
     const allowsQuantityChange = item => warehouseQuantityOverrides.get(item.productId) ?? item.warehouseQuantityDefault;
     const enteredWeight = item => allowsQuantityChange(item) && Number(item.totalWeight) > 0 ? Number(item.totalWeight) : null;
     const lineWeight = item => enteredWeight(item) ?? item.quantity * item.weight;
@@ -3263,6 +3266,7 @@ document.addEventListener('click', async event => {
         preview.innerHTML = `<strong>${escapeHtml(selectedCustomer.name)}</strong>
             <div class="small text-muted"><i class="bi bi-telephone me-1"></i>${escapeHtml(selectedCustomer.phone || 'Chưa có SĐT')}</div>
             <div class="small text-muted"><i class="bi bi-geo-alt me-1"></i>${escapeHtml(selectedCustomer.address || 'Chưa có địa chỉ')}</div>
+            ${selectedCustomer.priceAdjustment ? `<div class="small text-muted">Giá theo khách: ${selectedCustomer.priceAdjustment > 0 ? '+' : '−'}${money(Math.abs(selectedCustomer.priceAdjustment))}/đơn vị bán</div>` : ''}
             ${stationDetails}`;
     }
 
@@ -3407,6 +3411,7 @@ document.addEventListener('click', async event => {
             selectedCustomer = {
                 id: Number(customerButton.dataset.customerId),
                 name: customerButton.dataset.customerName || 'Khách hàng',
+                priceAdjustment: Number(customerButton.dataset.customerPriceAdjustment) || 0,
                 phone: customerButton.dataset.customerPhone || '',
                 email: customerButton.dataset.customerEmail || '',
                 address: customerButton.dataset.customerAddress || '',
@@ -3420,6 +3425,12 @@ document.addEventListener('click', async event => {
             };
             applyCustomerTruckStation();
             document.getElementById('monitorOrderNote').value = selectedCustomer.note || '';
+            for (const item of selectedItems.values()) {
+                if (item.discountType === 'decrease') {
+                    item.discount = Math.min(item.discount, Math.max(0, itemBasePrice(item) - item.minPrice));
+                }
+            }
+            renderItems();
             renderSelectedCustomer();
             return;
         }
@@ -3746,8 +3757,9 @@ document.addEventListener('click', async event => {
         if (!item) return;
 
         const adjustedPrice = window.OrderUnitPrice.resolve(event, itemAdjustedPrice(item), item.minPrice, 'monitor-price-increase');
-        item.discountType = adjustedPrice >= item.price ? 'increase' : 'decrease';
-        item.discount = Math.abs(adjustedPrice - item.price);
+        const basePrice = itemBasePrice(item);
+        item.discountType = adjustedPrice >= basePrice ? 'increase' : 'decrease';
+        item.discount = Math.abs(adjustedPrice - basePrice);
         if (item.discount === 0) item.discountType = 'decrease';
 
         row.querySelector('.monitor-sale-price-value').value = adjustedPrice;

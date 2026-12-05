@@ -186,8 +186,8 @@ class CartController extends Controller
         if (!empty($variantIds)) {
             $variants = ProductVariant::query()
                 ->whereIn('id', $variantIds)
-                ->with('product:id,kg,is_priced_by_kg')
-                ->get(['id', 'product_id', 'size', 'kg', 'is_priced_by_kg'])
+                ->with(['product', 'latestPriceRule'])
+                ->get()
                 ->keyBy('id');
 
             foreach ($cart as $variantId => $details) {
@@ -215,7 +215,7 @@ class CartController extends Controller
             session()->put('cart', $cart);
         }
         
-        return view('site.checkout', compact('settings'));
+        return view('site.checkout', ['settings' => $settings, 'checkoutVariants' => $variants ?? collect()]);
     }
 
     public function searchCustomers(Request $request)
@@ -268,6 +268,9 @@ class CartController extends Controller
         }
 
         $selectColumns = ['id', 'name', 'email', 'phone', 'note', 'user_id'];
+        if ($this->hasCustomerColumn('selling_price_markup')) {
+            $selectColumns[] = 'selling_price_markup';
+        }
         if ($this->hasCustomerColumn('address')) {
             $selectColumns[] = 'address';
         }

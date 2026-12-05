@@ -69,6 +69,7 @@
                                 data-customer-email="{{ $customer->email }}"
                                 data-customer-company="{{ $customer->company_name ?? '' }}"
                                 data-customer-code="{{ $customer->customer_code ?? '' }}"
+                                data-customer-price-adjustment="{{ (int) $customer->selling_price_markup }}"
                                 data-customer-address="{{ $customer->address ?? '' }}"
                                 data-customer-note="{{ $customer->note ?? '' }}"
                                 data-customer-use-truck-station="{{ $customer->use_truck_station ? '1' : '0' }}"

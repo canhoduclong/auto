@@ -71,10 +71,11 @@ class DraftOrderAutomationService
                 ],
             ]);
 
+            $customer = $draft->customer()->firstOrFail();
             $orderItems = [];
             foreach ($templateItems as $item) {
                 $variant = $variants->get((int) $item['product_variant_id']);
-                $currentPrice = (float) ($variant->latestPriceRule?->price ?? $variant->final_price ?? 0);
+                $currentPrice = $variant->sellingPriceForCustomer($customer);
                 $quantity = (int) $item['quantity'];
 
                 $schedule->items()->create([
@@ -99,7 +100,6 @@ class DraftOrderAutomationService
                 ];
             }
 
-            $customer = $draft->customer()->firstOrFail();
             $truckStation = $draft->use_truck_station ? $draft->truckStation()->first() : null;
             $order = app(OrderController::class)->createOrderFromSchedule(
                 $orderItems,
