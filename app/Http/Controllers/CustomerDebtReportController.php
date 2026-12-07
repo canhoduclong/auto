@@ -176,7 +176,7 @@ class CustomerDebtReportController extends Controller
             ->filter(fn ($row) => $row['data_available'] && $row['balance'] > 0 && $row['collection']['latest'])
             ->map(fn ($row) => [
                 'key' => $row['key'], 'name' => $row['name'],
-                'saleKey' => $row['sale_key'], 'saleLabel' => $row['sale_label'], 'balance' => $row['balance'],
+                'saleKey' => $row['sale_key'], 'saleLabel' => $row['sale_label'], 'trackedBalance' => $row['tracked_balance'],
                 'periodIncrease' => $row['period_increase'] ?? '',
                 'purchase' => $row['last_purchase_date'] ? Carbon::parse($row['last_purchase_date'])->format('j/n') : '',
                 'purchaseDays' => $row['days_without_purchase'] ?? '',

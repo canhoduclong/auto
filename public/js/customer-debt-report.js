@@ -123,6 +123,10 @@
         const reminded=new Map(JSON.parse(bulk.querySelector('[data-reminded-copy-rows]')?.textContent||'[]').map(row=>[row.key,row]));
         let busy=false;
         const selected=()=>boxes.filter(box=>box.checked);
+        const copyRow=box=>({
+            ...box.dataset,
+            trackedBalance:box.closest('tr').querySelector('[data-tracked-balance]')?.dataset.trackedBalance,
+        });
         const update=()=>{
             const count=selected().length;
             bulk.querySelector('[data-selection-count]').textContent=`Đã chọn ${count} khách`;
@@ -154,6 +158,10 @@
         all.addEventListener('change',()=>{boxes.forEach(box=>box.checked=all.checked);update();});
         const copyContent=async(targets,alreadyReminded=false)=>{
             if(!targets.length)return;
+            if(targets.some(row=>row.trackedBalance==null||row.trackedBalance===''||!Number.isFinite(Number(row.trackedBalance)))){
+                status.textContent='Không chép được. Vui lòng tải lại báo cáo để lấy công nợ thực tế đang theo dõi.';
+                return;
+            }
             const saleGroups=new Map();
             targets.forEach(row=>{
                 const key=row.saleKey||'unassigned';
@@ -166,7 +174,7 @@
             const buildContent=rich=>{
                 const text=value=>rich?escape(value):String(value);
                 const bold=value=>rich?`<strong>${escape(value)}</strong>`:String(value);
-                const total=targets.reduce((sum,row)=>sum+Number(row.balance),0);
+                const total=targets.reduce((sum,row)=>sum+Number(row.trackedBalance),0);
                 const lines=[`💰💰💰 ${bold(title)} 💰💰💰`, '',
                     `📌 ${bold(alreadyReminded?'Danh sách khách hàng đã được nhắc công nợ:':'Danh sách khách hàng cần theo dõi và thu hồi công nợ:')}`, ''];
                 let index=0;
@@ -175,10 +183,10 @@
                     lines.push(bold(`-----   ${group.label}   -----`));
                     group.rows.forEach(d=>{
                         const purchase=d.purchase?`${d.purchase} (${daysLabel(d.purchaseDays)})`:'Chưa có ngày mua';
-                        lines.push(`${++index}. ${bold(d.name)}: ${bold(money(Number(d.balance))+'đ')} --- TTGN: ${bold(lastPaymentDaysLabel(d.paymentDays))} --- Đơn mới: ${text(purchase)}`);
+                        lines.push(`${++index}. ${bold(d.name)}: ${bold(money(Number(d.trackedBalance))+'đ')} --- TTGN: ${bold(lastPaymentDaysLabel(d.paymentDays))} --- Đơn mới: ${text(purchase)}`);
                     });
                 });
-                lines.push('',`💰 TỔNG CÔNG NỢ: ${bold(money(total)+'đ')}`);
+                lines.push('',`💰 TỔNG CÔNG NỢ THỰC TẾ ĐANG THEO DÕI: ${bold(money(total)+'đ')}`);
                 if(range){
                     const available=targets.filter(row=>row.periodIncrease!=='');
                     const increase=available.reduce((sum,row)=>sum+Number(row.periodIncrease),0);
@@ -209,7 +217,7 @@
                     : 'Đã chép nội dung của các khách đã chọn.';
             }catch(_){status.textContent='Không chép được. Vui lòng cho phép trình duyệt truy cập bộ nhớ tạm và thử lại.';}
         };
-        copy.addEventListener('click',()=>copyContent(selected().map(box=>box.dataset)));
+        copy.addEventListener('click',()=>copyContent(selected().map(copyRow)));
         copyReminded?.addEventListener('click',()=>copyContent([...reminded.values()],true));
         remindSelected.addEventListener('click',async()=>{
             const targets=selected();if(busy||!targets.length)return;
@@ -223,7 +231,7 @@
                 data.set('note', box.dataset.reminderNote);
                 try{
                     await send(bulk.dataset.url,data);success++;
-                    reminded.set(box.dataset.key,box.dataset);
+                    reminded.set(box.dataset.key,copyRow(box));
                     box.closest('tr').classList.add('collection-reminded-today');
                     const cell=box.closest('tr').querySelector('.collection-status');
                     let badge=cell.querySelector('[data-bulk-reminded-date]');
