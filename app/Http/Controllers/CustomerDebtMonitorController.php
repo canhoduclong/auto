@@ -1136,7 +1136,9 @@ class CustomerDebtMonitorController extends Controller
 
             return $group['customer_id'] ? $context['customerDebts'][$group['customer_id']] : $group;
         });
-        $request->session()->flash('success', 'Đã cập nhật số công nợ thực tế và lưu lịch sử điều chỉnh.');
+        if ($request->header('X-Debt-Report-Refresh') !== '1') {
+            $request->session()->flash('success', 'Đã cập nhật số công nợ thực tế và lưu lịch sử điều chỉnh.');
+        }
 
         return response()->json(['message' => 'Đã cập nhật công nợ.', 'adjustment_id' => $record->id, 'new_balance' => (int) $record->new_balance, 'delta' => (int) $record->delta]);
     }

@@ -259,6 +259,50 @@
         });
         update();
     }
+    const rowIdentity=box=>box.dataset.customer?('customer_'+box.dataset.customer):('source_'+box.dataset.key);
+
+    async function refreshReportResults(){
+        const url=new URL(window.location.href);
+        const response=await fetch(url,{headers:{Accept:'application/json','X-Debt-Report-Refresh':'1'},cache:'no-store'});
+        if(!response.ok)throw new Error();
+        const result=await response.json();
+        const selected=new Set([...document.querySelectorAll('[data-collection-select]:checked')].map(rowIdentity));
+        const table=document.querySelector('[data-report-table]');
+        const template=document.createElement('template');
+        template.innerHTML=result.table;
+        const nextTable=template.content.querySelector('[data-report-table]');
+        template.innerHTML=result.summary;
+        const nextSummary=template.content.querySelector('[data-report-summary]');
+        if(!nextTable||!nextSummary)throw new Error();
+        nextTable.querySelectorAll('[data-collection-select]:not(:disabled)').forEach(box=>{box.checked=selected.has(rowIdentity(box));});
+        const scrollX=table.querySelector('.table-responsive').scrollLeft;
+        const scrollY=window.scrollY;
+        table.replaceWith(nextTable);
+        document.querySelector('[data-report-summary]').replaceWith(nextSummary);
+        nextTable.querySelector('.table-responsive').scrollLeft=scrollX;
+        window.scrollTo({top:scrollY,behavior:'instant'});
+        if(Number(url.searchParams.get('page')||1)!==result.page){
+            url.searchParams.set('page',result.page);
+            window.history.replaceState(window.history.state,'',url);
+        }
+        bulk.dataset.from=result.from;
+        bulk.dataset.to=result.to;
+        document.dispatchEvent(new CustomEvent('debt-report-refreshed',{detail:result.reminded}));
+    }
+
+    if(bulk){
+        document.addEventListener('debt-report-balance-saved',async event=>{
+            const status=bulk.querySelector('[data-bulk-status]');
+            status.textContent=event.detail+' Đang cập nhật báo cáo…';
+            try{
+                await refreshReportResults();
+                status.textContent=event.detail;
+            }catch(_){
+                status.textContent=event.detail+' Chưa làm mới được danh sách. Vui lòng tải lại báo cáo.';
+            }
+        });
+    }
+
     const recoveryDialog=document.getElementById('debt-recovery-dialog');
     if(bulk&&recoveryDialog){
         const form=recoveryDialog.querySelector('form');
@@ -266,37 +310,6 @@
         const close=form.querySelector('[data-recovery-close]');
         const error=form.querySelector('[data-recovery-error]');
         const status=bulk.querySelector('[data-bulk-status]');
-        const rowIdentity=box=>box.dataset.customer?('customer_'+box.dataset.customer):('source_'+box.dataset.key);
-
-        async function refreshRecoveryReport(){
-            const url=new URL(window.location.href);
-            const response=await fetch(url,{headers:{Accept:'application/json','X-Debt-Report-Refresh':'1'},cache:'no-store'});
-            if(!response.ok)throw new Error();
-            const result=await response.json();
-            const selected=new Set([...document.querySelectorAll('[data-collection-select]:checked')].map(rowIdentity));
-            const table=document.querySelector('[data-report-table]');
-            const template=document.createElement('template');
-            template.innerHTML=result.table;
-            const nextTable=template.content.querySelector('[data-report-table]');
-            template.innerHTML=result.summary;
-            const nextSummary=template.content.querySelector('[data-report-summary]');
-            if(!nextTable||!nextSummary)throw new Error();
-            nextTable.querySelectorAll('[data-collection-select]:not(:disabled)').forEach(box=>{box.checked=selected.has(rowIdentity(box));});
-            const scrollX=table.querySelector('.table-responsive').scrollLeft;
-            const scrollY=window.scrollY;
-            table.replaceWith(nextTable);
-            document.querySelector('[data-report-summary]').replaceWith(nextSummary);
-            nextTable.querySelector('.table-responsive').scrollLeft=scrollX;
-            window.scrollTo({top:scrollY,behavior:'instant'});
-            if(Number(url.searchParams.get('page')||1)!==result.page){
-                url.searchParams.set('page',result.page);
-                window.history.replaceState(window.history.state,'',url);
-            }
-            bulk.dataset.from=result.from;
-            bulk.dataset.to=result.to;
-            document.dispatchEvent(new CustomEvent('debt-report-refreshed',{detail:result.reminded}));
-        }
-
         recoveryDialog.addEventListener('cancel',event=>{if(save.disabled)event.preventDefault();});
         form.addEventListener('submit',async event=>{
             event.preventDefault();
@@ -321,7 +334,7 @@
                 status.textContent=result.message;
 
                 if(bulk.dataset.recoveryFilter!=='all'&&bulk.dataset.recoveryFilter!==recovery.status){
-                    try{await refreshRecoveryReport();}
+                    try{await refreshReportResults();}
                     catch(_){
                         status.textContent=result.message+' Chưa làm mới được danh sách. Vui lòng tải lại báo cáo.';
                     }

@@ -61,10 +61,21 @@
         save.disabled = true; close.disabled = true; error.hidden = true;
         const data = new FormData(form); data.set('new_balance', String(parse(input.value)));
         try {
-            const response = await fetch(form.action, {method: 'POST', body: data, headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'}});
+            const headers = {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'};
+            @if(!empty($balanceFromReport))
+                headers['X-Debt-Report-Refresh'] = '1';
+            @endif
+            const response = await fetch(form.action, {method: 'POST', body: data, headers});
             const result = await response.json();
             if (!response.ok) throw new Error(Object.values(result.errors || {}).flat()[0] || result.message || 'Không thể lưu công nợ.');
-            window.location.reload();
+            @if(!empty($balanceFromReport))
+                dialog.close();
+                save.disabled = false;
+                close.disabled = false;
+                document.dispatchEvent(new CustomEvent('debt-report-balance-saved', {detail: result.message}));
+            @else
+                window.location.reload();
+            @endif
         } catch (failure) {
             error.textContent = failure.message || 'Không thể kết nối. Vui lòng thử lại.'; error.hidden = false;
             save.disabled = false; close.disabled = false;

@@ -235,6 +235,14 @@ class CustomerDebtMonitorTest extends TestCase
         $key = array_key_first($service->summarize($service->snapshot()['entries']));
         $result = $this->adjust($service, $key, '500');
         self::assertSame(-500, $result['delta']);
+        $refresh = $this->request([], 'admin');
+        $refresh->headers->set('Accept', 'application/json');
+        $refresh->headers->set('X-Debt-Report-Refresh', '1');
+        $report = (new \App\Http\Controllers\CustomerDebtReportController)->index(
+            $refresh, $service, new \App\Services\CustomerDebtReportService, new \App\Services\DebtCollectionService
+        )->getData(true);
+        self::assertStringContainsString('data-tracked-balance="500"', $report['table']);
+        self::assertStringContainsString('500 <small>đ</small>', $report['summary']);
         $audit = DB::table('customer_debt_balance_adjustments')->first();
         self::assertSame('Đối chiếu thực tế', $audit->reason);
         self::assertEquals(1000, $audit->previous_balance);
@@ -3652,6 +3660,19 @@ class CustomerDebtMonitorTest extends TestCase
             self::assertSame(1, $result['page']);
             self::assertStringContainsString($expected, $result['table']);
             self::assertStringContainsString('Tổng hợp danh sách khách đang lọc', $result['summary']);
+            self::assertSame($status === 'normal', str_contains($result['table'], 'Ngưỡng cảnh báo'));
+        }
+
+        $download = $controller->index($this->request(['recovery' => 'difficult', 'export' => 'xlsx', 'page' => 2], 'accountant'), $sheets, $report, $collection);
+        $file = $download->getFile()->getPathname();
+        try {
+            $sheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($file)->getActiveSheet();
+            self::assertSame('Công nợ thực tế đang theo dõi', $sheet->getCell('I1')->getValue());
+            self::assertSame('Chị Bình', $sheet->getCell('C2')->getValue());
+            self::assertSame('n', $sheet->getCell('I2')->getDataType());
+            self::assertSame(1000, (int) $sheet->getCell('I2')->getValue());
+        } finally {
+            unlink($file);
         }
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\DifficultCustomerDebtExport;
 use App\Services\CustomerDebtReportService;
 use App\Services\CustomerDebtSheetService;
 use App\Services\CustomerDebtVouchers;
@@ -12,6 +13,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Maatwebsite\Excel\Facades\Excel;
 
 class CustomerDebtReportController extends Controller
 {
@@ -34,6 +36,7 @@ class CustomerDebtReportController extends Controller
     {
         $this->authorizeDebtManagement($request);
         $data = $request->validate(['report_source' => 'nullable|in:sheet,system', 'payment_mode' => 'nullable|in:all,cycle', 'scope' => 'nullable|in:all,orders', 'from' => 'nullable|required_if:scope,orders|date_format:Y-m-d', 'to' => 'nullable|required_if:scope,orders|date_format:Y-m-d|after_or_equal:from', 'search' => 'nullable|string|max:150', 'sale' => 'nullable|string|max:100', 'balance' => 'nullable|in:debt,all,settled,credit', 'recovery' => 'nullable|in:normal,difficult,unrecoverable,all', 'status' => ['nullable', Rule::in(array_merge(array_keys(DebtCollectionService::STATUSES), ['all', 'follow_up_due']))], 'min_debt' => 'nullable|integer|min:0|max:999999999999999', 'per_page' => 'nullable|in:20,30,50,100,200,300', 'page' => 'nullable|integer|min:1', 'sort' => 'nullable|in:balance,period_increase,days_without_purchase,days_without_payment', 'direction' => 'nullable|in:asc,desc',
+            'export' => 'nullable|in:xlsx',
             'sort_order' => 'sometimes|array:balance,period_increase,days_without_purchase,days_without_payment',
             'sort_order.*' => 'required|in:asc,desc',
         ]);
@@ -172,6 +175,16 @@ class CustomerDebtReportController extends Controller
 
             return $priority ?: strcmp($a['name'], $b['name']) ?: strcmp($a['key'], $b['key']);
         });
+        $compactDebtTable = ($data['recovery'] ?? 'normal') === 'difficult';
+        if (($data['export'] ?? null) === 'xlsx') {
+            abort_unless($compactDebtTable, 404);
+
+            return Excel::download(
+                new DifficultCustomerDebtExport($visible->values(), $hasPeriodFilter),
+                'cong-no-kho-thu-hoi-'.now()->format('Ymd-His').'.xlsx',
+            );
+        }
+
         $remindedCopyRows = $visible
             ->filter(fn ($row) => $row['data_available'] && $row['balance'] > 0 && $row['collection']['latest'])
             ->map(fn ($row) => [
@@ -192,7 +205,7 @@ class CustomerDebtReportController extends Controller
 
         if ($refresh) {
             $canManageReport = true;
-            $table = view('customer-debt.report-table', compact('rows', 'hasPeriodFilter', 'hasTrackingDateFilter', 'reportSource', 'sortColumns', 'sortOrder', 'canManageReport') + ['customSort' => (bool) $customSort])->render();
+            $table = view('customer-debt.report-table', compact('rows', 'hasPeriodFilter', 'hasTrackingDateFilter', 'reportSource', 'sortColumns', 'sortOrder', 'canManageReport', 'compactDebtTable') + ['customSort' => (bool) $customSort])->render();
 
             return response()->json([
                 'table' => $table,
@@ -208,7 +221,7 @@ class CustomerDebtReportController extends Controller
             ? $sheets->pendingGoogleRows($snapshot)
             : ['rows' => []];
 
-        return view('customer-debt.report', ['rows' => $rows, 'sales' => $sales, 'summary' => $summary, 'period' => $period, 'hasPeriodFilter' => $hasPeriodFilter, 'hasTrackingDateFilter' => $hasTrackingDateFilter, 'pendingGoogleUpdate' => $pendingGoogleUpdate, 'purchaseReviews' => $purchaseReviews, 'snapshot' => $snapshot, 'canAdjust' => $reportSource === 'sheet', 'reportSource' => $reportSource, 'remindedCopyRows' => $remindedCopyRows, 'sortColumns' => $sortColumns, 'sortOrder' => $sortOrder, 'customSort' => (bool) $customSort]);
+        return view('customer-debt.report', ['rows' => $rows, 'sales' => $sales, 'summary' => $summary, 'period' => $period, 'hasPeriodFilter' => $hasPeriodFilter, 'hasTrackingDateFilter' => $hasTrackingDateFilter, 'pendingGoogleUpdate' => $pendingGoogleUpdate, 'purchaseReviews' => $purchaseReviews, 'snapshot' => $snapshot, 'canAdjust' => $reportSource === 'sheet', 'reportSource' => $reportSource, 'remindedCopyRows' => $remindedCopyRows, 'sortColumns' => $sortColumns, 'sortOrder' => $sortOrder, 'customSort' => (bool) $customSort, 'compactDebtTable' => $compactDebtTable]);
     }
 
     public function updatePriority(Request $request, CustomerDebtSheetService $sheets, \App\Services\CustomerDebtPriorityService $priorities)

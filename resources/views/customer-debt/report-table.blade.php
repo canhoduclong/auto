@@ -1,4 +1,4 @@
-<div class="card" data-report-table><div class="table-responsive"><table class="table table-hover collection-table collection-report-table"><thead><tr><th class="collection-select-column"><input type="checkbox" data-collection-select-all @disabled(!$canManageReport) aria-label="Chọn tất cả khách trên trang này"></th><th class="collection-compact">STT</th><th class="collection-compact">Mã KH</th><th class="collection-name">Tên khách hàng</th><th class="collection-negotiation">Chốt công nợ</th><th class="text-end">Ngưỡng cảnh báo</th><th class="text-end">Ngày cho nợ</th><th class="collection-compact">Sale</th><th class="text-end">Doanh thu</th><th class="text-end">Tặng</th><th class="text-end">Thanh toán</th>
+<div class="card" data-report-table><div class="table-responsive"><table class="table table-hover collection-table collection-report-table"><thead><tr><th class="collection-select-column"><input type="checkbox" data-collection-select-all @disabled(!$canManageReport) aria-label="Chọn tất cả khách trên trang này"></th><th class="collection-compact">STT</th><th class="collection-compact">Mã KH</th><th class="collection-name">Tên khách hàng</th>@unless($compactDebtTable)<th class="collection-negotiation">Chốt công nợ</th><th class="text-end">Ngưỡng cảnh báo</th><th class="text-end">Ngày cho nợ</th>@endunless<th class="collection-compact">Sale</th><th class="text-end">Doanh thu</th><th class="text-end">Tặng</th><th class="text-end">Thanh toán</th>
         @foreach($sortColumns as $column => $label)
             @php($rank = array_search($column, array_keys($sortOrder), true))
             @php($direction = $sortOrder[$column] ?? null)
@@ -33,10 +33,12 @@
                 <strong class="{{ $debt['balance'] > 0 ? 'text-danger' : '' }}">{{ $debt['data_available'] ? number_format($debt['balance'], 0, ',', '.').' đ' : '—' }}</strong>
             </div>
         </td>
-        @php($creditLimit = (int) $debt['policy']['credit_limit'])
-        <td class="collection-negotiation" title="Trần công nợ và số ngày được phép nợ kể từ ngày giao hàng gần nhất"><strong>{{ number_format($creditLimit,0,',','.') }} đ</strong>, <strong>{{ $debt['policy']['due_days'] }} ngày</strong></td>
-        <td class="text-end collection-money">{{ number_format($debt['policy']['warning_threshold'], 0, ',', '.') }} đ</td>
-        <td class="text-end">{{ $debt['policy']['threshold_days'] }} ngày</td>
+        @unless($compactDebtTable)
+            @php($creditLimit = (int) $debt['policy']['credit_limit'])
+            <td class="collection-negotiation" title="Trần công nợ và số ngày được phép nợ kể từ ngày giao hàng gần nhất"><strong>{{ number_format($creditLimit,0,',','.') }} đ</strong>, <strong>{{ $debt['policy']['due_days'] }} ngày</strong></td>
+            <td class="text-end collection-money">{{ number_format($debt['policy']['warning_threshold'], 0, ',', '.') }} đ</td>
+            <td class="text-end">{{ $debt['policy']['threshold_days'] }} ngày</td>
+        @endunless
         <td class="collection-compact">{{ $debt['sale_label'] }}</td><td class="text-end collection-money">{{ $debt['data_available']?number_format($debt['sales'],0,',','.'):'—' }}</td><td class="text-end collection-money">{{ $debt['data_available']?number_format($debt['gifts'],0,',','.'):'—' }}</td><td class="text-end collection-money">@if($reportSource === 'sheet' && $debt['data_available'])<a href="{{ route('customer-debt.payments', $debt['customer_id'] ? ['customer_id'=>$debt['customer_id']] : ['customer_source_key'=>$debt['key']]) }}" title="Xem các khoản thu từ nhatkybanhang và 5 tab dòng tiền">{{ number_format($debt['payments'],0,',','.') }}</a>@else {{ $debt['data_available']?number_format($debt['payments'],0,',','.'):'—' }} @endif</td><td class="text-end collection-money fw-semibold {{ $debt['tracked_balance'] > 0 ? 'text-danger' : '' }}" data-tracked-balance="{{ $debt['tracked_balance'] ?? '' }}">{{ $debt['tracked_balance'] !== null ? number_format($debt['tracked_balance'], 0, ',', '.').' đ' : '—' }}</td>@if($hasPeriodFilter)<td class="text-end collection-money {{ ($debt['period_increase'] ?? 0)>0?'text-danger':'text-success' }}">{{ $debt['period_increase']!==null?number_format($debt['period_increase'],0,',','.').' đ':'—' }}</td>@endif<td class="text-end collection-days" title="Ngày mua: {{ $debt['last_purchase_date'] ?? 'Chưa có' }}">{{ $debt['days_without_purchase']!==null?$debt['days_without_purchase'].' ngày':'—' }}</td><td class="text-end collection-days" title="Ngày thanh toán: {{ $debt['last_payment_date'] ?? 'Chưa có' }}">{{ $debt['days_without_payment']!==null?$debt['days_without_payment'].' ngày':(!empty($debt['payment_date_unknown'])?'Chưa rõ ngày':'Chưa có') }}</td>
 
         <td class="collection-status">
@@ -94,7 +96,7 @@
                 </div>
             </details>
         </td></tr>
-        @empty<tr><td colspan="{{ $hasPeriodFilter ? 18 : 17 }}" class="text-center text-muted py-4">Không có khách phù hợp với bộ lọc.</td></tr>@endforelse
+        @empty<tr><td colspan="{{ 14 + (int) $hasPeriodFilter + ($compactDebtTable ? 0 : 3) }}" class="text-center text-muted py-4">Không có khách phù hợp với bộ lọc.</td></tr>@endforelse
         </tbody></table></div>
         <div class="card-body collection-pagination">
             {{ $rows->links() }}
