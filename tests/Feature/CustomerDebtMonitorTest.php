@@ -1998,6 +1998,32 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertTrue($view['availableCustomers']->contains('id', 1));
     }
 
+    public function test_customer_profile_sheet_history_includes_only_matched_google_rows(): void
+    {
+        $disk = \Illuminate\Support\Facades\Storage::fake('local');
+        $sale = array_replace($this->entry('CRM01', 'Chị Bình'), ['source_sheet' => 'nhatkybanhang']);
+        $payment = array_replace($sale, ['row' => 2, 'type' => 'payment', 'source_sheet' => 'TKCTVCB']);
+        $other = $this->entry('UNMATCHED', 'Khách chưa ghép', 3);
+        $snapshot = ['source' => 'google', 'loaded_at' => now()->toIso8601String(), 'entries' => [$sale, $payment, $other]];
+        $disk->put('customer-debt/snapshot.json', json_encode($snapshot, JSON_THROW_ON_ERROR));
+
+        $service = new CustomerDebtSheetService;
+        $controller = new CustomerDebtMonitorController;
+        $customer = \App\Models\Customer::query()->where('customer_code', 'CRM01')->firstOrFail();
+        $history = $controller->googleHistoryForCustomer($this->request([], 'admin'), $service, $customer);
+
+        self::assertSame($snapshot['loaded_at'], $history['loaded_at']);
+        self::assertSame([1, 2], $history['entries']->pluck('row')->sort()->values()->all());
+        $otherSale = $this->user('sale');
+        $otherSale->id = 999999;
+        $otherRequest = $this->request()->setUserResolver(fn () => $otherSale);
+        self::assertNull($controller->googleHistoryForCustomer($otherRequest, $service, $customer));
+
+        $snapshot['source'] = 'excel';
+        $disk->put('customer-debt/snapshot.json', json_encode($snapshot, JSON_THROW_ON_ERROR));
+        self::assertNull($controller->googleHistoryForCustomer($this->request([], 'admin'), $service, $customer));
+    }
+
     public function test_purchase_review_counts_only_accepted_rows_in_customer_debt(): void
     {
         $disk = \Illuminate\Support\Facades\Storage::fake('local');

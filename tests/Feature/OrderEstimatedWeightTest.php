@@ -68,6 +68,22 @@ class OrderEstimatedWeightTest extends TestCase
         self::assertSame(405.0, $item->displayValueForStage('packed'));
         self::assertSame(404.0, $item->displayValueForStage('delivered'));
     }
+    public function test_accounting_shows_packed_quantity_when_warehouse_quantity_changes_are_allowed(): void
+    {
+        $order = new Order;
+        $order->warehouse_can_adjust = true;
+        $item = new OrderItem(['product_id' => 8, 'quantity' => 150, 'packed_quantity' => 145]);
+
+        self::assertSame(145.0, $item->accountingPackedQuantity($order));
+        $order->warehouse_product_permissions = [8 => ['quantity' => false], 9 => ['quantity' => true]];
+        self::assertNull($item->accountingPackedQuantity($order));
+
+        $item->product_id = 9;
+        self::assertSame(145.0, $item->accountingPackedQuantity($order));
+        $item->packed_quantity = null;
+        self::assertNull($item->accountingPackedQuantity($order));
+    }
+
     public function test_accounting_keeps_factory_delivery_and_pricing_weights_separate(): void
     {
         $order = new Order;

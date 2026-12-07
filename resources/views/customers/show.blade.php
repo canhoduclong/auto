@@ -71,11 +71,12 @@
         $periodLabel = match($period) {
             'today' => 'Hôm nay',
             'week' => 'Tuần này',
-            'custom' => 'Tuy chon',
+            'custom' => 'Tùy chọn',
+            'all' => 'Toàn bộ lịch sử',
             default => 'Tháng này',
         };
 
-        $queryParams = request()->except('tab', 'customer', 'orders_page', 'debt_page', 'payments_page', 'purchases_page');
+        $queryParams = request()->except('tab', 'customer', 'orders_page', 'debt_page', 'payments_page', 'purchases_page', 'sheet_page');
     @endphp
 
     <div class="card border-0 shadow-sm mb-3">
@@ -85,6 +86,9 @@
                 <div class="col-md-2">
                     <label class="form-label">Thời gian</label>
                     <select name="period" class="form-select" onchange="toggleDateRange(this.value)">
+                        @if($sheetRows !== null)
+                            <option value="all" @selected($period === 'all')>Toàn bộ lịch sử</option>
+                        @endif
                         <option value="today" {{ $period === 'today' ? 'selected' : '' }}>Hôm nay</option>
                         <option value="week" {{ $period === 'week' ? 'selected' : '' }}>Tuần này</option>
                         <option value="month" {{ $period === 'month' ? 'selected' : '' }}>Tháng này</option>
@@ -99,19 +103,21 @@
                     <label class="form-label">Đến ngày</label>
                     <input type="date" name="to_date" value="{{ $toDate->toDateString() }}" class="form-control">
                 </div>
-                <div class="col-md-2">
-                    <label class="form-label">Trạng thái đơn</label>
-                    <select name="order_status" class="form-select">
-                        <option value="">Tất cả</option>
-                        @foreach($orderStatuses as $status)
-                            <option value="{{ $status }}" {{ request('order_status') === $status ? 'selected' : '' }}>{{ $status }}</option>
-                        @endforeach
-                    </select>
-                </div>
+                @if($sheetRows === null)
+                    <div class="col-md-2">
+                        <label class="form-label">Trạng thái đơn</label>
+                        <select name="order_status" class="form-select">
+                            <option value="">Tất cả</option>
+                            @foreach($orderStatuses as $status)
+                                <option value="{{ $status }}" {{ request('order_status') === $status ? 'selected' : '' }}>{{ $status }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endif
                 <div class="col-md-4 d-flex gap-2">
                     <button type="submit" class="btn btn-primary">Lọc dữ liệu</button>
-                    <a href="{{ route('customers.show', $customer) }}" class="btn btn-outline-secondary">Reset</a>
-                    <div class="ms-auto text-muted align-self-center small">Bộ lọc: {{ $periodLabel }} ({{ $fromDate->format('d/m/Y') }} - {{ $toDate->format('d/m/Y') }})</div>
+                    <a href="{{ route('customers.show', ['customer' => $customer, 'tab' => $activeTab]) }}" class="btn btn-outline-secondary">Xóa bộ lọc</a>
+                    <div class="ms-auto text-muted align-self-center small">Bộ lọc: {{ $periodLabel }} @if($period !== 'all')({{ $fromDate->format('d/m/Y') }} - {{ $toDate->format('d/m/Y') }})@endif</div>
                 </div>
             </form>
         </div>
@@ -136,6 +142,14 @@
         <li class="nav-item">
             <a class="nav-link {{ $activeTab === 'reports' ? 'active' : '' }}" href="{{ route('customers.show', array_merge(['customer' => $customer, 'tab' => 'reports'], $queryParams)) }}">Báo cáo</a>
         </li>
+        @if($hasSheetHistory)
+            @foreach(['sheet-purchases' => 'Lấy hàng Google Sheet', 'sheet-payments' => 'Thanh toán Google Sheet'] as $sheetTab => $label)
+                <li class="nav-item">
+                    <a class="nav-link {{ $activeTab === $sheetTab ? 'active' : '' }}"
+                        href="{{ route('customers.show', ['customer' => $customer, 'tab' => $sheetTab] + request()->only('period', 'from_date', 'to_date')) }}">{{ $label }}</a>
+                </li>
+            @endforeach
+        @endif
     </ul>
 
     @if($activeTab === 'info')
@@ -421,6 +435,10 @@
                 {{ $orders->links() }}
             </div>
         </div>
+    @endif
+
+    @if($sheetRows !== null)
+        @include('customers.google-sheet-history', ['isPurchaseHistory' => $activeTab === 'sheet-purchases'])
     @endif
 
     @if($activeTab === 'purchases')

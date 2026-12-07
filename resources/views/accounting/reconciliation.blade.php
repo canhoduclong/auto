@@ -759,6 +759,8 @@ document.addEventListener('DOMContentLoaded', function () {
         const chargeMoney = value => value == null ? 'Chờ xác nhận khối lượng' : money(value);
         const difference = order.current_calculated_total == null ? 0 : Math.round((Number(order.current_calculated_total || 0) - Number(order.total || 0)) * 100) / 100;
         const items = (data.items || []).map(item => {
+            const quantity = Number(item.packed_quantity ?? item.quantity ?? 0).toLocaleString('vi-VN');
+            const quantitySource = item.packed_quantity != null ? 'Kho đóng' : 'Theo đơn';
             const adjustmentType = item.discount_type === 'increase' ? 'increase' : 'decrease';
             const adjustmentAmount = Number(item.discount_total || 0);
             const inUse = source => item.pricing_source === source ? '<div class="small text-success">Dùng tính tiền</div>' : '';
@@ -770,7 +772,7 @@ document.addEventListener('DOMContentLoaded', function () {
             <tr class="recon-product-discount-row ${adjustmentType === 'increase' ? 'text-primary' : 'text-danger'}">
                 <td><span class="fw-semibold">${adjustmentType === 'increase' ? 'Điều chỉnh tăng:' : 'Giảm giá:'}</span></td>
                 <td>${esc(item.size || '-')}</td>
-                <td class="text-end">${Number(item.quantity || 0).toLocaleString('vi-VN')}</td>
+                <td class="text-end">${quantity}</td>
                 <td class="text-end">${esc(item.total_label || 'Chưa có')}</td>
                 <td class="text-end">${weight(item.packed_weight)}</td>
                 <td class="text-end">${weight(item.delivered_weight)}</td>
@@ -784,7 +786,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     <div class="fw-semibold">${esc(item.product_name || item.name)} <span class="small text-muted fw-normal">${item.variant_name ? esc(item.variant_name) : ''} ${item.sku ? `(${esc(item.sku)})` : ''}</span></div>
                 </td>
                 <td>${esc(item.size || '-')}</td>
-                <td class="text-end">${Number(item.quantity || 0).toLocaleString('vi-VN')}</td>
+                <td class="text-end">${quantity}<div class="small text-muted">${quantitySource}</div></td>
                 <td class="text-end">${esc(item.total_label || 'Chưa có')}</td>
                 <td class="text-end">${weight(item.packed_weight)}${inUse('Khối lượng tại kho')}</td>
                 <td class="text-end">${weight(item.delivered_weight)}${inUse('Khối lượng thực giao')}</td>

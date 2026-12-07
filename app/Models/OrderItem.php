@@ -138,6 +138,15 @@ class OrderItem extends Model
         return $weight === null ? null : max(0, (float) $weight);
     }
 
+    public function accountingPackedQuantity(Order $order): ?float
+    {
+        if ($this->packed_quantity === null || ! $order->allowsWarehouseQuantityChange((int) ($this->product_id ?? $this->variant?->product_id))) {
+            return null;
+        }
+
+        return (float) $this->packed_quantity;
+    }
+
     public function accountingWeights(Order $order, bool $hasPackingRecord = false): array
     {
         $delivered = $order->delivered_at !== null || in_array($order->status, $this->deliveryMeasuredStatuses(), true);

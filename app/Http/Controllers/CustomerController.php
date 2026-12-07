@@ -12,10 +12,12 @@ use App\Models\User;
 use App\Models\Ward;
 use App\Services\AdminActivityService;
 use App\Services\CustomerDebtPolicyService;
+use App\Services\CustomerDebtSheetService;
 use App\Services\CustomerPriorityService;
 use App\Services\CustomerTextImportService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
@@ -453,8 +455,9 @@ class CustomerController extends Controller
         $this->authorize('view', $customer);
 
         $validated = $request->validate([
-            'tab' => 'nullable|in:info,debt,orders,purchases,payments,reports',
-            'period' => 'nullable|in:today,week,month,custom',
+            'tab' => 'nullable|in:info,debt,orders,purchases,payments,reports,sheet-purchases,sheet-payments',
+            'period' => 'nullable|in:today,week,month,custom,all',
+            'sheet_page' => 'nullable|integer|min:1',
             'from_date' => 'nullable|date',
             'to_date' => 'nullable|date|after_or_equal:from_date',
             'order_status' => 'nullable|string|max:50',
@@ -463,11 +466,37 @@ class CustomerController extends Controller
             'payments_per_page' => 'nullable|integer|min:5|max:100',
         ]);
 
-        [$fromDate, $toDate] = $this->resolveDateRange(
-            (string) ($validated['period'] ?? 'month'),
-            $validated['from_date'] ?? null,
-            $validated['to_date'] ?? null
+        $activeTab = $validated['tab'] ?? 'info';
+        $sheetHistory = app(CustomerDebtMonitorController::class)->googleHistoryForCustomer(
+            $request, app(CustomerDebtSheetService::class), $customer
         );
+        $isSheetTab = in_array($activeTab, ['sheet-purchases', 'sheet-payments'], true);
+        if ($isSheetTab && $sheetHistory === null) {
+            return redirect()->route('customers.show', ['customer' => $customer, 'tab' => 'info']);
+        }
+
+        $period = $validated['period'] ?? ($isSheetTab ? 'all' : 'month');
+        if (! $isSheetTab && $period === 'all') {
+            $period = 'month';
+        }
+        [$fromDate, $toDate] = $this->resolveDateRange($period, $validated['from_date'] ?? null, $validated['to_date'] ?? null);
+
+        $sheetRows = null;
+        $sheetAmount = null;
+        if ($isSheetTab) {
+            $type = $activeTab === 'sheet-purchases' ? 'sale' : 'payment';
+            $entries = $sheetHistory['entries']->where('type', $type)
+                ->when($period !== 'all', fn ($entries) => $entries->whereBetween('date', [$fromDate->toDateString(), $toDate->toDateString()]))
+                ->sortBy([['date', 'desc'], ['source_sheet', 'asc'], ['row', 'desc']])
+                ->values();
+            $sheetAmount = $entries->sum('amount');
+            $page = (int) ($validated['sheet_page'] ?? 1);
+            $sheetRows = new LengthAwarePaginator($entries->forPage($page, 25)->values(), $entries->count(), 25, $page, [
+                'path' => $request->url(),
+                'pageName' => 'sheet_page',
+            ]);
+            $sheetRows->withQueryString();
+        }
 
         $customer->load(['type', 'currentOwner', 'assignedTo', 'defaultShipper', 'truckStation', 'addresses']);
 
@@ -619,7 +648,6 @@ class CustomerController extends Controller
             ->filter()
             ->values();
 
-        $activeTab = $validated['tab'] ?? 'info';
         $purchaseItems = null;
         if ($activeTab === 'purchases') {
             $purchaseOrders = (clone $ordersBaseQuery)->validForCustomerHistory()->select('orders.id', 'orders.created_at');
@@ -657,7 +685,11 @@ class CustomerController extends Controller
             'totalExtraDiscountAmount' => $totalExtraDiscountAmount,
             'totalPaidAmount' => $totalPaidAmount,
             'totalOutstandingAmount' => $totalOutstandingAmount,
-            'period' => (string) ($validated['period'] ?? 'month'),
+            'period' => $period,
+            'hasSheetHistory' => $sheetHistory !== null,
+            'sheetLoadedAt' => $sheetHistory['loaded_at'] ?? null,
+            'sheetRows' => $sheetRows,
+            'sheetAmount' => $sheetAmount,
             'fromDate' => $fromDate,
             'toDate' => $toDate,
             'activeTab' => $activeTab,

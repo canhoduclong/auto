@@ -133,11 +133,17 @@
                 </thead>
                 <tbody>
                     @forelse($order->items as $item)
+                        @php
+                            $packedQuantity = $item->accountingPackedQuantity($order);
+                        @endphp
                         <tr>
                             <td class="fw-semibold">{{ $item->product?->name ?? $item->variant?->product?->name ?? '-' }}</td>
                             <td>{{ $item->variant?->size ?: ($item->variant?->name ?? '-') }}</td>
                             <td>{{ $item->variant?->sku ?? '-' }}</td>
-                            <td class="text-end">{{ number_format((float) $item->quantity, 0, ',', '.') }}</td>
+                            <td class="text-end">
+                                {{ number_format($packedQuantity ?? (float) $item->quantity, 0, ',', '.') }}
+                                <div class="small text-muted">{{ $packedQuantity !== null ? 'Kho đóng' : 'Theo đơn' }}</div>
+                            </td>
                             <td class="text-end">{{ $item->effective_priced_by_kg ? $item->display_total_label : '—' }}</td>
                             @foreach(['packed_weight', 'delivered_weight'] as $field)
                                 <td class="text-end">{{ $itemWeights[$item->id][$field] === null ? 'Chưa có' : number_format($itemWeights[$item->id][$field], 3, ',', '.').' kg' }}</td>

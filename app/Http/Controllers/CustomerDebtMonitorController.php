@@ -1145,6 +1145,21 @@ class CustomerDebtMonitorController extends Controller
         return response()->json(['message' => 'Đã cập nhật công nợ.', 'adjustment_id' => $record->id, 'new_balance' => (int) $record->new_balance, 'delta' => (int) $record->delta]);
     }
 
+    public function googleHistoryForCustomer(Request $request, CustomerDebtSheetService $service, Customer $customer): ?array
+    {
+        $snapshot = $service->snapshot();
+        if (($snapshot['source'] ?? null) !== 'google') {
+            return null;
+        }
+
+        ['groups' => $groups] = $this->resolveGroups($request, $service, snapshot: $snapshot);
+        $entries = collect($groups)->where('customer_id', $customer->id)
+            ->flatMap(fn ($group) => $group['entries'])
+            ->whereIn('type', ['sale', 'payment']);
+
+        return $entries->isEmpty() ? null : ['loaded_at' => $snapshot['loaded_at'] ?? null, 'entries' => $entries];
+    }
+
     public function debtContext(Request $request, CustomerDebtSheetService $service, bool $voucherRead = false): array
     {
         ['canLoad' => $canLoad, 'customers' => $customers, 'allowedIds' => $allowedIds, 'snapshot' => $snapshot, 'groups' => $groups] = $this->resolveGroups($request, $service, $voucherRead);
@@ -1199,14 +1214,14 @@ class CustomerDebtMonitorController extends Controller
         return compact('canLoad', 'customers', 'allowedIds', 'snapshot', 'groups', 'customerDebts', 'canAdjust', 'policyService', 'policies');
     }
 
-    private function resolveGroups(Request $request, CustomerDebtSheetService $service, bool $voucherRead = false): array
+    private function resolveGroups(Request $request, CustomerDebtSheetService $service, bool $voucherRead = false, ?array $snapshot = null): array
     {
         $canLoad = ! $request->attributes->get('own_customer_debt', false)
             && ($request->user()->hasRole(['admin', 'account', 'accountant', 'accounting', 'director', 'ceo'])
                 || ($voucherRead && $request->user()->hasRole('warehouse')));
         $customers = Customer::query()->with(['currentOwner:id,name,short_name', 'assignedTo:id,name,short_name'])->get(['id', 'name', 'customer_code', 'current_owner_sale_id', 'assigned_to', 'phone', 'address', 'company_name']);
         $allowedIds = $canLoad ? $customers->pluck('id') : Customer::query()->managedBySale($request->user()->id)->pluck('id');
-        $snapshot = $service->snapshot();
+        $snapshot ??= $service->snapshot();
         $groups = $service->summarize($snapshot['entries'] ?? []);
         $mappings = $service->mappings();
         $byId = $customers->keyBy('id');

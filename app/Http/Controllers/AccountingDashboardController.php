@@ -3007,6 +3007,7 @@ class AccountingDashboardController extends Controller
                 'sku' => $item->variant?->sku,
                 'size' => $item->variant?->size,
                 'quantity' => (float) ($item->quantity ?? 0),
+                'packed_quantity' => $item->accountingPackedQuantity($order),
                 'total_label' => $item->effective_priced_by_kg ? $item->display_total_label : '—',
                 'weight' => (float) ($item->actual_weight ?? $item->packed_weight ?? $item->total_weight ?? 0),
                 'pricing_quantity' => $pricingQuantity,
