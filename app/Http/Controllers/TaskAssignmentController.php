@@ -290,6 +290,10 @@ class TaskAssignmentController extends Controller
 
         // Current user's assignee record (if any)
         $myAssignee = $task->assignees->firstWhere('user_id', $user->id);
+        if (request()->isMethod('GET') && ! $task->awaitsPublication() && ! in_array($task->status, ['draft', 'cancelled'], true)) {
+            $myAssignee?->recordFirstView();
+        }
+
         $publicationRecipients = $task->awaitsPublication() ? User::whereIn('id', $task->publication_assignee_ids ?? [])->orderBy('name')->get(['id', 'name']) : collect();
 
         $layout = \App\Support\TaskWorkspace::layout(auth()->user());
@@ -302,7 +306,7 @@ class TaskAssignmentController extends Controller
         $checklistProgress = $task->task_type === 'checklist' ? app(\App\Services\TaskChecklistProgress::class)->summarize($task) : null;
 
         if (request()->boolean('presentation')) {
-            return view('task_assignments.presentation', compact('task', 'checklistProgress'));
+            return view('task_assignments.presentation', compact('task', 'checklistProgress', 'publicationRecipients'));
         }
 
         return view('task_assignments.show', compact('task', 'publicationRecipients', 'canAct', 'current', 'myAssignee', 'layout', 'indexRoute', 'showRoute', 'createRoute', 'subTaskAssignees', 'canUploadDocuments', 'checklistProgress'));

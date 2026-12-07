@@ -123,11 +123,7 @@ class CustomerDebtMonitorController extends Controller
             $activeDebtReviews = $activeReviews->except($otherDiscounts->keys()->all());
             $ledgerEntries = collect($history)->where('date', '<=', $today);
             $totalReceivable = max(0, $ledgerEntries->sum(fn ($entry) => $service->movement($entry)));
-            $reviewTotal = $activeDebtReviews->sum('amount');
-            $debtTracking = [
-                'reviewTotal' => $reviewTotal,
-                'trackedReceivable' => max(0, $totalReceivable - $reviewTotal),
-            ];
+            $debtTracking = $vouchers->trackingTotals($totalReceivable, $activeDebtReviews->all());
         }
 
         $voucherRegister = null;
@@ -161,7 +157,7 @@ class CustomerDebtMonitorController extends Controller
                     'remaining' => $purchaseDays->where('selectable', true)->sum('remaining'),
                 ],
                 'heldAmount' => $heldAmount,
-                'reviewTotal' => $reviewTotal,
+                'reviewTotal' => $debtTracking['reviewTotal'],
                 'debtReviews' => $activeDebtReviews->all(),
                 'otherDiscounts' => $otherDiscounts->all(),
                 'discountTotal' => $otherDiscounts->sum('amount'),

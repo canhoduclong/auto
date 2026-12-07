@@ -38,6 +38,11 @@
 @media print{.presentation-header{position:static}}
 .task-heading-name{max-width:260px;text-align:right;font-size:11px;font-weight:600;color:#617c84;overflow-wrap:anywhere}.task-heading-tools{flex-shrink:1;min-width:0}.progress-title-group h1{margin-top:0}
 @media(max-width:600px){.task-heading-name{text-align:left;max-width:calc(100% - 42px)}}
+.task-recipient-list{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
+.task-heading-meta .task-recipient-list li{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;padding:3px 7px;margin:0;border:1px solid #dce6eb;border-radius:6px}
+.task-heading-meta .task-recipient-list strong{font-weight:600}
+.task-heading-meta .task-recipient-list .task-receipt-badge{display:inline-block;margin:0;padding:1px 5px;border-radius:4px;background:#edf2f5;color:#425866}
+.task-heading-meta .task-recipient-list .task-receipt-badge.is-confirmed{background:#e4f3ed;color:#17583f}
 </style>
 </head>
 <body>
@@ -53,7 +58,7 @@
     </div>
 </header>
 <main class="stage" id="slides">
-<section class="slide active"><div class="task-slide-heading"><div class="task-heading-top"><h1>{{ $task->title }}</h1><div class="task-heading-tools"><span class="task-code">{{ $task->code }}</span><button class="presentation-print" type="button" aria-label="In công việc" title="In công việc" onclick="window.print()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 8V3h10v5M7 17H4V9h16v8h-3M7 14h10v7H7z"/><path d="M17 11h1"/></svg></button></div></div><div class="task-heading-meta"><div><span>Người giao việc</span><strong>{{ $task->assigner?->name ?? '—' }}</strong></div><div><span>Hạn hoàn thành</span><strong>{{ $task->due_date?->format('d/m/Y H:i') ?? 'Chưa đặt' }}</strong></div><div class="task-heading-recipients"><span>Người thực hiện</span><strong>{{ $task->assignees->where('status','!=','cancelled')->map(fn($assignee) => $assignee->user?->name)->filter()->join(', ') ?: 'Chưa phân công' }}</strong></div></div></div><div class="presentation-content">{!! \App\Support\TaskDescription::render($task->description) !!}</div>
+<section class="slide active"><div class="task-slide-heading"><div class="task-heading-top"><h1>{{ $task->title }}</h1><div class="task-heading-tools"><span class="task-code">{{ $task->code }}</span><button class="presentation-print" type="button" aria-label="In công việc" title="In công việc" onclick="window.print()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 8V3h10v5M7 17H4V9h16v8h-3M7 14h10v7H7z"/><path d="M17 11h1"/></svg></button></div></div><div class="task-heading-meta"><div><span>Người giao việc</span><strong>{{ $task->assigner?->name ?? '—' }}</strong></div><div><span>Hạn hoàn thành</span><strong>{{ $task->due_date?->format('d/m/Y H:i') ?? 'Chưa đặt' }}</strong></div>@include('task_assignments.partials.presentation-recipients')</div></div><div class="presentation-content">{!! \App\Support\TaskDescription::render($task->description) !!}</div>
 @include('task_assignments.partials.assigner-signature')
 </section>
 @if($checklistProgress ?? null)

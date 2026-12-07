@@ -1336,6 +1336,14 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(500, $detail['purchases']->getCollection()->firstWhere('date', '2026-11-22')['allocation']['remaining']);
         self::assertSame('2026-11-22', $detail['allocation']['firstOpen']['date']);
         self::assertSame(['reviewTotal' => 1000, 'trackedReceivable' => 500], $detail['debtTracking']);
+        $report = fn (array $filters = []) => (new \App\Http\Controllers\CustomerDebtReportController)->index(
+            $this->request($filters, 'accountant'), $sheets, new \App\Services\CustomerDebtReportService, new \App\Services\DebtCollectionService
+        )->getData()['rows']->first();
+        self::assertSame(1500, $report()['balance']);
+        self::assertSame(500, $report()['tracked_balance']);
+        self::assertSame(0, $report(['from' => '2026-11-19', 'to' => '2026-11-19'])['tracked_balance']);
+        self::assertSame(1000, $report(['from' => '2026-11-21', 'to' => '2026-11-21'])['tracked_balance']);
+        self::assertSame(1000, $report(['to' => '2026-11-21'])['tracked_balance']);
         $controller->saveVoucherReview($this->request($query + [
             'revision' => $after['revision'], 'other_discount' => '1',
             'review_amount' => 300, 'review_note' => 'Chiết khấu bổ sung',

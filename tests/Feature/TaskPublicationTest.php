@@ -28,7 +28,7 @@ class TaskPublicationTest extends TestCase
             $t->timestamps(); $t->softDeletes();
         });
         Schema::create('task_assignees', function (Blueprint $t) {
-            $t->id(); $t->integer('task_id'); $t->integer('user_id'); $t->string('status'); $t->timestamp('accepted_at')->nullable(); $t->timestamp('started_at')->nullable(); $t->timestamps();
+            $t->id(); $t->integer('task_id'); $t->integer('user_id'); $t->string('status'); $t->timestamp('accepted_at')->nullable(); $t->timestamp('started_at')->nullable(); $t->timestamp('first_viewed_at')->nullable(); $t->timestamps();
         });
         Schema::create('task_status_logs', function (Blueprint $t) {
             $t->id(); $t->integer('task_id'); $t->string('from_status')->nullable(); $t->string('to_status'); $t->integer('changed_by'); $t->text('reason'); $t->timestamp('created_at');
@@ -48,6 +48,35 @@ class TaskPublicationTest extends TestCase
     {
         try { $action(); self::fail('Expected rejection'); } catch (HttpException $e) { self::assertSame($status,$e->getStatusCode()); }
     }
+    public function test_presentation_displays_selected_draft_recipients_and_separate_view_and_acceptance_states(): void
+    {
+        $task = TaskAssignment::findOrFail(1)->load('assignees');
+        $render = fn ($task, $recipients = []) => view('task_assignments.partials.presentation-recipients', [
+            'task' => $task, 'publicationRecipients' => $recipients,
+        ])->render();
+        $draft = $render($task, User::whereIn('id', [3, 4])->get());
+        self::assertStringContainsString('User 3', $draft);
+        self::assertStringContainsString('User 4', $draft);
+        self::assertStringContainsString('Chờ công bố', $draft);
+        self::assertStringNotContainsString('Chưa phân công', $draft);
+        self::assertSame(0, TaskAssignee::count());
+
+        $task = (new TaskPublicationService)->decide($task, $this->actor(2), 'approve');
+        $viewer = $task->assignees()->where('user_id', 3)->firstOrFail();
+        $staleViewer = $viewer->fresh();
+        $viewer->recordFirstView();
+        $staleViewer->recordFirstView();
+        self::assertSame($viewer->first_viewed_at->timestamp, $staleViewer->first_viewed_at->timestamp);
+        self::assertNull($viewer->fresh()->accepted_at);
+
+        $task->assignees()->where('user_id', 4)->update(['accepted_at' => now()]);
+        $published = $render($task->load('assignees.user'));
+        self::assertStringContainsString('Đã xem', $published);
+        self::assertStringContainsString('Chưa ghi nhận lượt xem', $published);
+        self::assertStringContainsString('Đã tiếp nhận', $published);
+        self::assertStringContainsString('Chưa tiếp nhận', $published);
+    }
+
     public function test_only_selected_approver_can_publish_and_recipients_are_not_activated_before_approval(): void
     {
         $service=new TaskPublicationService; $task=TaskAssignment::findOrFail(1);

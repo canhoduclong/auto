@@ -117,6 +117,30 @@ class CustomerDebtVouchers
         return json_decode(Setting::get($this->reviewKey($customer), '[]'), true, flags: JSON_THROW_ON_ERROR);
     }
 
+    public function reviewsForCustomers(Collection $customers): Collection
+    {
+        $keys = $customers->mapWithKeys(fn ($customer) => [$customer['identity'] => $this->reviewKey($customer)]);
+        $settings = Setting::query()->whereIn('key', $keys->values())->pluck('value', 'key');
+
+        return $keys->map(fn ($key) => json_decode($settings->get($key, '[]'), true, flags: JSON_THROW_ON_ERROR));
+    }
+
+    public function trackingTotals(int $balance, array $reviews, ?string $from = null, ?string $to = null): array
+    {
+        $reviewTotal = collect($reviews)->whereNull('released_at')->where('type', '!=', self::OTHER_DISCOUNT)
+            ->sum(function ($review) use ($from, $to) {
+                if ($from === null && $to === null) {
+                    return $review['amount'];
+                }
+
+                return collect($review['days'] ?? [])->filter(
+                    fn ($amount, $date) => ($from === null || $date >= $from) && ($to === null || $date <= $to)
+                )->sum();
+            });
+
+        return ['reviewTotal' => $reviewTotal, 'trackedReceivable' => max(0, $balance - $reviewTotal)];
+    }
+
     public function reviewCredits(array $customer): array
     {
         $credits = [];

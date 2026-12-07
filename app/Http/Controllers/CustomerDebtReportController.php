@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\CustomerDebtReportService;
 use App\Services\CustomerDebtSheetService;
+use App\Services\CustomerDebtVouchers;
 use App\Services\DebtCollectionService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -98,7 +99,12 @@ class CustomerDebtReportController extends Controller
         $periodFrom = $data['from'] ?? min(now()->toDateString(), $periodEntries->min('date') ?? now()->toDateString());
         $periodTo = $data['to'] ?? now()->toDateString();
         $hasPeriodFilter = ! empty($data['from']) && ! empty($data['to']);
-        $visible = $visible->map(function ($row) use ($periodFrom, $periodTo, $reportSource, $sheets) {
+        $hasTrackingDateFilter = isset($data['from']) || isset($data['to']);
+        $vouchers = app(CustomerDebtVouchers::class);
+        $reviews = $reportSource === 'sheet'
+            ? $vouchers->reviewsForCustomers($visible->where('data_available', true))
+            : collect();
+        $visible = $visible->map(function ($row) use ($periodFrom, $periodTo, $reportSource, $sheets, $hasTrackingDateFilter, $vouchers, $reviews) {
             $entries = collect($row['entries'])->filter(fn ($entry) => $entry['date'] >= $periodFrom && $entry['date'] <= $periodTo);
             $row['period_increase'] = $row['data_available'] ? $entries->where('type', 'sale')->sum('amount')
                 - $entries->where('type', 'sale')->sum('gift') - $entries->where('type', 'payment')->sum('amount')
@@ -108,6 +114,17 @@ class CustomerDebtReportController extends Controller
                 $opening = collect($row['entries'])->where('date', '<', $periodFrom)
                     ->sum(fn ($entry) => $sheets->movement($entry));
                 $row['period_increase'] = max(0, $row['period_increase'] + min(0, $opening));
+            }
+
+            $row['tracked_balance'] = null;
+            if ($row['data_available']) {
+                $balance = $hasTrackingDateFilter || $reportSource === 'sheet' ? $row['period_increase'] : $row['balance'];
+                $row['tracked_balance'] = $vouchers->trackingTotals(
+                    $balance,
+                    $reviews->get($row['identity'], []),
+                    $hasTrackingDateFilter ? $periodFrom : null,
+                    $hasTrackingDateFilter ? $periodTo : null,
+                )['trackedReceivable'];
             }
 
             return $row;
@@ -123,7 +140,7 @@ class CustomerDebtReportController extends Controller
             'increase' => $reportSource === 'sheet' ? $visible->sum('period_increase') : $periodSales - $periodGifts - $periodPayments + $periodAdjustments,
             'undated_payments' => $periodEntries->where('type', 'payment_summary')->sum('amount')];
         $summary = ['customers' => $visible->count(), 'sales' => $visible->where('data_available', true)->sum('sales'), 'balance' => $visible->where('balance', '>', 0)->sum('balance'), 'gifts' => $visible->where('data_available', true)->sum('gifts'), 'payments' => $visible->where('data_available', true)->sum('payments'), 'received' => $visible->sum(fn ($r) => $r['collection']['received_total'])];
-        $sortColumns = ['balance' => 'Công nợ'];
+        $sortColumns = ['balance' => 'Công nợ thực tế đang theo dõi'];
         if ($hasPeriodFilter) {
             $sortColumns['period_increase'] = 'Công nợ phát sinh';
         }
@@ -142,6 +159,7 @@ class CustomerDebtReportController extends Controller
             }
 
             foreach ($sortOrder as $column => $direction) {
+                $column = $column === 'balance' ? 'tracked_balance' : $column;
                 $left = $a[$column];
                 $right = $b[$column];
                 $order = ($left === null || $right === null)
@@ -172,7 +190,7 @@ class CustomerDebtReportController extends Controller
             ? $sheets->pendingGoogleRows($snapshot)
             : ['rows' => []];
 
-        return view('customer-debt.report', ['rows' => $rows, 'sales' => $sales, 'summary' => $summary, 'period' => $period, 'hasPeriodFilter' => $hasPeriodFilter, 'pendingGoogleUpdate' => $pendingGoogleUpdate, 'purchaseReviews' => $purchaseReviews, 'snapshot' => $snapshot, 'canAdjust' => $reportSource === 'sheet', 'reportSource' => $reportSource, 'remindedCopyRows' => $remindedCopyRows, 'sortColumns' => $sortColumns, 'sortOrder' => $sortOrder, 'customSort' => (bool) $customSort]);
+        return view('customer-debt.report', ['rows' => $rows, 'sales' => $sales, 'summary' => $summary, 'period' => $period, 'hasPeriodFilter' => $hasPeriodFilter, 'hasTrackingDateFilter' => $hasTrackingDateFilter, 'pendingGoogleUpdate' => $pendingGoogleUpdate, 'purchaseReviews' => $purchaseReviews, 'snapshot' => $snapshot, 'canAdjust' => $reportSource === 'sheet', 'reportSource' => $reportSource, 'remindedCopyRows' => $remindedCopyRows, 'sortColumns' => $sortColumns, 'sortOrder' => $sortOrder, 'customSort' => (bool) $customSort]);
     }
 
     public function updatePriority(Request $request, CustomerDebtSheetService $sheets, \App\Services\CustomerDebtPriorityService $priorities)
