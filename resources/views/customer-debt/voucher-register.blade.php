@@ -25,6 +25,38 @@
         <p class="alert alert-warning" role="alert">{{ $message }}</p>
     @enderror
     <div class="row g-3 mb-4" data-voucher-workspace>
+        <dialog class="border rounded shadow p-3" style="width:min(32rem, 95vw); margin:auto" data-voucher-hold-dialog aria-labelledby="debt-voucher-hold-title">
+            <h4 class="h6" id="debt-voucher-hold-title">Khoanh nợ chưa thanh toán</h4>
+            <p class="small text-muted mb-3" data-voucher-hold-context></p>
+            <form method="POST" action="{{ route('customer-debt.vouchers.debt-review') }}" class="d-grid gap-3" data-voucher-hold-form>
+                @csrf
+                @foreach($identity as $field => $value)
+                    <input type="hidden" name="{{ $field }}" value="{{ $value }}">
+                @endforeach
+                <input type="hidden" name="revision" value="{{ $voucherRegister['revision'] }}">
+                <input type="hidden" name="review_dates[]" data-voucher-hold-date>
+                <label>
+                    <span class="form-label">Số tiền khoanh (đ)</span>
+                    <input class="form-control" type="number" name="review_amount" min="1" step="1" required>
+                </label>
+                <label>
+                    <span class="form-label">Hướng xử lý</span>
+                    <select class="form-select" name="review_type" required>
+                        @foreach(\App\Services\CustomerDebtVouchers::REVIEW_TYPES as $value => $label)
+                            <option value="{{ $value }}">{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </label>
+                <label>
+                    <span class="form-label">Lý do</span>
+                    <textarea class="form-control" name="review_note" rows="2" maxlength="1000" required></textarea>
+                </label>
+                <div class="d-flex gap-2">
+                    <button class="btn btn-sm btn-warning">Xác nhận khoanh nợ</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-voucher-hold-close>Hủy</button>
+                </div>
+            </form>
+        </dialog>
         @unless($editing)
             <dialog class="border rounded shadow p-3" style="width:min(36rem, 95vw); max-height:85vh; margin:auto" data-voucher-picker aria-labelledby="debt-voucher-picker-title">
                 <div class="d-flex justify-content-between align-items-center gap-2 mb-3">

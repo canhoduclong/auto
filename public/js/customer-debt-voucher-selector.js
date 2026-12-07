@@ -25,6 +25,12 @@ document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
     const search = picker?.querySelector('[data-voucher-picker-search]');
     const results = picker?.querySelector('[data-voucher-picker-results]');
     const formatDate = date => date.split('-').reverse().join('/');
+    const holdDialog = workspace.querySelector('[data-voucher-hold-dialog]');
+    const holdForm = holdDialog?.querySelector('[data-voucher-hold-form]');
+    holdDialog?.querySelector('[data-voucher-hold-close]').addEventListener('click', () => holdDialog.close());
+    holdForm?.addEventListener('submit', () => {
+        if (form) window.history.replaceState(window.history.state, '', purchaseUrl(window.location.href));
+    });
     let pickerSource;
     let transferLimit;
     const transferForm = picker?.querySelector('[data-voucher-transfer-form]');
@@ -155,6 +161,20 @@ document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
         if (event.target.matches('[data-voucher-purchase-size]')) loadPurchases(event.target.value);
     });
     workspace.addEventListener('click', event => {
+        const hold = event.target.closest('[data-voucher-hold]');
+        if (hold) {
+            const date = hold.dataset.voucherHold;
+            const remaining = hold.dataset.remaining;
+            holdForm.reset();
+            holdForm.querySelector('[data-voucher-hold-date]').value = date;
+            holdForm.elements.review_amount.value = remaining;
+            holdForm.elements.review_amount.max = remaining;
+            holdDialog.querySelector('[data-voucher-hold-context]').textContent =
+                `Ngày mua ${formatDate(date)} · Còn phải thu ${money.format(remaining)} đ`;
+            holdDialog.showModal();
+            holdForm.elements.review_amount.focus();
+            return;
+        }
         const transferTrigger = event.target.closest('[data-voucher-transfer]');
         if (transferTrigger) {
             openTransferPicker(transferTrigger.dataset.voucherTransfer, Number(transferTrigger.dataset.paid));

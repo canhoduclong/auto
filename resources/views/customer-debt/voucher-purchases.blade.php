@@ -71,6 +71,11 @@
                                 <button type="button" class="btn btn-sm btn-link" data-voucher-transfer="{{ $day['date'] }}" data-paid="{{ $day['paid'] }}">Hoán đổi</button>
                             @endif
                         @endif
+                        @if($day['selectable'])
+                            <button type="button" class="btn btn-sm btn-outline-warning"
+                                data-voucher-hold="{{ $day['date'] }}" data-remaining="{{ $day['remaining'] }}"
+                                aria-label="Khoanh nợ ngày {{ $label }}">Khoanh nợ</button>
+                        @endif
                     </td>
                 </tr>
             @empty
