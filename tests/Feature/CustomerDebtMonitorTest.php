@@ -3625,6 +3625,36 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame('difficult', (new \App\Services\SystemCustomerDebtReportService)->rows()->firstWhere('customer_id', 1)['recovery']['status']);
     }
 
+    public function test_report_recovery_ajax_returns_the_saved_state_and_refreshes_the_filtered_table(): void
+    {
+        $sheets = $this->service([$this->entry('CRM01', 'Chị Bình')]);
+        $controller = new \App\Http\Controllers\CustomerDebtReportController;
+        $report = new \App\Services\CustomerDebtReportService;
+        $collection = new \App\Services\DebtCollectionService;
+        $recovery = new \App\Services\CustomerDebtRecoveryService;
+        $row = $controller->index($this->request([], 'accountant'), $sheets, $report, $collection)->getData()['rows']->first();
+
+        $request = $this->request([
+            'customer_id' => $row['customer_id'], 'source_key' => $row['key'],
+            'recovery_status' => 'difficult', 'recovery_note' => 'Hẹn liên lạc lại', 'recovery_version' => $row['recovery']['version'],
+        ], 'accountant');
+        $request->headers->set('Accept', 'application/json');
+        $saved = $controller->updateRecovery($request, $sheets, $recovery)->getData(true)['recovery'];
+        self::assertSame('difficult', $saved['status']);
+        self::assertSame('Hẹn liên lạc lại', $saved['note']);
+        self::assertNotSame($row['recovery']['version'], $saved['version']);
+
+        foreach (['normal' => 'Không có khách phù hợp', 'difficult' => 'Chị Bình'] as $status => $expected) {
+            $refresh = $this->request(['recovery' => $status, 'page' => 2], 'accountant');
+            $refresh->headers->set('Accept', 'application/json');
+            $refresh->headers->set('X-Debt-Report-Refresh', '1');
+            $result = $controller->index($refresh, $sheets, $report, $collection)->getData(true);
+            self::assertSame(1, $result['page']);
+            self::assertStringContainsString($expected, $result['table']);
+            self::assertStringContainsString('Tổng hợp danh sách khách đang lọc', $result['summary']);
+        }
+    }
+
     public function test_system_response_endpoint_rejects_a_sheet_reminder_id(): void
     {
         $this->collectionClock('2026-11-13 12:00:00');

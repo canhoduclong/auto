@@ -38,7 +38,9 @@
         input.setCustomValidity(Number.isNaN(value) ? 'Nhập số tiền nguyên hợp lệ, ví dụ 10.000.000.' : '');
         document.getElementById('debt-balance-delta').textContent = Number.isNaN(value) ? '—' : money(value - current);
     };
-    document.querySelectorAll('.debt-balance-button').forEach(button => button.addEventListener('click', () => {
+    document.addEventListener('click', event => {
+        const button = event.target.closest('.debt-balance-button');
+        if (!button) return;
         form.reset(); error.hidden = true;
         current = Number(button.dataset.balance);
         form.elements.source_key.value = button.dataset.key;
@@ -49,7 +51,7 @@
         document.getElementById('debt-balance-current').textContent = money(current);
         input.value = new Intl.NumberFormat('vi-VN').format(current);
         preview(); dialog.showModal(); input.focus(); input.select();
-    }));
+    });
     input.addEventListener('input', preview);
     close.addEventListener('click', () => dialog.close());
     dialog.addEventListener('cancel', event => { if (save.disabled) event.preventDefault(); });

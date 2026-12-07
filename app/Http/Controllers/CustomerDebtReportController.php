@@ -184,7 +184,25 @@ class CustomerDebtReportController extends Controller
             ])->values();
         $perPage = (int) ($data['per_page'] ?? 30);
         $page = (int) ($data['page'] ?? 1);
+        $refresh = $request->expectsJson() && $request->header('X-Debt-Report-Refresh') === '1';
+        if ($refresh) {
+            $page = min($page, max(1, (int) ceil($visible->count() / $perPage)));
+        }
         $rows = new \Illuminate\Pagination\LengthAwarePaginator($visible->forPage($page, $perPage)->values(), $visible->count(), $perPage, $page, ['path' => $request->url(), 'query' => $request->except('page')]);
+
+        if ($refresh) {
+            $canManageReport = true;
+            $table = view('customer-debt.report-table', compact('rows', 'hasPeriodFilter', 'hasTrackingDateFilter', 'reportSource', 'sortColumns', 'sortOrder', 'canManageReport') + ['customSort' => (bool) $customSort])->render();
+
+            return response()->json([
+                'table' => $table,
+                'summary' => view('customer-debt.report-summary', compact('summary', 'period', 'reportSource'))->render(),
+                'reminded' => $remindedCopyRows,
+                'from' => $hasPeriodFilter ? Carbon::parse($period['from'])->format('d/m') : '',
+                'to' => $hasPeriodFilter ? Carbon::parse($period['to'])->format('d/m') : '',
+                'page' => $page,
+            ])->header('Cache-Control', 'no-store');
+        }
 
         $pendingGoogleUpdate = $reportSource === 'sheet' && $request->user()->canManageCustomerDebt()
             ? $sheets->pendingGoogleRows($snapshot)
@@ -269,12 +287,18 @@ class CustomerDebtReportController extends Controller
     {
         $this->authorizeDebtManagement($request);
         $data = $request->validate($this->targetRules() + ['recovery_status' => ['required', Rule::in(array_keys(\App\Services\CustomerDebtRecoveryService::LABELS))], 'recovery_note' => 'nullable|string|max:1000', 'recovery_version' => 'required|string|size:64']);
-        Cache::lock('customer-debt-load', 60)->block(5, function () use ($request, $sheets, $recovery, $data) {
+        $updated = Cache::lock('customer-debt-load', 60)->block(5, function () use ($request, $sheets, $recovery, $data) {
             [$row] = $this->resolveRow($request, $sheets);
             $recovery->save($row, $data, $request->user());
+
+            return $request->expectsJson() ? $recovery->effective($row, $recovery->records()) : null;
         });
 
-        return back()->with('success', 'Đã cập nhật khả năng thu hồi.');
+        $message = 'Đã cập nhật khả năng thu hồi.';
+
+        return $request->expectsJson()
+            ? response()->json(['message' => $message, 'recovery' => $updated])
+            : back()->with('success', $message);
     }
 
     public function respond(Request $request, CustomerDebtSheetService $sheets, DebtCollectionService $collections)

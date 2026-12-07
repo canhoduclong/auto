@@ -12,7 +12,9 @@
     };
     form.elements.payment_mode.addEventListener('change', updateSchedule);
     form.elements.cycle_type.addEventListener('change', updateSchedule);
-    document.querySelectorAll('.debt-policy-button').forEach(button => button.addEventListener('click', () => {
+    document.addEventListener('click', event => {
+        const button = event.target.closest('.debt-policy-button');
+        if (!button) return;
         form.action = button.dataset.policyAction || defaultAction;
         document.getElementById('debt-policy-key').value = button.dataset.key || '';
         document.getElementById('debt-policy-version').value = button.dataset.version;
@@ -32,6 +34,6 @@
         form.elements.cycle_monthday.value = button.dataset.payMonthday;
         updateSchedule();
         dialog.showModal();
-    }));
+    });
     document.getElementById('debt-policy-close').addEventListener('click', () => dialog.close());
 })();

@@ -87,7 +87,9 @@
     if (scope) { scope.addEventListener('change', toggleDates); toggleDates(); }
     document.querySelectorAll('[data-report-sheet-refresh]').forEach(form=>form.addEventListener('submit',()=>{const button=form.querySelector('button');button.disabled=true;button.textContent='Đang cập nhật…';}));
     document.addEventListener('click',event=>document.querySelectorAll('.collection-more[open]').forEach(menu=>{if(!menu.contains(event.target)||(event.target.closest('button,a')&&!event.target.closest('[data-collection-priority]')))menu.open=false;}));
-    document.querySelectorAll('[data-collection-priority]').forEach(form=>form.addEventListener('submit',async event=>{
+    document.addEventListener('submit',async event=>{
+        const form=event.target;
+        if(!form.matches('[data-collection-priority]'))return;
         event.preventDefault();
         if(!event.submitter || form.dataset.saving==='1')return;
         const data=new FormData(form);data.set('stars',event.submitter.value);
@@ -99,7 +101,7 @@
             if(!response.ok)throw new Error(Object.values(result.errors||{}).flat()[0]||result.message||'Không lưu được mức ưu tiên.');
             const url=new URL(window.location.href);url.searchParams.set('page','1');url.hash='';window.location.assign(url);
         }catch(error){status.textContent=error.message;form.dataset.saving='0';buttons.forEach(button=>button.disabled=false);}
-    }));
+    });
     const money=value=>new Intl.NumberFormat('vi-VN').format(value);
     const parse=value=>{const text=value.trim().replace(/\s/g,'');if(!/^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(text))return NaN;const number=Number(text.replace(/\./g,''));return Number.isSafeInteger(number)&&number>0&&number<=999999999999999?number:NaN;};
     const send=async(url,data)=>{
@@ -115,7 +117,8 @@
     }
     const bulk=document.querySelector('[data-collection-bulk]');
     if(bulk){
-        const boxes=[...document.querySelectorAll('[data-collection-select]:not(:disabled)')];
+        const getBoxes=()=>[...document.querySelectorAll('[data-collection-select]:not(:disabled)')];
+        let boxes=getBoxes();
         const all=document.querySelector('[data-collection-select-all]'),copy=bulk.querySelector('[data-bulk-copy]'),remindSelected=bulk.querySelector('[data-bulk-remind]'),status=bulk.querySelector('[data-bulk-status]');
         const copyReminded=bulk.querySelector('[data-copy-reminded]');
         const closePeriodic=bulk.querySelector('[data-bulk-close-periodic]');
@@ -138,7 +141,15 @@
         };
         const daysLabel=value=>value===''?'Chưa rõ':Number(value)===0?'Hôm nay':Number(value)===1?'Hôm qua':`${value} ngày`;
         const lastPaymentDaysLabel=value=>value===''?'Chưa thanh toán':`${value} ngày`;
-        boxes.forEach(box=>box.addEventListener('change',update));
+        document.addEventListener('change',event=>{
+            if(event.target.matches('[data-collection-select]'))update();
+        });
+        document.addEventListener('debt-report-refreshed',event=>{
+            boxes=getBoxes();
+            reminded.clear();
+            for(const row of event.detail)reminded.set(row.key,row);
+            update();
+        });
         closePeriodic?.addEventListener('click',()=>{
             const targets=selected();
             if(!targets.length)return;
@@ -248,14 +259,93 @@
         });
         update();
     }
+    const recoveryDialog=document.getElementById('debt-recovery-dialog');
+    if(bulk&&recoveryDialog){
+        const form=recoveryDialog.querySelector('form');
+        const save=form.querySelector('[type=submit]');
+        const close=form.querySelector('[data-recovery-close]');
+        const error=form.querySelector('[data-recovery-error]');
+        const status=bulk.querySelector('[data-bulk-status]');
+        const rowIdentity=box=>box.dataset.customer?('customer_'+box.dataset.customer):('source_'+box.dataset.key);
+
+        async function refreshRecoveryReport(){
+            const url=new URL(window.location.href);
+            const response=await fetch(url,{headers:{Accept:'application/json','X-Debt-Report-Refresh':'1'},cache:'no-store'});
+            if(!response.ok)throw new Error();
+            const result=await response.json();
+            const selected=new Set([...document.querySelectorAll('[data-collection-select]:checked')].map(rowIdentity));
+            const table=document.querySelector('[data-report-table]');
+            const template=document.createElement('template');
+            template.innerHTML=result.table;
+            const nextTable=template.content.querySelector('[data-report-table]');
+            template.innerHTML=result.summary;
+            const nextSummary=template.content.querySelector('[data-report-summary]');
+            if(!nextTable||!nextSummary)throw new Error();
+            nextTable.querySelectorAll('[data-collection-select]:not(:disabled)').forEach(box=>{box.checked=selected.has(rowIdentity(box));});
+            const scrollX=table.querySelector('.table-responsive').scrollLeft;
+            const scrollY=window.scrollY;
+            table.replaceWith(nextTable);
+            document.querySelector('[data-report-summary]').replaceWith(nextSummary);
+            nextTable.querySelector('.table-responsive').scrollLeft=scrollX;
+            window.scrollTo({top:scrollY,behavior:'instant'});
+            if(Number(url.searchParams.get('page')||1)!==result.page){
+                url.searchParams.set('page',result.page);
+                window.history.replaceState(window.history.state,'',url);
+            }
+            bulk.dataset.from=result.from;
+            bulk.dataset.to=result.to;
+            document.dispatchEvent(new CustomEvent('debt-report-refreshed',{detail:result.reminded}));
+        }
+
+        recoveryDialog.addEventListener('cancel',event=>{if(save.disabled)event.preventDefault();});
+        form.addEventListener('submit',async event=>{
+            event.preventDefault();
+            if(save.disabled)return;
+            save.disabled=true;
+            close.disabled=true;
+            error.hidden=true;
+            try{
+                const result=await send(form.action,new FormData(form));
+                const recovery=result.recovery;
+                const customer=form.elements.customer_id.value;
+                const key=form.elements.source_key.value;
+                const buttons=[...document.querySelectorAll('[data-report-table] .debt-recovery-button')]
+                    .filter(button=>customer?button.dataset.customer===customer:button.dataset.key===key);
+                for(const button of buttons){
+                    Object.assign(button.dataset,{status:recovery.status,note:recovery.note,version:recovery.version});
+                    const badge=button.closest('tr').querySelector('[data-recovery-badge]');
+                    badge.textContent=recovery.label;
+                    badge.classList.toggle('d-none',recovery.status==='normal');
+                }
+                recoveryDialog.close();
+                status.textContent=result.message;
+
+                if(bulk.dataset.recoveryFilter!=='all'&&bulk.dataset.recoveryFilter!==recovery.status){
+                    try{await refreshRecoveryReport();}
+                    catch(_){
+                        status.textContent=result.message+' Chưa làm mới được danh sách. Vui lòng tải lại báo cáo.';
+                    }
+                }
+            }catch(failure){
+                error.textContent=failure.message;
+                error.hidden=false;
+            }finally{
+                save.disabled=false;
+                close.disabled=false;
+            }
+        });
+    }
+
     const remind=document.getElementById('collection-remind-dialog'),remindForm=remind.querySelector('form'),remindSave=remindForm.querySelector('[type=submit]'),remindClose=remind.querySelector('[data-collection-close]'),remindError=remind.querySelector('[role=alert]');
-    document.querySelectorAll('.collection-remind').forEach(button=>button.addEventListener('click',()=>{
+    document.addEventListener('click',event=>{
+        const button=event.target.closest('.collection-remind');
+        if(!button)return;
         remindForm.reset();remindError.hidden=true;
         remindForm.elements.report_source.value=button.dataset.reportSource||'sheet';remindForm.elements.source_key.value=button.dataset.key;remindForm.elements.customer_id.value=button.dataset.customer;remindForm.elements.request_id.value=button.dataset.requestId;
         remindForm.elements.note.value = button.dataset.reminderNote || '';
         remindForm.elements.target_amount.value=money(Number(button.dataset.balance));remindForm.elements.target_amount.setCustomValidity('');
         remind.querySelector('[data-collection-name]').textContent=button.dataset.name;remind.showModal();
-    }));
+    });
     remindClose.addEventListener('click',()=>remind.close());remind.addEventListener('cancel',event=>{if(remindSave.disabled)event.preventDefault();});
     remindForm.elements.target_amount.addEventListener('input',()=>remindForm.elements.target_amount.setCustomValidity(''));
     remindForm.addEventListener('submit',async event=>{
@@ -274,10 +364,12 @@
         try{const response=await fetch(url,{signal:abort.signal,headers:{Accept:'application/json'}});const result=await response.json();if(!response.ok)throw new Error(result.message||'Không tải được lịch sử.');if(current!==sequence||!history.open)return;historyContent.innerHTML=result.html;}
         catch(failure){if(failure.name!=='AbortError'&&current===sequence){historyContent.textContent='';historyError.textContent=failure.message;historyError.hidden=false;}}
     };
-    document.querySelectorAll('.collection-history').forEach(button=>button.addEventListener('click',()=>{
+    document.addEventListener('click',event=>{
+        const button=event.target.closest('.collection-history');
+        if(!button)return;
         const url=new URL(history.dataset.url,window.location.origin);url.searchParams.set('report_source',button.dataset.reportSource||history.dataset.reportSource||'sheet');if(button.dataset.key)url.searchParams.set('source_key',button.dataset.key);if(button.dataset.customer)url.searchParams.set('customer_id',button.dataset.customer);
         historyDirty=false;history.querySelector('[data-history-name]').textContent=button.dataset.name;history.showModal();loadHistory(url.toString());
-    }));
+    });
     historyClose.addEventListener('click',()=>history.close());history.addEventListener('cancel',event=>{if(historyBusy)event.preventDefault();});
     history.addEventListener('close',()=>{if(abort)abort.abort();sequence++;if(historyDirty)window.location.reload();});
     historyContent.addEventListener('click',event=>{const link=event.target.closest('[data-history-pagination] a');if(!link)return;event.preventDefault();if(!historyBusy)loadHistory(link.href);});
