@@ -2757,6 +2757,9 @@ class WarehouseDashboardController extends Controller
             'row' => $order->sale_changes_pending->isEmpty() ? '' : view('warehouse.orders._sale_change_row', [
                 'changedOrder' => $order, 'canSelectSaleChange' => true,
             ])->render(),
+            'confirmed_row' => view('warehouse.orders._sale_change_row', [
+                'changedOrder' => $order, 'displayedSaleChanges' => $order->sale_changes_acknowledged,
+            ])->render(),
             'banner' => view('warehouse.orders._sale_change_banner', ['order' => $order, 'orderCardReadonly' => false])->render(),
         ])->values();
 

@@ -6,7 +6,7 @@
             && ($saleChangeActor->hasRole('admin') || $saleChangeWarehouse > 0);
     @endphp
     <div class="card border-warning mb-3">
-        <div class="card-header bg-warning-subtle fw-bold">Thay đổi từ sale — chờ xác nhận</div>
+        <div class="card-header bg-warning-subtle fw-bold" id="warehouse-sale-change-pending-title">Thay đổi từ sale — chờ xác nhận</div>
         @if($showSaleChangeSelection)
             <form id="warehouse-sale-change-form"
                 action="{{ route('warehouse.orders.confirm-selected-sale-changes') }}" method="POST">

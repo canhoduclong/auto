@@ -1,4 +1,4 @@
-<tr data-sale-change-order="{{ $changedOrder->id }}">
+<tr data-sale-change-order="{{ $changedOrder->id }}" data-sequence="{{ $changedOrder->daily_sequence }}">
     @if(isset($canSelectSaleChange))
         <td>
             @if($canSelectSaleChange)
@@ -12,7 +12,7 @@
     <td>{{ $changedOrder->customer?->name ?? '—' }}</td>
     <td>
         <a href="#order-card-{{ $changedOrder->id }}" onclick="event.preventDefault(); document.getElementById('order-card-{{ $changedOrder->id }}')?.scrollIntoView({behavior: 'smooth', block: 'start'});">
-            @foreach($changedOrder->sale_changes_pending as $change)
+            @foreach($displayedSaleChanges ?? $changedOrder->sale_changes_pending as $change)
                 <span class="d-block">{{ $change->user?->name ?? 'Sale' }} · {{ $change->created_at->format('d/m H:i') }}: {{ $change->note }}</span>
             @endforeach
         </a>

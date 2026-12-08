@@ -1,6 +1,10 @@
         const saleChangeForm = document.getElementById('warehouse-sale-change-form');
         if (saleChangeForm) {
             const table = document.getElementById('warehouse-sale-change-table');
+            const pendingTitle = document.getElementById('warehouse-sale-change-pending-title');
+            const confirmedPanel = document.getElementById('warehouse-sale-change-confirmed');
+            const confirmedRows = confirmedPanel.querySelector('tbody');
+            const confirmedCount = confirmedPanel.querySelector('[data-confirmed-count]');
             const checkAll = document.getElementById('warehouse-sale-change-all');
             const submit = saleChangeForm.querySelector('[type="submit"]');
             const spinner = submit.querySelector('.spinner-border');
@@ -21,6 +25,7 @@
                 count.textContent = `Đã chọn ${selected} đơn`;
                 saleChangeForm.hidden = available.length === 0;
                 table.hidden = table.querySelector('tbody tr') === null;
+                pendingTitle.hidden = table.hidden;
             }
 
             function showSaleChangeResult(message, tone) {
@@ -65,6 +70,14 @@
                         if (update.pending) row?.insertAdjacentHTML('beforebegin', update.row);
                         row?.remove();
 
+                        const confirmedRow = confirmedRows.querySelector(`[data-sale-change-order="${update.id}"]`);
+                        if (confirmedRow) {
+                            confirmedRow.insertAdjacentHTML('beforebegin', update.confirmed_row);
+                            confirmedRow.remove();
+                        } else {
+                            confirmedRows.insertAdjacentHTML('beforeend', update.confirmed_row);
+                        }
+
                         const card = document.getElementById(`order-card-${update.id}`)?.querySelector('.js-order-card');
                         if (card) {
                             card.classList.toggle('sale-change-pending', update.pending);
@@ -73,6 +86,11 @@
                             card.insertAdjacentHTML('afterbegin', update.banner);
                         }
                     }
+                    const acknowledged = Array.from(confirmedRows.rows);
+                    acknowledged.sort((a, b) => Number(a.dataset.sequence) - Number(b.dataset.sequence));
+                    confirmedRows.append(...acknowledged);
+                    confirmedCount.textContent = acknowledged.length;
+                    confirmedPanel.hidden = acknowledged.length === 0;
                     showSaleChangeResult(payload.message, payload.skipped ? 'warning' : 'success');
                 } catch (error) {
                     showSaleChangeResult(error.message || 'Không thể xác nhận thay đổi.', 'danger');

@@ -79,6 +79,7 @@ class WarehouseSaleChangeService
                 ->max(fn ($history) => (int) $history->schedule_snapshot_hash) ?? 0;
             $pending = $changes->filter(fn ($history) => $history->id > $through)->values();
             $order->setAttribute('sale_changes_pending', $pending);
+            $order->setAttribute('sale_changes_acknowledged', $changes->filter(fn ($history) => $history->id <= $through)->values());
             $order->setAttribute('sale_changes_latest_id', (int) ($changes->last()?->id ?? 0));
             $order->setAttribute('sale_changes_confirmed', $changes->isNotEmpty() && $pending->isEmpty());
         }

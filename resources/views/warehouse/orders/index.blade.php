@@ -1522,6 +1522,7 @@
 
     @php $saleChangedOrders = $orders->filter(fn ($entry) => collect($entry->sale_changes_pending)->isNotEmpty())->sortBy('daily_sequence'); @endphp
     @include('warehouse.orders._sale_change_list')
+    @include('warehouse.orders._sale_change_confirmed_list')
 
     @php
         $orderedPackingList = $unpackedOrders->values()
