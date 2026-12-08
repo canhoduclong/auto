@@ -4,6 +4,8 @@
             const checkAll = document.getElementById('warehouse-overdue-all');
             const submit = overdueForm.querySelector('[type="submit"]');
             const result = document.getElementById('warehouse-overdue-result');
+            const spinner = submit.querySelector('[data-overdue-spinner]');
+            const submitLabel = submit.querySelector('[data-overdue-submit-label]');
             const checkboxes = () => Array.from(rows.querySelectorAll('input[type="checkbox"]'));
             let saving = false;
 
@@ -23,7 +25,7 @@
 
             function showOverdueResult(message, tone) {
                 result.textContent = message;
-                result.className = `alert alert-${tone} mt-3 mb-0`;
+                result.className = `alert alert-${tone} mx-3 mt-2 mb-2`;
                 result.hidden = false;
             }
 
@@ -94,7 +96,10 @@
 
                 const body = new FormData(overdueForm);
                 saving = true;
-                result.hidden = true;
+                spinner.hidden = false;
+                submitLabel.textContent = 'Đang lưu…';
+                const selectedCount = body.getAll('order_ids[]').length;
+                showOverdueResult(`Đang cho phép ${selectedCount} đơn tiếp tục giao…`, 'info');
                 updateOverdueSelection();
 
                 try {
@@ -108,10 +113,12 @@
 
                     const resumed = new Set(payload.resumed_ids.map(String));
                     checkboxes().filter(box => resumed.has(box.value)).forEach(box => box.closest('label').remove());
-                    showOverdueResult(payload.message, payload.skipped_count ? 'warning' : 'success');
+                    submitLabel.textContent = 'Đang làm mới…';
+                    showOverdueResult(payload.message + ' Đang cập nhật danh sách…', 'info');
 
                     try {
                         await refreshOverdueOrders(payload.resumed_ids);
+                        showOverdueResult(payload.message, payload.skipped_count ? 'warning' : 'success');
                     } catch {
                         showOverdueResult(payload.message + ' Danh sách trên màn hình chưa đồng bộ. Hãy tải lại khi thuận tiện.', 'warning');
                     }
@@ -119,6 +126,8 @@
                     showOverdueResult(error.message || 'Không thể cập nhật đơn giao trễ.', 'danger');
                 } finally {
                     saving = false;
+                    spinner.hidden = true;
+                    submitLabel.textContent = 'Cho phép tiếp tục giao';
                     updateOverdueSelection();
                 }
             });
