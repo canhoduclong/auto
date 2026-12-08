@@ -30,6 +30,7 @@ use App\Models\WarehouseInventoryTransferItem;
 use App\Models\WarehouseTransfer;
 use App\Notifications\WarehouseOrderAdjustmentRequested;
 use App\Services\ProductCuttingService;
+use App\Services\ShipperAssignmentService;
 use App\Services\WarehouseInventorySummaryService;
 use App\Services\WarehouseOrderAdjustmentService;
 use Carbon\Carbon;
@@ -1007,6 +1008,25 @@ class WarehouseDashboardController extends Controller
     /**
      * List orders awaiting packing or currently being packed.
      */
+    public function resumeOverdueDelivery(Request $request, Order $order, ShipperAssignmentService $shipperAssignments)
+    {
+        $user = $request->user();
+        $admin = $user->isAdmin();
+        abort_unless($admin || $user->hasRole('warehouse'), 403);
+
+        try {
+            $status = $shipperAssignments->resumeOverdueOrder(
+                $order->id, $user->id, $admin ? 'admin' : 'warehouse', $admin ? null : (int) $user->warehouse_id,
+            );
+        } catch (\RuntimeException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        $stage = Order::statusOptions()[$status] ?? $status;
+
+        return back()->with('success', 'Đã cho phép giao hàng tiếp. Đơn quay lại công đoạn '.$stage.'.');
+    }
+
     public function orders(Request $request)
     {
         // Auto-cancel overdue orders before loading the page

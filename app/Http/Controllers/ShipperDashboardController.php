@@ -2304,66 +2304,8 @@ class ShipperDashboardController extends Controller
 
         $this->applyDefaultShipperAssignmentsForDate($selectedDate);
 
-        $archivedPlannedOrderIds = $this->archivedPlannedOrderIdsForDate($selectedDate);
-        $ordersQuery = Order::with([
-            'customer.defaultShipper',
-            'customer.truckStation',
-            'customer.truckRoute.stops.station',
-            'items.product',
-            'items.variant.product',
-            'shipper',
-            'user',
-            'warehouse',
-            'warehouseTransfers' => fn ($query) => $query
-                ->with(['sourceWarehouse:id,name', 'targetWarehouse:id,name', 'shipper:id,name'])
-                ->orderByDesc('created_at')
-                ->orderByDesc('id'),
-            'histories' => fn ($query) => $query
-                ->whereIn('action', [
-                    'start_packing',
-                    'complete_packing',
-                    'shipper_pickup_warehouse_transfer',
-                    'shipper_deliver_warehouse_transfer',
-                    'warehouse_transfer_received',
-                    'undo_start_packing',
-                    'shipper_accepted',
-                    'shipper_pickup',
-                    'shipper_start_shipping',
-                    'mobile_update_delivery_status',
-                    'mobile_complete_delivery',
-                    ...$this->customerDeliveryCompletionActions(),
-                ])
-                ->with('user.warehouse:id,name')
-                ->orderByDesc('created_at')
-                ->orderByDesc('id'),
-        ])
-            ->where(function ($query) use ($archivedPlannedOrderIds): void {
-                $query->where(fn ($eligible) => $this->constrainAssignmentStatuses($eligible));
-                if ($archivedPlannedOrderIds !== []) {
-                    $query->orWhereIn('orders.id', $archivedPlannedOrderIds);
-                }
-            })
-            // Màn hình điều phối là sổ theo ngày tạo đơn. Không dùng
-            // forWorkflowDate() tại đây vì scope đó cố ý kéo các đơn ngoại lệ
-            // được khôi phục từ ngày cũ vào luồng vận hành hôm nay.
-            ->where(function ($dateQuery) use ($selectedDate, $archivedPlannedOrderIds): void {
-                $dateQuery->whereDate('orders.created_at', $selectedDate);
-                if ($archivedPlannedOrderIds !== []) {
-                    $dateQuery->orWhereIn('orders.id', $archivedPlannedOrderIds);
-                }
-            })
-            ->orderByRaw("CASE WHEN delivery_time IS NULL OR delivery_time = '' THEN 1 ELSE 0 END")
-            ->orderBy('delivery_time', 'asc')
-            ->orderByRaw('CASE WHEN daily_sequence IS NULL THEN 1 ELSE 0 END')
-            ->orderBy('daily_sequence', 'asc')
-            ->orderBy('created_at', 'asc');
-
-        if ($selectedWarehouseId > 0) {
-            $matchingIds = (clone $ordersQuery)->get()->filter(
-                fn ($order) => $this->resolveAssignmentOriginWarehouse($order)?->id === $selectedWarehouseId
-            )->modelKeys();
-            $ordersQuery->whereIn('orders.id', $matchingIds);
-        }
+        $ordersQuery = $this->assignmentOrdersForDate($selectedDate, $selectedWarehouseId);
+        $overdueOrdersCount = (clone $ordersQuery)->where('orders.status', Order::STATUS_OVERDUE_DELIVERY)->whereNull('orders.trash_at')->count();
 
         $assignedOrdersCount = (clone $ordersQuery)->whereNotNull('shipper_id')->count();
         $unassignedOrdersCount = (clone $ordersQuery)->whereNull('shipper_id')->count();
@@ -2437,6 +2379,7 @@ class ShipperDashboardController extends Controller
             'assignedOrdersCount',
             'unassignedOrdersCount',
             'totalOrdersCount',
+            'overdueOrdersCount',
             'shipperScheduleStatuses',
             'shipperScheduleConfirmedAt',
             'shipperScheduleChanges',
@@ -2445,6 +2388,76 @@ class ShipperDashboardController extends Controller
             'historyCount',
             'activeDispatch'
         ));
+    }
+
+    private function assignmentOrdersForDate(string $selectedDate, int $selectedWarehouseId, bool $onlyOverdue = false)
+    {
+        $archivedPlannedOrderIds = $this->archivedPlannedOrderIdsForDate($selectedDate);
+        $ordersQuery = Order::with([
+            'customer.defaultShipper',
+            'customer.truckStation',
+            'customer.truckRoute.stops.station',
+            'items.product',
+            'items.variant.product',
+            'shipper',
+            'user',
+            'warehouse',
+            'warehouseTransfers' => fn ($query) => $query
+                ->with(['sourceWarehouse:id,name', 'targetWarehouse:id,name', 'shipper:id,name'])
+                ->orderByDesc('created_at')
+                ->orderByDesc('id'),
+            'histories' => fn ($query) => $query
+                ->whereIn('action', [
+                    'start_packing',
+                    'complete_packing',
+                    'shipper_pickup_warehouse_transfer',
+                    'shipper_deliver_warehouse_transfer',
+                    'warehouse_transfer_received',
+                    'undo_start_packing',
+                    'shipper_accepted',
+                    'shipper_pickup',
+                    'shipper_start_shipping',
+                    'mobile_update_delivery_status',
+                    'mobile_complete_delivery',
+                    ...$this->customerDeliveryCompletionActions(),
+                ])
+                ->with('user.warehouse:id,name')
+                ->orderByDesc('created_at')
+                ->orderByDesc('id'),
+        ])
+            ->where(function ($query) use ($archivedPlannedOrderIds): void {
+                $query->where(fn ($eligible) => $this->constrainAssignmentStatuses($eligible));
+                if ($archivedPlannedOrderIds !== []) {
+                    $query->orWhereIn('orders.id', $archivedPlannedOrderIds);
+                }
+            })
+            // Màn hình điều phối là sổ theo ngày tạo đơn. Không dùng
+            // forWorkflowDate() tại đây vì scope đó cố ý kéo các đơn ngoại lệ
+            // được khôi phục từ ngày cũ vào luồng vận hành hôm nay.
+            ->where(function ($dateQuery) use ($selectedDate, $archivedPlannedOrderIds): void {
+                $dateQuery->whereDate('orders.created_at', $selectedDate);
+                if ($archivedPlannedOrderIds !== []) {
+                    $dateQuery->orWhereIn('orders.id', $archivedPlannedOrderIds);
+                }
+            })
+            ->orderByRaw("CASE WHEN delivery_time IS NULL OR delivery_time = '' THEN 1 ELSE 0 END")
+            ->orderBy('delivery_time', 'asc')
+            ->orderByRaw('CASE WHEN daily_sequence IS NULL THEN 1 ELSE 0 END')
+            ->orderBy('daily_sequence', 'asc')
+            ->orderBy('created_at', 'asc');
+
+        if ($onlyOverdue) {
+            $ordersQuery->where('orders.status', Order::STATUS_OVERDUE_DELIVERY)->whereNull('orders.trash_at');
+        }
+
+        if ($selectedWarehouseId > 0) {
+            $matchingIds = (clone $ordersQuery)->get()->filter(
+                fn ($order) => $this->resolveAssignmentOriginWarehouse($order)?->id === $selectedWarehouseId
+            )->modelKeys();
+            $ordersQuery->whereIn('orders.id', $matchingIds);
+        }
+
+        return $ordersQuery;
     }
 
     private function attachAssignmentOriginWarehouses($orders): void
@@ -3738,6 +3751,49 @@ class ShipperDashboardController extends Controller
             $request,
             'Đã cho phép đơn #'.($order->code ?: $order->id).' tiếp tục giao từ công đoạn '.$restoredStatus.'.'
         );
+    }
+
+    public function resumeAllOverdueDeliveries(Request $request, ShipperAssignmentService $shipperAssignments)
+    {
+        $this->authorizeManagerShipper();
+        abort_unless($request->user()->hasRole(['manager_shipper', 'admin']), 403);
+        $filters = $request->validate([
+            'date' => ['required', 'date_format:Y-m-d'],
+            'warehouse_id' => ['nullable', 'integer', 'min:0'],
+        ]);
+        $warehouseId = (int) ($filters['warehouse_id'] ?? 0);
+        $actor = $request->user();
+
+        [$resumed, $skipped] = DB::transaction(function () use ($filters, $warehouseId, $actor, $shipperAssignments) {
+            $orders = $this->assignmentOrdersForDate($filters['date'], $warehouseId, onlyOverdue: true)
+                ->reorder('orders.id')->lockForUpdate()->get();
+            $resumed = 0;
+            $skipped = [];
+            foreach ($orders as $order) {
+                if ($warehouseId > 0 && (int) $this->resolveAssignmentOriginWarehouse($order)?->id !== $warehouseId) {
+                    continue;
+                }
+                try {
+                    $shipperAssignments->resumeOverdueOrder($order->id, $actor->id, $actor->isAdmin() ? 'admin' : 'manager_shipper');
+                    $resumed++;
+                } catch (\Illuminate\Database\QueryException $failure) {
+                    throw $failure;
+                } catch (\RuntimeException) {
+                    $skipped[] = $order->code ?: '#'.$order->id;
+                }
+            }
+
+            return [$resumed, $skipped];
+        }, 3);
+
+        $message = $resumed > 0 ? "Đã cho phép {$resumed} đơn giao hàng tiếp." : 'Chưa có đơn nào được chuyển công đoạn.';
+        if ($skipped !== []) {
+            $message .= ' Chưa xử lý được '.count($skipped).' đơn: '.implode(', ', $skipped).'.';
+        } elseif ($resumed === 0) {
+            $message = 'Không còn đơn giao trễ trong bộ lọc này.';
+        }
+
+        return $this->assignmentMutationResponse($request, $message);
     }
 
     private function routePlanHasChangesForShipper(string $date, array $routePlan, ?int $shipperId): bool

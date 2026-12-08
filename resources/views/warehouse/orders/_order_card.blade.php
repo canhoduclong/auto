@@ -1117,6 +1117,13 @@
                             @endphp
                             @if($order->status === \App\Models\Order::STATUS_OVERDUE_DELIVERY)
                                 <span class="badge bg-danger">Đã quá giờ giao hàng</span>
+                                @if(!$orderCardReadonly && !$isPackageOrderLayout && (auth()->user()->isAdmin() || ($currentWorkingWarehouseId > 0 && ($isUnassignedOrder || (int) $order->warehouse_id === $currentWorkingWarehouseId))))
+                                    <form method="POST" action="{{ route('warehouse.orders.resume-overdue-delivery', $order) }}" class="d-inline ms-2"
+                                        onsubmit="return confirm('Cho phép đơn này tiếp tục giao hàng?')">
+                                        @csrf
+                                        <button type="submit" class="btn btn-sm btn-outline-success">Cho phép giao hàng tiếp</button>
+                                    </form>
+                                @endif
                             @else
                             <span class="badge {{ $isNotReceived ? 'bg-secondary' : 'bg-success' }}">
                                 {{ $isNotReceived ? 'Chưa tiếp nhận' : 'Đã xử lý' }}

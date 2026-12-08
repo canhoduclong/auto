@@ -543,7 +543,7 @@
 @endpush
 
 @section('content')
-<div id="manageAssignmentsApp" data-refresh-url="{{ route('shipper.manage-assignments', ['date' => $selectedDate, 'warehouse_id' => $selectedWarehouseId]) }}">
+<div id="manageAssignmentsApp" data-refresh-url="{{ route('shipper.manage-assignments', ['date' => $selectedDate, 'warehouse_id' => $selectedWarehouseId, 'page' => request('page')]) }}">
 <div class="row ">
     <div class="col col-md-6">
         <form method="GET" action="{{ route('shipper.manage-assignments') }}" class="d-flex gap-2 align-items-center flex-grow-1 flex-wrap">
@@ -609,6 +609,21 @@
         </form>
     </div>
 </div> 
+
+<div class="d-flex flex-wrap align-items-center gap-2 my-2">
+    <span class="badge {{ $overdueOrdersCount ? 'bg-warning text-dark' : 'bg-light text-muted' }}">
+        {{ number_format($overdueOrdersCount, 0, ',', '.') }} đơn giao trễ
+    </span>
+    @if($overdueOrdersCount > 0)
+        <form method="POST" action="{{ route('shipper.manage-assignments.resume-overdue-deliveries') }}"
+            onsubmit="return confirm('Cho phép tất cả {{ $overdueOrdersCount }} đơn giao trễ trong bộ lọc hiện tại tiếp tục giao hàng?')">
+            @csrf
+            <input type="hidden" name="date" value="{{ $selectedDate }}">
+            <input type="hidden" name="warehouse_id" value="{{ $selectedWarehouseId }}">
+            <button type="submit" class="btn btn-sm btn-outline-warning">Cho phép tất cả</button>
+        </form>
+    @endif
+</div>
 
 @php
     $formatAssignmentQuantity = function ($value) {
@@ -2012,7 +2027,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     document.addEventListener('submit', async function (event) {
         const form = event.target;
-        if (!form.closest(appSelector) || form.method.toLowerCase() === 'get') return;
+        if (event.defaultPrevented || !form.closest(appSelector) || form.method.toLowerCase() === 'get') return;
         if (form.classList.contains('js-shipping-fee-form')) {
             event.preventDefault();
             saveOrderShippingFee(form.querySelector('.js-save-order-shipping-fee'));

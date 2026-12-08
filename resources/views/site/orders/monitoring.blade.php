@@ -2505,6 +2505,9 @@
                                 @endif
 
                                 @if($isEditable)
+                                    @php
+                                        $canEditOrderDiscount = !in_array($order->status, [\App\Models\Order::STATUS_PACKED, \App\Models\Order::STATUS_READY_TO_SHIP], true);
+                                    @endphp
                                     <div class="collapse monitor-inline-edit" id="monitorEdit{{ $order->id }}">
                                         <form method="POST" action="{{ route('site.orders.update', $order) }}" class="monitor-inline-edit-form" data-monitor-edit-form>
                                             @csrf
@@ -2698,7 +2701,10 @@
                                             <div class="monitor-inline-edit-actions">
                                                 <div class="monitor-inline-edit-action-group">
                                                     <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="collapse" data-bs-target="#monitorEditProducts{{ $order->id }}" aria-expanded="false" aria-controls="monitorEditProducts{{ $order->id }}"><i class="bi bi-plus-circle me-1"></i>Thêm sản phẩm</button>
-                                                    <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="collapse" data-bs-target="#monitorEditDiscount{{ $order->id }}">Chiết khấu</button>
+                                                    @if($canEditOrderDiscount)
+                                                        <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="collapse" data-bs-target="#monitorEditDiscount{{ $order->id }}" aria-expanded="false" aria-controls="monitorEditDiscount{{ $order->id }}">Chiết khấu</button>
+                                                        <button type="button" class="btn btn-sm btn-outline-danger monitor-edit-discount-clear" @disabled((float) $order->order_discount <= 0)>Xóa chiết khấu</button>
+                                                    @endif
                                                     <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="collapse" data-bs-target="#monitorEditFees{{ $order->id }}" aria-expanded="false" aria-controls="monitorEditFees{{ $order->id }}"><i class="bi bi-plus-circle me-1"></i>Chi phí khác</button>
                                                 </div>
                                                 <div class="monitor-inline-edit-action-group">
@@ -3630,6 +3636,8 @@ document.addEventListener('click', async event => {
         form.dataset.goodsTotal=String(total);
         form.querySelector('.monitor-inline-edit-total span').textContent = money(total);
         const discount = Math.max(0, window.DiscountMoney.parse(form.elements.order_discount.value) || 0);
+        const clearDiscount = form.querySelector('.monitor-edit-discount-clear');
+        if (clearDiscount) clearDiscount.disabled = discount === 0;
         const productTotal = Math.max(0, total + (form.elements.order_discount_type.value === 'increase' ? discount : -discount));
         const vatEnabled = form.querySelector('input[type="checkbox"][name="charge_vat"]').checked;
         const shippingEnabled = form.querySelector('input[type="checkbox"][name="collect_customer_shipping_fee"]').checked;
@@ -3914,10 +3922,18 @@ document.addEventListener('click', async event => {
     });
 
     document.addEventListener('click', event => {
-        const button=event.target.closest('.monitor-edit-discount-all');if(!button)return;
-        const form=button.closest('[data-monitor-edit-form]');updateInlineEditTotals(form);
-        form.elements.order_discount.value=window.DiscountMoney.format(Number(form.dataset.goodsTotal));
-        form.elements.order_discount_type.value='decrease';updateInlineEditTotals(form);
+        const button = event.target.closest('.monitor-edit-discount-all, .monitor-edit-discount-clear');
+        if (!button) return;
+
+        const form = button.closest('[data-monitor-edit-form]');
+        if (button.matches('.monitor-edit-discount-clear')) {
+            form.elements.order_discount.value = '0';
+        } else {
+            updateInlineEditTotals(form);
+            form.elements.order_discount.value = window.DiscountMoney.format(Number(form.dataset.goodsTotal));
+        }
+        form.elements.order_discount_type.value = 'decrease';
+        updateInlineEditTotals(form);
     });
     document.addEventListener('input', event => {
         if (!event.target.matches('[data-monitor-edit-form] .monitor-edit-quantity, [data-monitor-edit-form] .monitor-edit-weight, [data-monitor-edit-form] .monitor-edit-fee')) return;

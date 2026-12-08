@@ -8,14 +8,19 @@ use App\Models\User;
 use App\Models\WarehouseTransfer;
 use App\Notifications\ShipperDeliveryScheduleUpdated;
 use Carbon\Carbon;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 
 class ShipperAssignmentService
 {
-    public function resumeOverdueOrder(int $orderId, ?int $actorId, string $actorRole = 'admin'): string
+    public function resumeOverdueOrder(int $orderId, ?int $actorId, string $actorRole = 'admin', ?int $warehouseId = null): string
     {
-        return DB::transaction(function () use ($orderId, $actorId, $actorRole): string {
+        return DB::transaction(function () use ($orderId, $actorId, $actorRole, $warehouseId): string {
             $order = Order::query()->lockForUpdate()->findOrFail($orderId);
+            $assignedWarehouseId = (int) $order->warehouse_id;
+            if ($warehouseId !== null && ($warehouseId <= 0 || ($assignedWarehouseId > 0 && $assignedWarehouseId !== $warehouseId))) {
+                throw new AuthorizationException('Đơn hàng không thuộc kho của bạn.');
+            }
 
             return $this->resumeLockedOverdueOrder($order, $actorId, $actorRole);
         });
@@ -23,7 +28,7 @@ class ShipperAssignmentService
 
     private function resumeLockedOverdueOrder(Order $order, ?int $actorId, string $actorRole): string
     {
-        if ($order->status !== Order::STATUS_OVERDUE_DELIVERY) {
+        if ($order->status !== Order::STATUS_OVERDUE_DELIVERY || $order->trash_at !== null) {
             throw new \RuntimeException('Chỉ có thể tiếp tục đơn đang ở trạng thái quá hạn giao.');
         }
 
@@ -40,7 +45,7 @@ class ShipperAssignmentService
             'role' => $actorRole,
             'status_before' => Order::STATUS_OVERDUE_DELIVERY,
             'status_after' => $previousStatus,
-            'note' => 'Admin cho phép tiếp tục xử lý đơn quá hạn giao.',
+            'note' => 'Cho phép tiếp tục xử lý đơn quá hạn giao.',
         ]);
 
         return $previousStatus;

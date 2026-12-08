@@ -470,6 +470,7 @@ Route::middleware(['auth', 'assigned'])->group(function () {
         Route::post('/cutting-batches/{batch}/complete', [WarehouseDashboardController::class, 'completeCuttingBatch'])->name('cutting-batches.complete');
         Route::post('/cutting-component-import-requests/{componentImportRequest}/receive', [WarehouseDashboardController::class, 'receiveCuttingComponentImportRequest'])->name('cutting-component-import-requests.receive');
         Route::get('/orders', [WarehouseDashboardController::class, 'orders'])->name('orders');
+        Route::post('/orders/{order}/resume-overdue-delivery', [WarehouseDashboardController::class, 'resumeOverdueDelivery'])->name('orders.resume-overdue-delivery');
         Route::post('/orders/{order}/transfer-packing-warehouse', [WarehouseDashboardController::class, 'transferPackingWarehouse'])->name('orders.transfer-packing-warehouse');
         Route::post('/orders/{order}/pull-packing-warehouse', [WarehouseDashboardController::class, 'pullPackingWarehouse'])->name('orders.pull-packing-warehouse');
         Route::post('/orders/{order}/undo-pull-packing-warehouse', [WarehouseDashboardController::class, 'undoPullPackingWarehouse'])->name('orders.undo-pull-packing-warehouse');
@@ -616,6 +617,7 @@ Route::middleware(['auth', 'assigned'])->group(function () {
         Route::middleware('role:manager_shipper,admin')->group(function () {
             Route::post('/manage-assignments/orders/{order}/transfer-completed', [ShipperDashboardController::class, 'transferCompletedOrder'])->name('manage-assignments.transfer-completed');
             Route::get('/manage-assignments', [ShipperDashboardController::class, 'manageAssignments'])->name('manage-assignments');
+            Route::post('/manage-assignments/resume-overdue-deliveries', [ShipperDashboardController::class, 'resumeAllOverdueDeliveries'])->name('manage-assignments.resume-overdue-deliveries');
             Route::get('/manage-assignments/review', [ShipperDashboardController::class, 'printReviewAssignments'])->name('manage-assignments.review.index');
             Route::post('/manage-assignments/review/print', [ShipperDashboardController::class, 'printAssignmentDocuments'])->name('manage-assignments.review.print');
             Route::get('/manage-assignments/history', [ShipperDashboardController::class, 'assignmentHistory'])->name('manage-assignments.history');
