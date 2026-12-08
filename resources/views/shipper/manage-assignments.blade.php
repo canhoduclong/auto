@@ -610,10 +610,6 @@
     </div>
 </div> 
 
-<div class="d-flex flex-wrap align-items-center gap-2 my-2">
-    @include('shared.overdue-deliveries-trigger')
-</div>
-
 @php
     $formatAssignmentQuantity = function ($value) {
         $value = (float) $value;
@@ -835,12 +831,15 @@
     <div class="assignment-routes">
         <div class="border-0 h-100">
             <div class="body">
-                <div class="d-flex justify-content-between align-items-center mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                     <div>
                         <div class="fw-bold text-dark">Shipper và đơn đã gán</div>
                         <div class="text-muted small">Các đơn đã gán được gom trong vùng lộ trình màu xám theo từng shipper.</div>
                     </div>
-                    <span class="badge bg-success rounded-pill">{{ $assignedOrdersCount }}</span>
+                    <div class="d-flex align-items-center gap-2 ms-auto">
+                        @include('shared.overdue-deliveries-trigger')
+                        <span class="badge bg-success rounded-pill">{{ $assignedOrdersCount }}</span>
+                    </div>
                 </div>
 
                 @if($assignedOrdersCount === 0)
