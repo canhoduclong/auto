@@ -718,6 +718,36 @@ class PageController extends Controller
             });
         }
 
+        if ($request->filled('payment_status')) {
+            $query->where('payment_status', $request->input('payment_status'));
+        }
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->input('status'));
+        }
+
+        $today = now()->startOfDay();
+        $dailyCounts = (clone $query)->toBase()
+            ->where('created_at', '>=', $today->copy()->subDays(6))
+            ->where('created_at', '<', $today->copy()->addDay())
+            ->selectRaw('DATE(created_at) AS order_day, COUNT(*) AS order_count')
+            ->groupByRaw('DATE(created_at)')
+            ->pluck('order_count', 'order_day');
+        $quickOrderDays = collect(range(0, 6))->map(function (int $offset) use ($today, $dailyCounts) {
+            $day = $today->copy()->subDays($offset);
+            $date = $day->toDateString();
+
+            return [
+                'date' => $date,
+                'label' => match ($offset) {
+                    0 => 'Hôm nay',
+                    1 => 'Hôm qua',
+                    default => $day->format('d/m'),
+                },
+                'count' => (int) $dailyCounts->get($date, 0),
+            ];
+        });
+
         if ($fromDate && $toDate) {
             $from = Carbon::parse($fromDate)->startOfDay();
             $to = Carbon::parse($toDate)->endOfDay();
@@ -733,19 +763,11 @@ class PageController extends Controller
             $query->whereDate('created_at', '<=', $toDate);
         }
 
-        if ($request->filled('payment_status')) {
-            $query->where('payment_status', $request->input('payment_status'));
-        }
-
-        if ($request->filled('status')) {
-            $query->where('status', $request->input('status'));
-        }
-
         $isTodayOrdersView = !$isTrashView
             && $request->filled('from_date')
             && $request->filled('to_date')
-            && (string) $request->input('from_date') === now()->toDateString()
-            && (string) $request->input('to_date') === now()->toDateString();
+            && (string) $request->input('from_date') === $today->toDateString()
+            && (string) $request->input('to_date') === $today->toDateString();
 
         $allowedPerPage = [5, 10, 20, 50, 100];
         $perPage = (int) $request->input('per_page', 10);
@@ -801,6 +823,7 @@ class PageController extends Controller
 
             return response()->json([
                 'html' => $html,
+                'quickOrderDays' => $quickOrderDays,
             ]);
         }
 
@@ -808,6 +831,7 @@ class PageController extends Controller
             'settings' => $this->settings,
             'user' => $user,
             'orders' => $orders,
+            'quickOrderDays' => $quickOrderDays,
             'customers' => $customers,
             'customerSearch' => $customerSearch,
             'selectedCustomerIds' => $selectedCustomerIds->all(),

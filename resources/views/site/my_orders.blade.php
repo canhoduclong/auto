@@ -74,31 +74,44 @@
     }
     .orders-monitor-filter-form {
         display: grid;
-        grid-template-columns: minmax(150px, 1.15fr) minmax(150px, 1.15fr) minmax(145px, 1fr) minmax(145px, 1fr) auto auto;
-        gap: 18px;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, max(145px, calc((100% - 48px) / 4))), 1fr));
+        gap: 12px 16px;
         align-items: end;
     }
-    .orders-monitor-filter-form .orders-monitor-action .btn {
-        min-width: 126px;
-        white-space: nowrap;
+    .orders-monitor-field {
+        min-width: 0;
+    }
+    .orders-monitor-field .form-control,
+    .orders-monitor-field .form-select {
+        min-width: 0;
+        max-width: 100%;
+    }
+    .orders-monitor-action {
+        grid-column: 1 / -1;
+        justify-self: end;
     }
     .orders-customer-filter {
-        grid-column: 1 / -1;
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 10px;
     }
-    .orders-customer-search {
-        width: min(100%, 520px);
-    }
-    .orders-customer-search .form-control {
+    .orders-customer-filter .form-control {
+        flex: 1 1 16rem;
         min-width: 0;
     }
     .orders-customer-filter .btn {
-        min-width: 258px;
         color: #087b72;
         border-color: #087b72;
+    }
+    .orders-quick-days {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .orders-filter .orders-quick-days .btn {
+        height: auto;
+        min-height: 36px;
     }
     .orders-customer-filter .btn:hover,
     .orders-customer-filter .btn:focus {
@@ -560,9 +573,6 @@
         .orders-filter {
             padding: 20px;
         }
-        .orders-monitor-filter-form {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
     }
     @media (max-width: 767.98px) {
         .orders-page {
@@ -587,17 +597,6 @@
         /* Filter panel */
         .orders-filter {
             padding: 12px;
-        }
-        .orders-monitor-filter-form {
-            grid-template-columns: 1fr;
-            gap: 12px;
-        }
-        .orders-customer-filter {
-            grid-column: auto;
-        }
-        .orders-customer-filter .btn {
-            width: 100%;
-            min-width: 0;
         }
 
         /* Table ẩn, mobile list hiện */
@@ -868,10 +867,15 @@
                             <input type="hidden" name="customer_query" id="customer_query" value="{{ $customerSearch ?? '' }}">
                             <input type="hidden" name="sort_by" value="{{ $currentSortBy }}">
                             <input type="hidden" name="sort_dir" value="{{ $currentSortDir }}">
+                            @foreach(['code', 'q', 'search', 'keyword'] as $searchKey)
+                                @if(request()->filled($searchKey))
+                                    <input type="hidden" name="{{ $searchKey }}" value="{{ request($searchKey) }}">
+                                @endif
+                            @endforeach
                             @if(!empty($isTrashView))
                                 <input type="hidden" name="trash" value="1">
                             @endif
-                            <div id="selectedCustomerInputs">
+                            <div id="selectedCustomerInputs" hidden>
                                 @foreach(($selectedCustomerIds ?? []) as $selectedCustomerId)
                                     <input type="hidden" name="customer_ids[]" value="{{ (int) $selectedCustomerId }}">
                                 @endforeach
@@ -920,43 +924,50 @@
                                     <i class="fa fa-search me-1"></i>Lọc đơn
                                 </button>
                             </div>
-                            <div class="{{ ($monitoringEmbedded ?? false) ? 'orders-monitor-action' : 'col-md-4 d-grid' }}">
-                                <button type="button" class="btn btn-outline-primary" onclick="setTodayOrders()" style="font-size:0.95rem;">
-                                    Đơn hôm nay
-                                </button>
-                            </div>
-                            @if($monitoringEmbedded ?? false)
-                            <div class="orders-customer-filter">
-                                <div class="input-group orders-customer-search">
-                                    <input type="search"
-                                           class="form-control"
-                                           id="ordersCustomerQuickSearch"
-                                           inputmode="tel"
-                                           autocomplete="off"
-                                           placeholder="Nhập tên hoặc số điện thoại khách hàng..."
-                                           aria-label="Tìm khách hàng theo tên hoặc số điện thoại">
-                                    <button type="button" class="btn btn-outline-primary" id="openOrdersCustomerPicker">
-                                        <i class="fa fa-search me-1"></i>Tìm khách hàng
-                                    </button>
-                                </div>
-                                <span class="orders-selected-customer" id="ordersSelectedCustomerLabel">
-                                    @if(($selectedCustomers ?? collect())->isNotEmpty())
-                                        Đang lọc: <strong>{{ $selectedCustomers->pluck('name')->implode(', ') }}</strong>
-                                    @else
-                                        Đang xem tất cả khách hàng
-                                    @endif
-                                </span>
-                            </div>
-                            @else
+                            @unless($monitoringEmbedded ?? false)
                             <div class="col-md-4 d-grid">
                                 <a href="{{ ($monitoringEmbedded ?? false) ? route('pages.my_orders.monitoring', ['tab' => 'schedules']) : route('my_customer.schedules.index') }}" class="btn btn-outline-primary ">
                                     <i class="bi bi-calendar2-check"></i> Lịch lên đơn
                                 </a>
                             </div>
-                            @endif
+                            @endunless
                         </form>
                     </div>
                 </div>
+
+                @if($monitoringEmbedded ?? false)
+                <section class="orders-panel orders-filter mb-3" aria-labelledby="ordersCustomerSearchTitle">
+                    <h2 class="h6 fw-bold mb-2" id="ordersCustomerSearchTitle">Tìm khách hàng</h2>
+                    <div class="orders-customer-filter">
+                        <input type="search" class="form-control" id="ordersCustomerQuickSearch"
+                            autocomplete="off" placeholder="Nhập tên hoặc số điện thoại"
+                            aria-label="Tìm khách hàng theo tên hoặc số điện thoại">
+                        <button type="button" class="btn btn-outline-primary" id="openOrdersCustomerPicker">
+                            <i class="fa fa-search me-1"></i>Tìm khách hàng
+                        </button>
+                    </div>
+                    <span class="orders-selected-customer" id="ordersSelectedCustomerLabel">
+                        @if(($selectedCustomers ?? collect())->isNotEmpty())
+                            Đang lọc: <strong>{{ $selectedCustomers->pluck('name')->implode(', ') }}</strong>
+                        @else
+                            Đang xem tất cả khách hàng
+                        @endif
+                    </span>
+                </section>
+                @endif
+
+                <section class="orders-panel orders-filter mb-3" aria-labelledby="ordersQuickDaysTitle">
+                    <h2 class="h6 fw-bold mb-2" id="ordersQuickDaysTitle">Đơn trong 7 ngày gần nhất</h2>
+                    <div class="orders-quick-days" id="ordersQuickDays">
+                        @foreach($quickOrderDays as $day)
+                            @php($activeDay = request('from_date') === $day['date'] && request('to_date') === $day['date'])
+                            <button type="button" class="btn btn-sm {{ $activeDay ? 'btn-primary' : 'btn-outline-primary' }}"
+                                data-order-day="{{ $day['date'] }}" aria-pressed="{{ $activeDay ? 'true' : 'false' }}">
+                                <span data-order-day-label>{{ $day['label'] }}</span> (<span data-order-day-count>{{ number_format($day['count'], 0, ',', '.') }}</span>)
+                            </button>
+                        @endforeach
+                    </div>
+                </section>
 
                 <div id="ordersListingContainer">
                     @include('site.orders.partials.orders_listing', [
@@ -1371,6 +1382,12 @@
                 const ordersListingContainer = document.getElementById('ordersListingContainer');
                 const sortByInput = ordersFilterForm.querySelector('input[name="sort_by"]');
                 const sortDirInput = ordersFilterForm.querySelector('input[name="sort_dir"]');
+                const quickDays = document.getElementById('ordersQuickDays');
+                const fromDate = document.getElementById('from_date');
+                const toDate = document.getElementById('to_date');
+                const dayCountFormat = new Intl.NumberFormat('vi-VN');
+                let pendingOrdersRequest;
+
 
                 const syncCollapseActionLabels = () => {
                     const collapseButtons = ordersListingContainer.querySelectorAll('[data-bs-toggle="collapse"][data-bs-target]');
@@ -1396,6 +1413,19 @@
                     return params;
                 };
 
+                const updateQuickDays = (days, params) => {
+                    quickDays.querySelectorAll('[data-order-day]').forEach((button, index) => {
+                        const day = days[index];
+                        const active = params.get('from_date') === day.date && params.get('to_date') === day.date;
+                        button.dataset.orderDay = day.date;
+                        button.querySelector('[data-order-day-label]').textContent = day.label;
+                        button.querySelector('[data-order-day-count]').textContent = dayCountFormat.format(day.count);
+                        button.classList.toggle('btn-primary', active);
+                        button.classList.toggle('btn-outline-primary', !active);
+                        button.setAttribute('aria-pressed', String(active));
+                    });
+                };
+
                 const loadOrders = (page = 1) => {
                     const params = buildFormParams();
                     params.set('page', String(page));
@@ -1406,15 +1436,25 @@
                     const requestUrl = new URL(ordersEndpoint, window.location.origin);
                     requestUrl.search = ajaxParams.toString();
 
+                    pendingOrdersRequest?.abort();
+                    const requestController = new AbortController();
+                    pendingOrdersRequest = requestController;
+
                     fetch(requestUrl, {
+                        signal: requestController.signal,
                         headers: {
                             'X-Requested-With': 'XMLHttpRequest'
                         }
                     })
-                        .then((response) => response.json())
+                        .then((response) => {
+                            if (!response.ok) throw new Error('Không thể tải danh sách đơn hàng.');
+                            return response.json();
+                        })
                         .then((data) => {
+                            if (requestController.signal.aborted) return;
                             ordersListingContainer.innerHTML = data.html || '';
                             syncCollapseActionLabels();
+                            updateQuickDays(data.quickOrderDays, params);
                             const nextUrl = new URL(ordersEndpoint, window.location.origin);
                             nextUrl.search = params.toString();
                             window.history.replaceState({}, '', nextUrl);
@@ -1426,12 +1466,14 @@
 
                 window.refreshOrdersList = loadOrders;
 
-                window.setTodayOrders = function () {
-                    const today = @json(now()->toDateString());
-                    document.getElementById('from_date').value = today;
-                    document.getElementById('to_date').value = today;
+                quickDays.addEventListener('click', function (event) {
+                    const dayButton = event.target.closest('[data-order-day]');
+                    if (!dayButton) return;
+
+                    fromDate.value = dayButton.dataset.orderDay;
+                    toDate.value = dayButton.dataset.orderDay;
                     loadOrders(1);
-                };
+                });
 
                 ordersFilterForm.addEventListener('submit', function (event) {
                     event.preventDefault();

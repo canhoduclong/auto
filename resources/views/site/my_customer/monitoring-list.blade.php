@@ -25,40 +25,42 @@
     .mcl-grade { display: inline-flex; align-items: center; gap: 5px; margin-left: 7px; padding: 3px 8px; border-radius: 999px; color: #fff; font-size: .65rem; font-weight: 900; vertical-align: middle; }
     .mcl-grade-A { background: #28943d; }.mcl-grade-B { background: #2585c4; }.mcl-grade-C { background: #f59e0b; }.mcl-grade-D { background: #dc2626; }
     .mcl-metrics { display: flex; flex-wrap: wrap; gap: 5px 12px; margin-top: 7px; color: #64748b; font-size: .66rem; }
-    .mcl-toolbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 12px;
-        margin-bottom: 20px;
+    .mcl-control-panel {
+        margin-bottom: 12px;
+        padding: 12px 14px;
+        border: 1px solid #dbe5ef;
+        border-radius: 9px;
+        background: #fff;
     }
-    .mcl-toolbar-left,
-    .mcl-toolbar-right,
-    .mcl-filter-form,
-    .mcl-search-form { display: flex; align-items: center; gap: 8px; }
-    .mcl-toolbar .form-select,
-    .mcl-toolbar .form-control,
-    .mcl-toolbar .btn { min-height: 39px; font-size: .75rem; }
-    .mcl-toolbar .btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-weight: 700; white-space: nowrap; }
-    .mcl-toolbar-left { flex:1 1 auto; min-width:0; flex-wrap:wrap; }
-    .mcl-toolbar-right { flex:0 1 260px; min-width:180px; }
-    .mcl-toolbar-actions { display:flex; align-items:center; gap:8px; margin-right:12px; }
-    .mcl-toolbar-actions .btn { width:39px; padding:0; }
-    .mcl-per-page { width:145px; }
-    .mcl-filter-form .mcl-sort-select { width:120px; }
-    .mcl-filter-form select { display:block !important; height:39px; padding-right:28px; }
-    .mcl-filter-form select + .nice-select { display:none !important; }
-    .mcl-view-switch { flex-shrink:0; }
-    .mcl-search-form.input-group { flex-wrap:nowrap; gap:0; width:100%; }
-    .mcl-search-form.input-group .form-control { flex:1 1 auto; width:1%; }
-    .mcl-search-form.input-group .btn { flex-shrink:0; }
+    .mcl-control-title { margin: 0 0 8px; color: #0f172a; font-size: .86rem; font-weight: 800; }
+    .mcl-filter-form, .mcl-search-form, .mcl-toolbar, .mcl-toolbar-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+    .mcl-filter-form { align-items: end; }
+    .mcl-filter-field { flex: 1 1 145px; min-width: 0; }
+    .mcl-filter-staff { flex-basis: 200px; }
+    .mcl-control-panel .form-label { margin-bottom: 4px; color: #475569; font-size: .75rem; font-weight: 700; }
+    .mcl-control-panel .form-select, .mcl-control-panel .form-control, .mcl-control-panel .btn {
+        min-height: 36px;
+        font-size: .78rem;
+    }
+    .mcl-filter-form .form-select { display: block !important; min-width: 0; }
+    .mcl-filter-form select + .nice-select { display: none !important; }
+    .mcl-search-form .form-control { flex: 1 1 220px; min-width: 0; }
+    .mcl-control-panel .btn { font-weight: 700; }
+    .mcl-toolbar {
+        justify-content: space-between;
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid #e5edf5;
+    }
+    .mcl-toolbar-actions .btn { width: 36px; padding: 0; }
     .mcl-owner { margin-top:8px;font-size:13px;color:#475569;display:flex;gap:8px;align-items:center;flex-wrap:wrap; }
     .mcl-transfer-dialog { border:0;border-radius:12px;padding:24px;width:440px;max-width:calc(100vw - 32px);box-shadow:0 20px 60px #0003; }
     .mcl-transfer-dialog::backdrop { background:#0006; }
-    .mcl-search-form { width: min(100%, 262px); }
-    .mcl-search-form .form-control { min-width: 0; }
-    .mcl-search-form .btn { width: 39px; padding: 0; }
     .mcl-view-switch { display: inline-flex; padding: 3px; border: 1px solid #dbe5ef; border-radius: 7px; background: #fff; }
     .mcl-view-switch .btn { min-height: 30px; border: 0; padding: 4px 9px; color: #64748b; }
     .mcl-view-switch .btn.active { background: #e8f5f7; color: #087f5b; }
@@ -157,17 +159,10 @@
     .mcl-row.is-compact .mcl-card { min-height: 74px; padding-block: 10px; }
     .mcl-row.is-compact .mcl-name { font-size: .9rem; }
     @media (max-width: 991.98px) {
-        .mcl-toolbar { align-items: stretch; flex-direction: column; }
-        .mcl-toolbar-left, .mcl-toolbar-right { flex-wrap: wrap; }
-        .mcl-toolbar-right { flex-basis:auto; justify-content:space-between; }
         .mcl-row, .mcl-row.is-compact { grid-template-columns: minmax(0, 1fr) 128px; }
     }
     @media (max-width: 767.98px) {
         .mcl-heading { align-items:flex-start; }
-        .mcl-toolbar-left, .mcl-toolbar-right, .mcl-filter-form { width: 100%; }
-        .mcl-filter-form { flex-wrap: wrap; }
-        .mcl-per-page { flex: 1; width: auto; }
-        .mcl-search-form { flex: 1; width: auto; }
         .mcl-row, .mcl-row.is-compact { grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
         .mcl-card { min-height: 0; }
         .mcl-main { grid-template-columns: 1fr; }
@@ -254,61 +249,71 @@
         </div>
     </details>
 
-    @if(auth()->user()->isAdmin())
-    <form method="GET" action="{{ route('pages.my_orders.monitoring') }}" class="d-flex align-items-center flex-wrap gap-2 mb-3">
-        @foreach(request()->except(['sale_id', 'page', 'ajax', 'tab']) as $name => $value)
-            @if(is_scalar($value))<input type="hidden" name="{{ $name }}" value="{{ $value }}">@endif
-        @endforeach
-        <input type="hidden" name="tab" value="customers">
-        <label for="mclCustomerStaff" class="fw-bold mb-0">Khách hàng của nhân viên</label>
-        <select id="mclCustomerStaff" name="sale_id" class="form-select" style="width:260px" onchange="this.form.submit()">
-            <option value="0">Tất cả nhân viên</option>
-            @foreach(($customerStaff ?? collect()) as $staff)
-                <option value="{{ $staff->id }}" @selected((int) $selectedSaleId === (int) $staff->id)>{{ $staff->name }}</option>
+    <section class="mcl-control-panel" aria-labelledby="mclSearchTitle">
+        <h2 id="mclSearchTitle" class="mcl-control-title">Tìm kiếm khách hàng</h2>
+        <form method="GET" action="{{ route('pages.my_orders.monitoring') }}" class="mcl-search-form">
+            @foreach($sharedFilters as $name => $value)
+                <input type="hidden" name="{{ $name }}" value="{{ $value }}">
             @endforeach
-        </select>
-        <button class="btn btn-outline-primary" type="submit">Lọc</button>
-    </form>
-    @endif
+            <input type="search" name="search" class="form-control" value="{{ $search }}"
+                placeholder="Tên, số điện thoại, email hoặc địa chỉ" aria-label="Từ khóa tìm khách hàng">
+            <button class="btn btn-outline-primary" type="submit"><i class="bi bi-search me-1" aria-hidden="true"></i>Tìm kiếm</button>
+        </form>
+    </section>
 
-    <div class="mcl-toolbar">
-        <div class="mcl-toolbar-left">
-            <div class="mcl-toolbar-actions">
-            <a class="btn btn-outline-primary" href="{{ route('pages.my_orders.monitoring.customers.print', request()->except(['page', 'ajax'])) }}" target="_blank" rel="noopener" title="In toàn bộ khách hàng theo bộ lọc hiện tại" aria-label="In danh sách khách hàng"><i class="bi bi-printer"></i></a>
-            <button type="button" class="btn btn-outline-danger" id="mclBulkDelete" disabled title="Xóa khách hàng đã chọn" aria-label="Xóa khách hàng đã chọn"><i class="bi bi-trash"></i></button>
-            <button type="button" class="btn btn-outline-info" onclick="window.location.reload()" title="Tải lại danh sách" aria-label="Tải lại danh sách"><i class="bi bi-arrow-clockwise"></i></button>
-            </div>
-            <form method="GET" action="{{ route('pages.my_orders.monitoring') }}" class="mcl-filter-form">
-                @foreach($sharedFilters as $name => $value)
-                    @if(!in_array($name, ['per_page', 'classification_sort'], true))<input type="hidden" name="{{ $name }}" value="{{ $value }}">@endif
-                @endforeach
-                @if($search !== '')<input type="hidden" name="search" value="{{ $search }}">@endif
-                <select name="per_page" class="form-select mcl-per-page" onchange="this.form.submit()" aria-label="Số khách hàng mỗi trang">
-                    @foreach([10, 20, 50, 100] as $size)
-                        <option value="{{ $size }}" @selected($perPage === $size)>{{ $size }} khách/trang</option>
-                    @endforeach
-                </select>
-                <select name="classification_sort" class="form-select mcl-sort-select" onchange="this.form.submit()" aria-label="Sắp xếp theo phân loại">
-                    <option value="">Sắp xếp</option>
+    <section class="mcl-control-panel" aria-labelledby="mclFiltersTitle">
+        <h2 id="mclFiltersTitle" class="mcl-control-title">Bộ lọc khách hàng</h2>
+        <form method="GET" action="{{ route('pages.my_orders.monitoring') }}" class="mcl-filter-form">
+            @foreach($sharedFilters as $name => $value)
+                @if(!in_array($name, ['sale_id', 'per_page', 'classification_sort'], true))
+                    <input type="hidden" name="{{ $name }}" value="{{ $value }}">
+                @endif
+            @endforeach
+            @if($search !== '')<input type="hidden" name="search" value="{{ $search }}">@endif
+
+            @if(auth()->user()->isAdmin())
+                <div class="mcl-filter-field mcl-filter-staff">
+                    <label for="mclCustomerStaff" class="form-label">Khách hàng của nhân viên</label>
+                    <select id="mclCustomerStaff" name="sale_id" class="form-select">
+                        <option value="0">Tất cả nhân viên</option>
+                        @foreach($customerStaff as $staff)
+                            <option value="{{ $staff->id }}" @selected((int) $selectedSaleId === (int) $staff->id)>{{ $staff->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            @endif
+            <div class="mcl-filter-field">
+                <label for="mclCustomerSort" class="form-label">Sắp xếp</label>
+                <select name="classification_sort" id="mclCustomerSort" class="form-select">
+                    <option value="">Mặc định</option>
                     <option value="a_first" @selected($classificationSort === 'a_first')>Phân loại A → D</option>
                     <option value="d_first" @selected($classificationSort === 'd_first')>Phân loại D → A</option>
                     <option value="score_desc" @selected($classificationSort === 'score_desc')>Điểm cao → thấp</option>
                     <option value="score_asc" @selected($classificationSort === 'score_asc')>Điểm thấp → cao</option>
                 </select>
-            </form>
+            </div>
+            <div class="mcl-filter-field">
+                <label for="mclCustomersPerPage" class="form-label">Số khách mỗi trang</label>
+                <select name="per_page" id="mclCustomersPerPage" class="form-select">
+                    @foreach([10, 20, 50, 100] as $size)
+                        <option value="{{ $size }}" @selected($perPage === $size)>{{ $size }} khách/trang</option>
+                    @endforeach
+                </select>
+            </div>
+            <button class="btn btn-primary" type="submit">Lọc</button>
+        </form>
+        <div class="mcl-toolbar">
+            <div class="mcl-toolbar-actions">
+                <a class="btn btn-outline-primary" href="{{ route('pages.my_orders.monitoring.customers.print', request()->except(['page', 'ajax'])) }}" target="_blank" rel="noopener" title="In toàn bộ khách hàng theo bộ lọc hiện tại" aria-label="In danh sách khách hàng"><i class="bi bi-printer"></i></a>
+                <button type="button" class="btn btn-outline-danger" id="mclBulkDelete" disabled title="Xóa khách hàng đã chọn" aria-label="Xóa khách hàng đã chọn"><i class="bi bi-trash"></i></button>
+                <button type="button" class="btn btn-outline-info" onclick="window.location.reload()" title="Tải lại danh sách" aria-label="Tải lại danh sách"><i class="bi bi-arrow-clockwise"></i></button>
+            </div>
             <div class="mcl-view-switch" aria-label="Kiểu hiển thị">
                 <a href="{{ $viewUrl('compact') }}" class="btn btn-sm {{ $viewMode === 'compact' ? 'active' : '' }}" title="View ngắn gọn"><i class="bi bi-view-list"></i> Ngắn gọn</a>
                 <a href="{{ $viewUrl('default') }}" class="btn btn-sm {{ $viewMode === 'default' ? 'active' : '' }}" title="View mặc định"><i class="bi bi-card-list"></i> Mặc định</a>
             </div>
         </div>
-        <div class="mcl-toolbar-right">
-            <form method="GET" action="{{ route('pages.my_orders.monitoring') }}" class="input-group mcl-search-form">
-                @foreach($sharedFilters as $name => $value)<input type="hidden" name="{{ $name }}" value="{{ $value }}">@endforeach
-                <input name="search" class="form-control" value="{{ $search }}" placeholder="Tìm" aria-label="Tìm khách hàng">
-                <button class="btn btn-outline-secondary" type="submit" aria-label="Tìm kiếm"><i class="bi bi-search"></i></button>
-            </form>
-        </div>
-    </div>
+    </section>
 
     <div class="mcl-list">
         @forelse($customers as $customer)
