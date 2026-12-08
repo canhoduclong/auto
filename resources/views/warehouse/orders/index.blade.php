@@ -1319,7 +1319,7 @@
     <ul class="nav nav-tabs mb-3">
         <li class="nav-item">
             <a class="nav-link {{ $activeOrdersTab === 'orders' && !$cuttingOnly ? 'active' : '' }}" href="{{ route(($orderRoutePrefix ?? 'warehouse').'.orders', array_filter(['date' => $selectedDate, 'status' => $status ?: null])) }}">
-                <i class="bi bi-box-seam me-1"></i>Đơn cần đóng <span class="badge bg-secondary ms-1">{{ $orders->count() }}</span>
+                <i class="bi bi-box-seam me-1"></i>Đơn cần đóng <span class="badge bg-secondary ms-1" id="warehouse-packing-tab-count">{{ $orders->count() }}</span>
             </a>
         </li>
         @if(($orderRoutePrefix ?? 'warehouse') === 'warehouse')
@@ -1422,8 +1422,9 @@
             </div>
         </div>
     @else
+    @fragment('warehouse-packing-update')
     <div class="d-flex justify-content-between align-items-center gap-2 mb-3 flex-wrap">
-        <div class="d-flex gap-2 flex-wrap">
+        <div class="d-flex gap-2 flex-wrap" id="warehouse-packing-summary" data-order-count="{{ $orders->count() }}">
             <span class="badge bg-dark wh-summary-pill">Tổng đơn: {{ $orders->count() }}</span>
             <span class="badge bg-info text-dark wh-summary-pill">Chưa thuộc kho: {{ $orders->filter(fn ($entry) => (int) ($entry->warehouse_id ?? 0) <= 0 && in_array((string) $entry->status, ['approved', 'ready_to_pack'], true))->count() }}</span>
             <span class="badge bg-primary wh-summary-pill">Chờ đóng gói: {{ $orders->whereIn('status', ['approved', 'ready_to_pack'])->count() }}</span>
@@ -1431,6 +1432,11 @@
             <span class="badge bg-danger wh-summary-pill">Sale từ chối điều chỉnh: {{ $orders->where('warehouse_adjustment_status', \App\Models\Order::WAREHOUSE_ADJUSTMENT_STATUS_SALE_REJECTED)->count() }}</span>
         </div>
         <div class="d-flex gap-2 flex-wrap">
+            @if(($orderRoutePrefix ?? 'warehouse') === 'warehouse' && (auth()->user()->isAdmin() || (int) auth()->user()->warehouse_id > 0))
+                @include('warehouse.orders._overdue_deliveries', [
+                    'overdueOrders' => $orders->where('status', \App\Models\Order::STATUS_OVERDUE_DELIVERY)->sortBy('daily_sequence'),
+                ])
+            @endif
             @if($orders->isNotEmpty())
                 <button type="button" class="btn btn-outline-secondary btn-sm js-toggle-all-order-details" aria-pressed="false">
                     <i class="bi bi-arrows-collapse me-1" aria-hidden="true"></i><span>Thu gọn tất cả</span>
@@ -1480,6 +1486,7 @@
         </div>
     @endif
 
+    <div id="warehouse-packing-list">
     @if($orders->isEmpty())
         <div class="card border-0 shadow-sm text-center py-5">
             <i class="bi bi-check2-all fs-1 text-success"></i>
@@ -1570,6 +1577,8 @@
     </aside>
     </div>
     @endif
+    </div>
+    @endfragment
     @endif
 </div>
 
@@ -1578,6 +1587,7 @@
         ->sortBy(fn ($order) => $order->daily_sequence ?? PHP_INT_MAX)
         ->values();
 @endphp
+@fragment('warehouse-packing-print')
 <div class="wh-orders-print-sheet">
     <div class="text-center mb-3">
         <h2 class="mb-1">DANH SÁCH ĐƠN HÀNG</h2>
@@ -1633,6 +1643,7 @@
         @endforelse
     </table>
 </div>
+@endfragment
 
 {{-- Stock Offcanvas Drawer --}}
 <div class="offcanvas offcanvas-end" tabindex="-1" id="stockDrawer" aria-labelledby="stockDrawerLabel" data-bs-scroll="true" data-bs-backdrop="false">
@@ -1773,16 +1784,6 @@
             if (label) label.textContent = areAllCollapsed ? 'Xem chi tiết tất cả' : 'Thu gọn tất cả';
         }
 
-        document.querySelectorAll('.js-order-details-toggle').forEach(function (button) {
-            button.addEventListener('click', function () {
-                const grid = button.closest('.wh-order-card-grid');
-                if (!grid) return;
-
-                setOrderCardCollapsed(grid, !grid.classList.contains('is-order-collapsed'));
-                syncAllDetailsToggle();
-            });
-        });
-
         allDetailsToggle?.addEventListener('click', function () {
             const grids = Array.from(document.querySelectorAll('.wh-order-card-grid'));
             const shouldCollapse = !grids.every(grid => grid.classList.contains('is-order-collapsed'));
@@ -1808,10 +1809,6 @@
                 });
             }, { rootMargin: '-20% 0px -65% 0px', threshold: 0 })
             : null;
-        if (priorityObserver) {
-            document.querySelectorAll('.js-order-card[data-order-id]').forEach(card => priorityObserver.observe(card));
-        }
-
         function formatCompactDecimal(value, decimals = 2) {
             const num = Number(value);
             if (Number.isNaN(num)) return '';
@@ -1973,13 +1970,6 @@
 
             container.appendChild(item);
         }
-
-        document.querySelectorAll('.js-open-adjustment-product-picker').forEach((button) => {
-            button.addEventListener('click', function () {
-                currentAdjustmentOrderId = this.getAttribute('data-order-id');
-                loadWarehouseProducts(1);
-            });
-        });
 
         warehouseProductSearch?.addEventListener('input', function () {
             clearTimeout(warehouseProductSearchTimer);
@@ -2225,324 +2215,347 @@
             return setValid();
         }
 
-        document.querySelectorAll('input[name="item_packed_quantity"]').forEach(input => {
-            input.addEventListener('input', () => {
-                input.closest('form')?.querySelector('.js-weight-input')?.dispatchEvent(new Event('input', {bubbles: true}));
-            });
-        });
-        document.querySelectorAll('.js-weight-input').forEach(function (input) {
-            input.addEventListener('input', function () {
-                const submitBtn = input.closest('form')?.querySelector('.js-logistics-submit-btn');
-                if (submitBtn) {
-                    submitBtn.textContent = 'Lưu';
-                    submitBtn.classList.remove('btn-secondary', 'wh-warning-action-btn');
-                    submitBtn.classList.add('btn-success');
-                }
-                validateWeightInput(input);
-            });
-        });
+        function bindOrderCardControls(scope) {
+            scope.querySelectorAll('.js-order-details-toggle').forEach(function (button) {
+                button.addEventListener('click', function () {
+                    const grid = button.closest('.wh-order-card-grid');
+                    if (!grid) return;
 
-        document.querySelectorAll('.js-packing-size-form').forEach(function (form) {
-            const inputs = Array.from(form.querySelectorAll('.js-packing-size-qty'));
-            const summary = form.querySelector('.js-packing-size-summary');
-            const submit = form.querySelector('.js-packing-size-submit');
-            const totalRequired = parseInt(form.dataset.total || '0', 10);
-            const mainSize = parseFloat(form.dataset.mainSize || '0');
-            function refreshSizeMix() {
-                let total = 0;
-                let main = 0;
-                let weighted = 0;
-                inputs.forEach(function (input) {
-                    const qty = Math.max(0, parseInt(input.value || '0', 10) || 0);
-                    const size = parseFloat(input.dataset.size || '0');
-                    total += qty;
-                    weighted += qty * size;
-                    if (Math.abs(size - mainSize) < 0.001) main += qty;
+                    setOrderCardCollapsed(grid, !grid.classList.contains('is-order-collapsed'));
+                    syncAllDetailsToggle();
                 });
-                inputs.forEach(function (input) {
-                    const ratioLabel = input.parentElement.querySelector('.js-packing-size-ratio');
-                    if (ratioLabel) ratioLabel.textContent = `Tỷ lệ: ${formatCompactDecimal(total > 0 ? Number(input.value || 0) * 100 / total : 0)}%`;
+            });
+
+            scope.querySelectorAll('.js-open-adjustment-product-picker').forEach((button) => {
+                button.addEventListener('click', function () {
+                    currentAdjustmentOrderId = this.getAttribute('data-order-id');
+                    loadWarehouseProducts(1);
                 });
-                const ratio = total > 0 ? main * 100 / total : 0;
-                const average = total > 0 ? weighted / total : 0;
-                const valid = total === totalRequired && inputs.every(input => input.checkValidity());
-                if (summary) {
-                    summary.className = 'small js-packing-size-summary mb-1 ' + (valid ? 'text-success' : 'text-danger');
-                    summary.textContent = `Tổng ${total}/${totalRequired} · Size ${formatCompactDecimal(mainSize)}: ${formatCompactDecimal(ratio)}% · Bình quân: ${formatCompactDecimal(average)} kg`;
+            });
+
+            scope.querySelectorAll('input[name="item_packed_quantity"]').forEach(input => {
+                input.addEventListener('input', () => {
+                    input.closest('form')?.querySelector('.js-weight-input')?.dispatchEvent(new Event('input', {bubbles: true}));
+                });
+            });
+            scope.querySelectorAll('.js-weight-input').forEach(function (input) {
+                input.addEventListener('input', function () {
+                    const submitBtn = input.closest('form')?.querySelector('.js-logistics-submit-btn');
+                    if (submitBtn) {
+                        submitBtn.textContent = 'Lưu';
+                        submitBtn.classList.remove('btn-secondary', 'wh-warning-action-btn');
+                        submitBtn.classList.add('btn-success');
+                    }
+                    validateWeightInput(input);
+                });
+            });
+
+            scope.querySelectorAll('.js-packing-size-form').forEach(function (form) {
+                const inputs = Array.from(form.querySelectorAll('.js-packing-size-qty'));
+                const summary = form.querySelector('.js-packing-size-summary');
+                const submit = form.querySelector('.js-packing-size-submit');
+                const totalRequired = parseInt(form.dataset.total || '0', 10);
+                const mainSize = parseFloat(form.dataset.mainSize || '0');
+                function refreshSizeMix() {
+                    let total = 0;
+                    let main = 0;
+                    let weighted = 0;
+                    inputs.forEach(function (input) {
+                        const qty = Math.max(0, parseInt(input.value || '0', 10) || 0);
+                        const size = parseFloat(input.dataset.size || '0');
+                        total += qty;
+                        weighted += qty * size;
+                        if (Math.abs(size - mainSize) < 0.001) main += qty;
+                    });
+                    inputs.forEach(function (input) {
+                        const ratioLabel = input.parentElement.querySelector('.js-packing-size-ratio');
+                        if (ratioLabel) ratioLabel.textContent = `Tỷ lệ: ${formatCompactDecimal(total > 0 ? Number(input.value || 0) * 100 / total : 0)}%`;
+                    });
+                    const ratio = total > 0 ? main * 100 / total : 0;
+                    const average = total > 0 ? weighted / total : 0;
+                    const valid = total === totalRequired && inputs.every(input => input.checkValidity());
+                    if (summary) {
+                        summary.className = 'small js-packing-size-summary mb-1 ' + (valid ? 'text-success' : 'text-danger');
+                        summary.textContent = `Tổng ${total}/${totalRequired} · Size ${formatCompactDecimal(mainSize)}: ${formatCompactDecimal(ratio)}% · Bình quân: ${formatCompactDecimal(average)} kg`;
+                    }
+                    if (submit) submit.disabled = !valid;
                 }
-                if (submit) submit.disabled = !valid;
-            }
-            inputs.forEach(input => input.addEventListener('input', refreshSizeMix));
-            form.querySelector('.js-packing-size-reset')?.addEventListener('click', function () {
-                inputs.forEach(function (input) {
-                    input.value = input.defaultValue;
+                inputs.forEach(input => input.addEventListener('input', refreshSizeMix));
+                form.querySelector('.js-packing-size-reset')?.addEventListener('click', function () {
+                    inputs.forEach(function (input) {
+                        input.value = input.defaultValue;
+                    });
+                    refreshSizeMix();
+                    inputs.find(input => parseInt(input.max || '0', 10) > 0)?.focus();
                 });
                 refreshSizeMix();
-                inputs.find(input => parseInt(input.max || '0', 10) > 0)?.focus();
             });
-            refreshSizeMix();
-        });
 
-        document.querySelectorAll('.js-logistics-fee-form input, .js-logistics-fee-form textarea').forEach(function (input) {
-            input.addEventListener('input', function () {
-                const submitBtn = input.closest('form')?.querySelector('.js-logistics-submit-btn');
-                if (submitBtn) {
-                    submitBtn.classList.remove('btn-secondary');
-                    submitBtn.classList.add('wh-warning-action-btn');
-                }
-            });
-            input.addEventListener('change', function () {
-                const submitBtn = input.closest('form')?.querySelector('.js-logistics-submit-btn');
-                if (submitBtn) {
-                    submitBtn.classList.remove('btn-secondary');
-                    submitBtn.classList.add('wh-warning-action-btn');
-                }
-            });
-        });
-
-        document.querySelectorAll('.js-logistics-item-form, .js-logistics-fee-form, .js-packed-quantity-form').forEach(function (form) {
-            form.addEventListener('submit', function (event) {
-                event.preventDefault();
-                const clearRequested = event.submitter?.classList.contains('js-clear-item-weight');
-                const clearPackedQuantity = event.submitter?.classList.contains('js-clear-packed-quantity');
-                if (clearRequested && !window.confirm('Gỡ số kg đã lưu cho mặt hàng này để nhập lại?')) return;
-                const weightInput = form.querySelector('.js-weight-input');
-                if (!clearRequested && weightInput && !validateWeightInput(weightInput)) return;
-                submitLogisticsForm(form, { clearItemWeight: clearRequested, clearPackedQuantity });
-            });
-        });
-
-        document.querySelectorAll('.js-start-packing-form').forEach(function (form) {
-            form.addEventListener('submit', async function (event) {
-                event.preventDefault();
-
-                const submitBtn = form.querySelector('.js-start-packing-btn');
-                if (submitBtn) {
-                    submitBtn.disabled = true;
-                }
-
-                try {
-                    const response = await fetch(form.action, {
-                        method: 'POST',
-                        headers: {
-                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
-                            'Accept': 'application/json',
-                            'X-Requested-With': 'XMLHttpRequest',
-                        },
-                        body: new FormData(form),
-                    });
-
-                    let payload = {};
-                    try {
-                        payload = await response.json();
-                    } catch (e) {
-                        payload = {};
-                    }
-
-                    if (!response.ok || payload.ok === false) {
-                        throw new Error(payload.message || 'Không thể chuyển đơn sang trạng thái đóng gói.');
-                    }
-
-                    const card = form.closest('.js-order-card');
-                    if (card) {
-                        const statusEl = card.querySelector('.js-order-status');
-                        if (statusEl && payload.order) {
-                            statusEl.className = 'badge js-order-status ' + (payload.order.status_class || 'bg-warning text-dark');
-                            statusEl.textContent = payload.order.status_label || 'Đang đóng';
-                        }
-
-                        const orderIndexEl = card.querySelector('.wh-order-index');
-                        if (orderIndexEl) {
-                            orderIndexEl.classList.remove('is-packed', 'is-unpacked');
-                            orderIndexEl.classList.add('is-packing');
-                        }
-
-                        const navPill = document.querySelector(`.wh-order-nav-pill[data-order-id="${card.dataset.orderId || ''}"]`);
-                        if (navPill) {
-                            navPill.classList.remove('is-packed', 'is-unpacked');
-                            navPill.classList.add('is-packing');
-                        }
-                        setPriorityState(card.dataset.orderId || '', 'is-packing');
-
-                        card.querySelectorAll('.js-ready-only').forEach(function (el) {
-                            el.classList.add('d-none');
-                        });
-                        card.querySelectorAll('.js-packing-only').forEach(function (el) {
-                            el.classList.remove('d-none');
-                        });
-                        card.querySelector('.js-start-packing-form')?.classList.add('d-none');
-                        card.querySelector('.js-undo-packing-form')?.classList.remove('d-none');
-                        card.querySelector('.js-complete-packing-form')?.classList.remove('d-none');
-                    }
-
-                    if (typeof showToast === 'function') {
-                        showToast(payload.message || 'Đã bắt đầu đóng gói đơn hàng.', 'success');
-                    }
-                } catch (error) {
-                    if (typeof showToast === 'function') {
-                        showToast(error.message || 'Có lỗi xảy ra khi đóng hàng.', 'error');
-                    }
-                } finally {
+            scope.querySelectorAll('.js-logistics-fee-form input, .js-logistics-fee-form textarea').forEach(function (input) {
+                input.addEventListener('input', function () {
+                    const submitBtn = input.closest('form')?.querySelector('.js-logistics-submit-btn');
                     if (submitBtn) {
-                        submitBtn.disabled = false;
+                        submitBtn.classList.remove('btn-secondary');
+                        submitBtn.classList.add('wh-warning-action-btn');
                     }
-                }
-            });
-        });
-
-        document.querySelectorAll('.js-undo-packing-form').forEach(function (form) {
-            form.addEventListener('submit', async function (event) {
-                event.preventDefault();
-
-                const submitBtn = form.querySelector('.js-undo-packing-btn');
-                if (submitBtn) {
-                    submitBtn.disabled = true;
-                }
-
-                try {
-                    const response = await fetch(form.action, {
-                        method: 'POST',
-                        headers: {
-                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
-                            'Accept': 'application/json',
-                            'X-Requested-With': 'XMLHttpRequest',
-                        },
-                        body: new FormData(form),
-                    });
-
-                    const payload = await response.json();
-                    if (!response.ok || payload.ok === false) {
-                        throw new Error(payload.message || 'Không thể hoàn tác nhận đơn.');
-                    }
-
-                    const card = form.closest('.js-order-card');
-                    if (card) {
-                        const statusEl = card.querySelector('.js-order-status');
-                        if (statusEl && payload.order) {
-                            statusEl.className = 'badge js-order-status ' + (payload.order.status_class || 'bg-secondary');
-                            statusEl.textContent = payload.order.status_label || 'Chờ đóng gói';
-                        }
-
-                        const orderIndexEl = card.querySelector('.wh-order-index');
-                        if (orderIndexEl) {
-                            orderIndexEl.classList.remove('is-packed', 'is-packing');
-                            orderIndexEl.classList.add('is-unpacked');
-                        }
-
-                        const navPill = document.querySelector(`.wh-order-nav-pill[data-order-id="${card.dataset.orderId || ''}"]`);
-                        if (navPill) {
-                            navPill.classList.remove('is-packed', 'is-packing');
-                            navPill.classList.add('is-unpacked');
-                        }
-                        setPriorityState(card.dataset.orderId || '', 'is-unpacked');
-
-                        card.querySelectorAll('.js-ready-only').forEach(function (el) {
-                            el.classList.remove('d-none');
-                        });
-                        card.querySelectorAll('.js-packing-only').forEach(function (el) {
-                            el.classList.add('d-none');
-                        });
-                        card.querySelector('.js-start-packing-form')?.classList.remove('d-none');
-                        card.querySelector('.js-undo-packing-form')?.classList.add('d-none');
-                        card.querySelector('.js-complete-packing-form')?.classList.add('d-none');
-                    }
-
-                    if (typeof showToast === 'function') {
-                        showToast(payload.message || 'Đã hoàn tác nhận đơn.', 'success');
-                    }
-                } catch (error) {
-                    if (typeof showToast === 'function') {
-                        showToast(error.message || 'Có lỗi xảy ra khi hoàn tác nhận đơn.', 'error');
-                    }
-                } finally {
-                    if (submitBtn) {
-                        submitBtn.disabled = false;
-                    }
-                }
-            });
-        });
-
-        document.querySelectorAll('.js-picked-material-action').forEach(function (button) {
-            button.addEventListener('click', async function () {
-                const row = button.closest('[data-picked-material-row]');
-                if (!row) return;
-
-                const action = button.dataset.pickedAction === 'unpick' ? 'unpick' : 'pick';
-                const url = action === 'unpick' ? row.dataset.unpickedUrl : row.dataset.pickedUrl;
-                if (!url) return;
-
-                const batchId = row.dataset.batchId || '';
-                const variantId = row.dataset.variantId || '';
-                const relatedRows = document.querySelectorAll(`[data-picked-material-row][data-batch-id="${batchId}"][data-variant-id="${variantId}"]`);
-                relatedRows.forEach(function (relatedRow) {
-                    relatedRow.querySelectorAll('.js-picked-material-action').forEach(function (btn) {
-                        btn.disabled = true;
-                    });
                 });
+                input.addEventListener('change', function () {
+                    const submitBtn = input.closest('form')?.querySelector('.js-logistics-submit-btn');
+                    if (submitBtn) {
+                        submitBtn.classList.remove('btn-secondary');
+                        submitBtn.classList.add('wh-warning-action-btn');
+                    }
+                });
+            });
 
-                try {
-                    const response = await fetch(url, {
-                        method: 'POST',
-                        headers: {
-                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
-                            'Accept': 'application/json',
-                            'X-Requested-With': 'XMLHttpRequest',
-                        },
-                    });
+            scope.querySelectorAll('.js-logistics-item-form, .js-logistics-fee-form, .js-packed-quantity-form').forEach(function (form) {
+                form.addEventListener('submit', function (event) {
+                    event.preventDefault();
+                    const clearRequested = event.submitter?.classList.contains('js-clear-item-weight');
+                    const clearPackedQuantity = event.submitter?.classList.contains('js-clear-packed-quantity');
+                    if (clearRequested && !window.confirm('Gỡ số kg đã lưu cho mặt hàng này để nhập lại?')) return;
+                    const weightInput = form.querySelector('.js-weight-input');
+                    if (!clearRequested && weightInput && !validateWeightInput(weightInput)) return;
+                    submitLogisticsForm(form, { clearItemWeight: clearRequested, clearPackedQuantity });
+                });
+            });
 
-                    let payload = {};
+            scope.querySelectorAll('.js-start-packing-form').forEach(function (form) {
+                form.addEventListener('submit', async function (event) {
+                    event.preventDefault();
+
+                    const submitBtn = form.querySelector('.js-start-packing-btn');
+                    if (submitBtn) {
+                        submitBtn.disabled = true;
+                    }
+
                     try {
-                        payload = await response.json();
-                    } catch (e) {
-                        payload = {};
-                    }
-
-                    if (!response.ok || payload.ok === false) {
-                        throw new Error(payload.message || 'Không thể cập nhật trạng thái đã lấy.');
-                    }
-
-                    const picked = !!payload.picked;
-                    const verifiedBy = payload.verified_by_name || 'Package';
-
-                    relatedRows.forEach(function (relatedRow) {
-                        relatedRow.classList.toggle('is-verified', picked);
-                        relatedRow.querySelector('[data-picked-material-badge]')?.classList.toggle('d-none', !picked);
-                        relatedRow.querySelectorAll('[data-picked-action="pick"]').forEach(function (btn) {
-                            btn.classList.toggle('d-none', picked);
-                        });
-                        relatedRow.querySelectorAll('[data-picked-action="unpick"]').forEach(function (btn) {
-                            btn.classList.toggle('d-none', !picked);
+                        const response = await fetch(form.action, {
+                            method: 'POST',
+                            headers: {
+                                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                                'Accept': 'application/json',
+                                'X-Requested-With': 'XMLHttpRequest',
+                            },
+                            body: new FormData(form),
                         });
 
-                        const verifyText = relatedRow.querySelector('[data-picked-material-verify-text]');
-                        if (verifyText) {
-                            verifyText.textContent = picked ? ` · Verify bởi ${verifiedBy}` : '';
+                        let payload = {};
+                        try {
+                            payload = await response.json();
+                        } catch (e) {
+                            payload = {};
                         }
-                    });
 
-                    document.querySelectorAll(`.js-complete-cutting-batch-btn[data-batch-id="${batchId}"]`).forEach(function (btn) {
-                        btn.disabled = !payload.all_materials_picked;
-                    });
-                    document.querySelectorAll(`.js-cutting-picked-warning[data-batch-id="${batchId}"]`).forEach(function (warning) {
-                        warning.classList.toggle('d-none', !!payload.all_materials_picked);
-                    });
+                        if (!response.ok || payload.ok === false) {
+                            throw new Error(payload.message || 'Không thể chuyển đơn sang trạng thái đóng gói.');
+                        }
 
-                    if (typeof showToast === 'function') {
-                        showToast(payload.message || 'Đã cập nhật trạng thái đã lấy.', 'success');
+                        const card = form.closest('.js-order-card');
+                        if (card) {
+                            const statusEl = card.querySelector('.js-order-status');
+                            if (statusEl && payload.order) {
+                                statusEl.className = 'badge js-order-status ' + (payload.order.status_class || 'bg-warning text-dark');
+                                statusEl.textContent = payload.order.status_label || 'Đang đóng';
+                            }
+
+                            const orderIndexEl = card.querySelector('.wh-order-index');
+                            if (orderIndexEl) {
+                                orderIndexEl.classList.remove('is-packed', 'is-unpacked');
+                                orderIndexEl.classList.add('is-packing');
+                            }
+
+                            const navPill = document.querySelector(`.wh-order-nav-pill[data-order-id="${card.dataset.orderId || ''}"]`);
+                            if (navPill) {
+                                navPill.classList.remove('is-packed', 'is-unpacked');
+                                navPill.classList.add('is-packing');
+                            }
+                            setPriorityState(card.dataset.orderId || '', 'is-packing');
+
+                            card.querySelectorAll('.js-ready-only').forEach(function (el) {
+                                el.classList.add('d-none');
+                            });
+                            card.querySelectorAll('.js-packing-only').forEach(function (el) {
+                                el.classList.remove('d-none');
+                            });
+                            card.querySelector('.js-start-packing-form')?.classList.add('d-none');
+                            card.querySelector('.js-undo-packing-form')?.classList.remove('d-none');
+                            card.querySelector('.js-complete-packing-form')?.classList.remove('d-none');
+                        }
+
+                        if (typeof showToast === 'function') {
+                            showToast(payload.message || 'Đã bắt đầu đóng gói đơn hàng.', 'success');
+                        }
+                    } catch (error) {
+                        if (typeof showToast === 'function') {
+                            showToast(error.message || 'Có lỗi xảy ra khi đóng hàng.', 'error');
+                        }
+                    } finally {
+                        if (submitBtn) {
+                            submitBtn.disabled = false;
+                        }
                     }
-                } catch (error) {
-                    if (typeof showToast === 'function') {
-                        showToast(error.message || 'Không thể cập nhật trạng thái đã lấy.', 'error');
+                });
+            });
+
+            scope.querySelectorAll('.js-undo-packing-form').forEach(function (form) {
+                form.addEventListener('submit', async function (event) {
+                    event.preventDefault();
+
+                    const submitBtn = form.querySelector('.js-undo-packing-btn');
+                    if (submitBtn) {
+                        submitBtn.disabled = true;
                     }
-                } finally {
+
+                    try {
+                        const response = await fetch(form.action, {
+                            method: 'POST',
+                            headers: {
+                                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                                'Accept': 'application/json',
+                                'X-Requested-With': 'XMLHttpRequest',
+                            },
+                            body: new FormData(form),
+                        });
+
+                        const payload = await response.json();
+                        if (!response.ok || payload.ok === false) {
+                            throw new Error(payload.message || 'Không thể hoàn tác nhận đơn.');
+                        }
+
+                        const card = form.closest('.js-order-card');
+                        if (card) {
+                            const statusEl = card.querySelector('.js-order-status');
+                            if (statusEl && payload.order) {
+                                statusEl.className = 'badge js-order-status ' + (payload.order.status_class || 'bg-secondary');
+                                statusEl.textContent = payload.order.status_label || 'Chờ đóng gói';
+                            }
+
+                            const orderIndexEl = card.querySelector('.wh-order-index');
+                            if (orderIndexEl) {
+                                orderIndexEl.classList.remove('is-packed', 'is-packing');
+                                orderIndexEl.classList.add('is-unpacked');
+                            }
+
+                            const navPill = document.querySelector(`.wh-order-nav-pill[data-order-id="${card.dataset.orderId || ''}"]`);
+                            if (navPill) {
+                                navPill.classList.remove('is-packed', 'is-packing');
+                                navPill.classList.add('is-unpacked');
+                            }
+                            setPriorityState(card.dataset.orderId || '', 'is-unpacked');
+
+                            card.querySelectorAll('.js-ready-only').forEach(function (el) {
+                                el.classList.remove('d-none');
+                            });
+                            card.querySelectorAll('.js-packing-only').forEach(function (el) {
+                                el.classList.add('d-none');
+                            });
+                            card.querySelector('.js-start-packing-form')?.classList.remove('d-none');
+                            card.querySelector('.js-undo-packing-form')?.classList.add('d-none');
+                            card.querySelector('.js-complete-packing-form')?.classList.add('d-none');
+                        }
+
+                        if (typeof showToast === 'function') {
+                            showToast(payload.message || 'Đã hoàn tác nhận đơn.', 'success');
+                        }
+                    } catch (error) {
+                        if (typeof showToast === 'function') {
+                            showToast(error.message || 'Có lỗi xảy ra khi hoàn tác nhận đơn.', 'error');
+                        }
+                    } finally {
+                        if (submitBtn) {
+                            submitBtn.disabled = false;
+                        }
+                    }
+                });
+            });
+
+            scope.querySelectorAll('.js-picked-material-action').forEach(function (button) {
+                button.addEventListener('click', async function () {
+                    const row = button.closest('[data-picked-material-row]');
+                    if (!row) return;
+
+                    const action = button.dataset.pickedAction === 'unpick' ? 'unpick' : 'pick';
+                    const url = action === 'unpick' ? row.dataset.unpickedUrl : row.dataset.pickedUrl;
+                    if (!url) return;
+
+                    const batchId = row.dataset.batchId || '';
+                    const variantId = row.dataset.variantId || '';
+                    const relatedRows = document.querySelectorAll(`[data-picked-material-row][data-batch-id="${batchId}"][data-variant-id="${variantId}"]`);
                     relatedRows.forEach(function (relatedRow) {
                         relatedRow.querySelectorAll('.js-picked-material-action').forEach(function (btn) {
-                            btn.disabled = false;
+                            btn.disabled = true;
                         });
                     });
-                }
+
+                    try {
+                        const response = await fetch(url, {
+                            method: 'POST',
+                            headers: {
+                                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                                'Accept': 'application/json',
+                                'X-Requested-With': 'XMLHttpRequest',
+                            },
+                        });
+
+                        let payload = {};
+                        try {
+                            payload = await response.json();
+                        } catch (e) {
+                            payload = {};
+                        }
+
+                        if (!response.ok || payload.ok === false) {
+                            throw new Error(payload.message || 'Không thể cập nhật trạng thái đã lấy.');
+                        }
+
+                        const picked = !!payload.picked;
+                        const verifiedBy = payload.verified_by_name || 'Package';
+
+                        relatedRows.forEach(function (relatedRow) {
+                            relatedRow.classList.toggle('is-verified', picked);
+                            relatedRow.querySelector('[data-picked-material-badge]')?.classList.toggle('d-none', !picked);
+                            relatedRow.querySelectorAll('[data-picked-action="pick"]').forEach(function (btn) {
+                                btn.classList.toggle('d-none', picked);
+                            });
+                            relatedRow.querySelectorAll('[data-picked-action="unpick"]').forEach(function (btn) {
+                                btn.classList.toggle('d-none', !picked);
+                            });
+
+                            const verifyText = relatedRow.querySelector('[data-picked-material-verify-text]');
+                            if (verifyText) {
+                                verifyText.textContent = picked ? ` · Verify bởi ${verifiedBy}` : '';
+                            }
+                        });
+
+                        document.querySelectorAll(`.js-complete-cutting-batch-btn[data-batch-id="${batchId}"]`).forEach(function (btn) {
+                            btn.disabled = !payload.all_materials_picked;
+                        });
+                        document.querySelectorAll(`.js-cutting-picked-warning[data-batch-id="${batchId}"]`).forEach(function (warning) {
+                            warning.classList.toggle('d-none', !!payload.all_materials_picked);
+                        });
+
+                        if (typeof showToast === 'function') {
+                            showToast(payload.message || 'Đã cập nhật trạng thái đã lấy.', 'success');
+                        }
+                    } catch (error) {
+                        if (typeof showToast === 'function') {
+                            showToast(error.message || 'Không thể cập nhật trạng thái đã lấy.', 'error');
+                        }
+                    } finally {
+                        relatedRows.forEach(function (relatedRow) {
+                            relatedRow.querySelectorAll('.js-picked-material-action').forEach(function (btn) {
+                                btn.disabled = false;
+                            });
+                        });
+                    }
+                });
             });
-        });
+            scope.querySelectorAll('.js-order-card[data-order-id]').forEach(card => priorityObserver?.observe(card));
+        }
+
+        bindOrderCardControls(document);
+        @includeWhen(($orderRoutePrefix ?? 'warehouse') === 'warehouse', 'warehouse.orders._overdue_deliveries_script')
     });
 </script>
 @endpush

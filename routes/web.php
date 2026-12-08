@@ -470,6 +470,7 @@ Route::middleware(['auth', 'assigned'])->group(function () {
         Route::post('/cutting-batches/{batch}/complete', [WarehouseDashboardController::class, 'completeCuttingBatch'])->name('cutting-batches.complete');
         Route::post('/cutting-component-import-requests/{componentImportRequest}/receive', [WarehouseDashboardController::class, 'receiveCuttingComponentImportRequest'])->name('cutting-component-import-requests.receive');
         Route::get('/orders', [WarehouseDashboardController::class, 'orders'])->name('orders');
+        Route::post('/orders/resume-overdue-deliveries', [WarehouseDashboardController::class, 'resumeSelectedOverdueDeliveries'])->name('orders.resume-overdue-deliveries');
         Route::post('/orders/{order}/resume-overdue-delivery', [WarehouseDashboardController::class, 'resumeOverdueDelivery'])->name('orders.resume-overdue-delivery');
         Route::post('/orders/{order}/transfer-packing-warehouse', [WarehouseDashboardController::class, 'transferPackingWarehouse'])->name('orders.transfer-packing-warehouse');
         Route::post('/orders/{order}/pull-packing-warehouse', [WarehouseDashboardController::class, 'pullPackingWarehouse'])->name('orders.pull-packing-warehouse');

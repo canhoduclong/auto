@@ -1027,6 +1027,58 @@ class WarehouseDashboardController extends Controller
         return back()->with('success', 'Đã cho phép giao hàng tiếp. Đơn quay lại công đoạn '.$stage.'.');
     }
 
+    public function resumeSelectedOverdueDeliveries(Request $request, ShipperAssignmentService $shipperAssignments)
+    {
+        $user = $request->user();
+        $admin = $user->isAdmin();
+        $warehouseId = $admin ? null : (int) $user->warehouse_id;
+        abort_unless($admin || ($user->hasRole('warehouse') && $warehouseId > 0), 403);
+
+        $data = $request->validate([
+            'date' => ['required', 'date_format:Y-m-d'],
+            'order_ids' => ['required', 'array', 'min:1'],
+            'order_ids.*' => ['required', 'integer', 'min:1', 'distinct'],
+        ]);
+
+        $resumedIds = DB::transaction(function () use ($data, $user, $admin, $warehouseId, $shipperAssignments) {
+            $orders = Order::query()
+                ->whereKey($data['order_ids'])
+                ->where('status', Order::STATUS_OVERDUE_DELIVERY)
+                ->whereNull('trash_at')
+                ->where(fn ($query) => $query->whereNull('is_return_order')->orWhere('is_return_order', false))
+                ->forPackingDate($data['date'])
+                ->when($warehouseId !== null, fn ($query) => $query->where(fn ($scope) => $scope
+                    ->where('warehouse_id', $warehouseId)->orWhereNull('warehouse_id')->orWhere('warehouse_id', '<=', 0)))
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get(['id']);
+
+            $resumedIds = [];
+            foreach ($orders as $order) {
+                try {
+                    $shipperAssignments->resumeOverdueOrder($order->id, $user->id, $admin ? 'admin' : 'warehouse', $warehouseId);
+                    $resumedIds[] = $order->id;
+                } catch (\Illuminate\Database\QueryException $exception) {
+                    throw $exception;
+                } catch (\RuntimeException) {
+                    // A legacy overdue order may have no restorable stage in its history.
+                }
+            }
+
+            return $resumedIds;
+        }, 3);
+
+        $resumedCount = count($resumedIds);
+        $skippedCount = count($data['order_ids']) - $resumedCount;
+
+        return response()->json([
+            'resumed_ids' => $resumedIds,
+            'skipped_count' => $skippedCount,
+            'message' => "Đã cho phép {$resumedCount} đơn tiếp tục giao."
+                .($skippedCount > 0 ? " Có {$skippedCount} đơn chưa xử lý được. Vui lòng kiểm tra lại trạng thái hoặc lịch sử đơn." : ''),
+        ]);
+    }
+
     public function orders(Request $request)
     {
         // Auto-cancel overdue orders before loading the page
@@ -1404,7 +1456,7 @@ class WarehouseDashboardController extends Controller
                 ->values();
         }
 
-        return view('warehouse.orders.index', compact(
+        $view = view('warehouse.orders.index', compact(
             'orders',
             'selectedDate',
             'status',
@@ -1427,6 +1479,10 @@ class WarehouseDashboardController extends Controller
             'activeCuttingBatchesByOrder',
             'packingSizeOptionsByItem'
         ));
+
+        return $request->ajax() && $request->boolean('packing_update')
+            ? $view->fragments()
+            : $view;
     }
 
     public function printTruckLabel(Order $order)

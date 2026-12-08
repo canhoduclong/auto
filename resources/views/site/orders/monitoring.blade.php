@@ -556,6 +556,8 @@
     .monitor-inline-edit-fields label { margin-bottom: 3px; color: #475569; font-size: .68rem; font-weight: 800; }
     .monitor-edit-items { margin-bottom: 10px; font-size: .74rem; }
     .monitor-edit-items th { color: #64748b; font-size: .64rem; text-transform: uppercase; }
+    .monitor-edit-order-discount td { background: #fff5f5; }
+    .monitor-edit-order-discount-amount { max-width: 150px; }
     .monitor-edit-quantity { width: 76px; min-width: 76px; }
     .monitor-edit-weight { width: 112px; min-width: 112px; }
     .monitor-edit-price-stepper { display: inline-flex; align-items: stretch; }
@@ -2507,6 +2509,8 @@
                                 @if($isEditable)
                                     @php
                                         $canEditOrderDiscount = !in_array($order->status, [\App\Models\Order::STATUS_PACKED, \App\Models\Order::STATUS_READY_TO_SHIP], true);
+                                        $orderDiscountAmount = (float) ($order->order_discount ?? 0);
+                                        $orderDiscountIncreasesTotal = $order->order_discount_type === 'increase';
                                     @endphp
                                     <div class="collapse monitor-inline-edit" id="monitorEdit{{ $order->id }}">
                                         <form method="POST" action="{{ route('site.orders.update', $order) }}" class="monitor-inline-edit-form" data-monitor-edit-form>
@@ -2517,7 +2521,10 @@
                                             <input type="hidden" name="recipient_email" value="{{ $order->recipient_email }}">
                                             <input type="hidden" name="shipper_note" value="{{ $order->shipper_note }}">
 
-                                            <input type="hidden" name="order_discount_type" value="{{ ($order->order_discount_type ?? 'decrease') === 'increase' ? 'increase' : 'decrease' }}">
+                                            <input type="hidden" name="order_discount_type" value="{{ $orderDiscountIncreasesTotal ? 'increase' : 'decrease' }}">
+                                            @unless($canEditOrderDiscount)
+                                                <input type="hidden" name="order_discount" value="{{ $orderDiscountAmount }}">
+                                            @endunless
 
                                             <div class="monitor-inline-edit-title"><i class="bi bi-pencil-square me-1"></i>Sửa đơn {{ $order->code ?: ('#' . $order->id) }}</div>
                                             <div class="monitor-edit-picker">
@@ -2643,6 +2650,29 @@
                                                             </tr>
                                                         @endforeach
                                                     </tbody>
+                                                    @if($canEditOrderDiscount || $orderDiscountAmount > 0)
+                                                        <tfoot>
+                                                            <tr class="monitor-edit-order-discount" id="monitorEditDiscount{{ $order->id }}" @if($orderDiscountAmount <= 0) hidden @endif>
+                                                                <td class="fw-semibold" data-edit-discount-label>{{ $orderDiscountIncreasesTotal ? 'Điều chỉnh tăng' : 'Chiết khấu đơn' }}</td>
+                                                                <td colspan="3">
+                                                                    @if($canEditOrderDiscount)
+                                                                        <div class="d-flex align-items-center flex-wrap gap-2">
+                                                                            <input type="text" inputmode="decimal" data-discount-money name="order_discount"
+                                                                                aria-label="Số tiền điều chỉnh đơn (đ)" class="form-control form-control-sm monitor-edit-fee monitor-edit-order-discount-amount"
+                                                                                value="{{ $orderDiscountAmount }}">
+                                                                            <button type="button" class="btn btn-sm btn-outline-success monitor-edit-discount-all">Giảm toàn bộ tiền hàng</button>
+                                                                        </div>
+                                                                    @endif
+                                                                </td>
+                                                                <td class="text-end fw-semibold" data-edit-discount-total></td>
+                                                                <td class="text-end">
+                                                                    @if($canEditOrderDiscount)
+                                                                        <button type="button" class="btn btn-sm btn-outline-danger monitor-edit-discount-clear" aria-label="Gỡ chiết khấu" title="Gỡ chiết khấu"><i class="bi bi-x"></i></button>
+                                                                    @endif
+                                                                </td>
+                                                            </tr>
+                                                        </tfoot>
+                                                    @endif
                                                 </table>
                                             </div>
                                             <p class="small text-muted">Đổi số lượng sẽ tính lại kg theo size; bạn có thể nhập lại khối lượng tạm tính trước khi lưu.</p>
@@ -2654,13 +2684,6 @@
                                                         <button type="button" class="btn btn-sm btn-outline-primary monitor-edit-product-search-button"><i class="bi bi-search me-1"></i>Tìm</button>
                                                     </div>
                                                     <div class="monitor-edit-picker-results monitor-edit-product-results"></div>
-                                                </div>
-                                            </div>
-                                            <div class="collapse" id="monitorEditDiscount{{ $order->id }}">
-                                                <div class="monitor-edit-picker"><label class="form-label" for="monitorDiscount{{ $order->id }}">Chiết khấu đơn hàng (đ)</label>
-                                                    <input id="monitorDiscount{{ $order->id }}" type="text" inputmode="decimal" data-discount-money name="order_discount" class="form-control monitor-edit-fee" min="0" step="1" value="{{ (float) ($order->order_discount ?? 0) }}">
-                                                    <button type="button" class="btn btn-sm btn-outline-success mt-2 monitor-edit-discount-all">Toàn bộ giá trị hàng</button>
-                                                    <div class="small text-muted">Chỉ giảm tiền hàng; phí ship và các phí khác vẫn tính riêng.</div>
                                                 </div>
                                             </div>
                                             <div class="collapse" id="monitorEditFees{{ $order->id }}">
@@ -2702,8 +2725,8 @@
                                                 <div class="monitor-inline-edit-action-group">
                                                     <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="collapse" data-bs-target="#monitorEditProducts{{ $order->id }}" aria-expanded="false" aria-controls="monitorEditProducts{{ $order->id }}"><i class="bi bi-plus-circle me-1"></i>Thêm sản phẩm</button>
                                                     @if($canEditOrderDiscount)
-                                                        <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="collapse" data-bs-target="#monitorEditDiscount{{ $order->id }}" aria-expanded="false" aria-controls="monitorEditDiscount{{ $order->id }}">Chiết khấu</button>
-                                                        <button type="button" class="btn btn-sm btn-outline-danger monitor-edit-discount-clear" @disabled((float) $order->order_discount <= 0)>Xóa chiết khấu</button>
+                                                        <button type="button" class="btn btn-sm btn-outline-success monitor-edit-discount-add"
+                                                            aria-controls="monitorEditDiscount{{ $order->id }}" @if($orderDiscountAmount > 0) hidden @endif>Thêm chiết khấu</button>
                                                     @endif
                                                     <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="collapse" data-bs-target="#monitorEditFees{{ $order->id }}" aria-expanded="false" aria-controls="monitorEditFees{{ $order->id }}"><i class="bi bi-plus-circle me-1"></i>Chi phí khác</button>
                                                 </div>
@@ -3635,10 +3658,17 @@ document.addEventListener('click', async event => {
         });
         form.dataset.goodsTotal=String(total);
         form.querySelector('.monitor-inline-edit-total span').textContent = money(total);
-        const discount = Math.max(0, window.DiscountMoney.parse(form.elements.order_discount.value) || 0);
-        const clearDiscount = form.querySelector('.monitor-edit-discount-clear');
-        if (clearDiscount) clearDiscount.disabled = discount === 0;
-        const productTotal = Math.max(0, total + (form.elements.order_discount_type.value === 'increase' ? discount : -discount));
+        const discountInput = form.elements.order_discount;
+        const discount = discountInput.type === 'hidden'
+            ? Number(discountInput.value)
+            : window.DiscountMoney.parse(discountInput.value);
+        const isIncrease = form.elements.order_discount_type.value === 'increase';
+        const adjustment = isIncrease ? discount : -Math.min(total, discount);
+        const adjustmentLabel = form.querySelector('[data-edit-discount-label]');
+        const adjustmentTotal = form.querySelector('[data-edit-discount-total]');
+        if (adjustmentLabel) adjustmentLabel.textContent = isIncrease ? 'Điều chỉnh tăng' : 'Chiết khấu đơn';
+        if (adjustmentTotal) adjustmentTotal.textContent = money(adjustment);
+        const productTotal = Math.max(0, total + adjustment);
         const vatEnabled = form.querySelector('input[type="checkbox"][name="charge_vat"]').checked;
         const shippingEnabled = form.querySelector('input[type="checkbox"][name="collect_customer_shipping_fee"]').checked;
         const vatInput = form.elements.vat_percent;
@@ -3922,17 +3952,32 @@ document.addEventListener('click', async event => {
     });
 
     document.addEventListener('click', event => {
-        const button = event.target.closest('.monitor-edit-discount-all, .monitor-edit-discount-clear');
+        const button = event.target.closest('.monitor-edit-discount-add, .monitor-edit-discount-all, .monitor-edit-discount-clear');
         if (!button) return;
 
         const form = button.closest('[data-monitor-edit-form]');
-        if (button.matches('.monitor-edit-discount-clear')) {
-            form.elements.order_discount.value = '0';
-        } else {
-            updateInlineEditTotals(form);
-            form.elements.order_discount.value = window.DiscountMoney.format(Number(form.dataset.goodsTotal));
-        }
+        const amount = form.elements.order_discount;
+        const row = amount.closest('tr');
+        const add = form.querySelector('.monitor-edit-discount-add');
+
         form.elements.order_discount_type.value = 'decrease';
+        if (button === add) {
+            row.hidden = false;
+            add.hidden = true;
+            updateInlineEditTotals(form);
+            amount.focus();
+            amount.select();
+            return;
+        }
+
+        if (button.matches('.monitor-edit-discount-clear')) {
+            amount.value = '0';
+            row.hidden = true;
+            add.hidden = false;
+            add.focus();
+        } else {
+            amount.value = window.DiscountMoney.format(Number(form.dataset.goodsTotal));
+        }
         updateInlineEditTotals(form);
     });
     document.addEventListener('input', event => {
