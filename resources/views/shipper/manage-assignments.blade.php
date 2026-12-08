@@ -611,18 +611,7 @@
 </div> 
 
 <div class="d-flex flex-wrap align-items-center gap-2 my-2">
-    <span class="badge {{ $overdueOrdersCount ? 'bg-warning text-dark' : 'bg-light text-muted' }}">
-        {{ number_format($overdueOrdersCount, 0, ',', '.') }} đơn giao trễ
-    </span>
-    @if($overdueOrdersCount > 0)
-        <form method="POST" action="{{ route('shipper.manage-assignments.resume-overdue-deliveries') }}"
-            onsubmit="return confirm('Cho phép tất cả {{ $overdueOrdersCount }} đơn giao trễ trong bộ lọc hiện tại tiếp tục giao hàng?')">
-            @csrf
-            <input type="hidden" name="date" value="{{ $selectedDate }}">
-            <input type="hidden" name="warehouse_id" value="{{ $selectedWarehouseId }}">
-            <button type="submit" class="btn btn-sm btn-outline-warning">Cho phép tất cả</button>
-        </form>
-    @endif
+    @include('shared.overdue-deliveries-trigger')
 </div>
 
 @php
@@ -1235,6 +1224,11 @@
 </div>
 </div>
 
+@include('shared.overdue-deliveries-modal', [
+    'overdueAction' => route('shipper.manage-assignments.resume-overdue-deliveries'),
+    'overdueWarehouseId' => $selectedWarehouseId,
+])
+
 @push('scripts')
 @php
     $availableShippersForPicker = $shippers->map(function ($shipper) {
@@ -1818,6 +1812,9 @@ document.addEventListener('DOMContentLoaded', function () {
         setTimeout(() => alert.remove(), 3500);
     }
 
+    @include('shared.overdue-deliveries-script')
+    const refreshOverdueRows = bindOverdueDeliveries(() => refreshAssignments());
+
     async function refreshAssignments() {
         const app = document.querySelector(appSelector);
         const response = await fetch(app.dataset.refreshUrl, {
@@ -1829,10 +1826,13 @@ document.addEventListener('DOMContentLoaded', function () {
         const refreshedApp = documentFragment.querySelector(appSelector);
         if (!refreshedApp) throw new Error('Dữ liệu điều phối trả về không hợp lệ.');
         app.replaceWith(refreshedApp);
-        document.querySelectorAll('.modal-backdrop').forEach(backdrop => backdrop.remove());
-        document.body.classList.remove('modal-open');
-        document.body.style.removeProperty('overflow');
-        document.body.style.removeProperty('padding-right');
+        refreshOverdueRows?.(documentFragment);
+        if (!document.getElementById('delivery-overdue-modal')?.classList.contains('show')) {
+            document.querySelectorAll('.modal-backdrop').forEach(backdrop => backdrop.remove());
+            document.body.classList.remove('modal-open');
+            document.body.style.removeProperty('overflow');
+            document.body.style.removeProperty('padding-right');
+        }
         restoreTripState();
     }
 

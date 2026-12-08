@@ -9,6 +9,7 @@ use App\Models\Customer;
 use App\Models\Inventory;
 use App\Models\InventoryDocumentItem;
 use App\Models\Order;
+use App\Services\OrderOldDebtCollection;
 use App\Models\OrderAdjustment;
 use App\Models\ProcurementPurchase;
 use App\Models\Transaction;
@@ -1135,6 +1136,8 @@ class AccountingDashboardController extends Controller
             return $order;
         });
 
+        $oldDebtCollections = app(OrderOldDebtCollection::class)->forOrders($orders->getCollection());
+
         $allForStats = (clone $baseQuery)->get();
         $confirmedCount = $allForStats->filter(fn (Order $order) => $order->accountingReconciliation?->status === AccountingReconciliation::STATUS_CONFIRMED)->count();
         $returnOrdersCount = $allForStats->filter(fn (Order $order) => (float) ($order->return_amount_sum ?? 0) > 0 || (bool) ($order->has_return_order ?? false))->count();
@@ -1278,6 +1281,7 @@ class AccountingDashboardController extends Controller
         return view('accounting.reconciliation', [
             'reconciliationAdjustments' => $reconciliationAdjustments,
             'businessDateShortcuts' => $businessDateShortcuts,
+            'oldDebtCollections' => $oldDebtCollections,
             'orders' => $orders,
             'stats' => $stats,
             'selectedDate' => $selectedDate,
@@ -2896,6 +2900,15 @@ class AccountingDashboardController extends Controller
         return back()->with('success', 'Da tu choi giao dich #'.$transaction->id.'.');
     }
 
+    public function approveOldDebtCollection(Request $request, Order $order, OrderOldDebtCollection $collections)
+    {
+        abort_unless($request->user()->canManageCustomerDebt(), 403);
+        $data = $request->validate(['amount' => 'required|integer|min:1|max:999999999999999']);
+        $details = $collections->approve($order, (int) $data['amount'], $request->user()->id);
+
+        return response()->json(['message' => 'Đã duyệt thu công nợ cũ.', 'old_debt_collection' => $details]);
+    }
+
     public function reconciliationDetail(Order $order)
     {
         $order->load([
@@ -3111,6 +3124,7 @@ class AccountingDashboardController extends Controller
                 'note' => $deliveryHistory?->note ?? $order->shipper_note,
                 'recorded_weight' => $this->recordedItemWeight($reconciliationItems, 'delivered_weight'),
             ],
+            'old_debt_collection' => app(OrderOldDebtCollection::class)->forOrders(collect([$order]))[$order->id],
             'payment' => [
                 'total_due' => $recognizedRevenue,
                 'internal_shipping_cost' => $this->internalShippingCostForOrder($order),

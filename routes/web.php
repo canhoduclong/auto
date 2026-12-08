@@ -330,6 +330,7 @@ Route::middleware(['auth', 'assigned'])->group(function () {
         Route::post('/reconciliation/bulk-confirm', [AccountingDashboardController::class, 'bulkConfirmReconciliation'])->name('reconciliation.bulk-confirm');
         Route::post('/reconciliation/bulk-cancel', [AccountingDashboardController::class, 'bulkCancelReconciliation'])->name('reconciliation.bulk-cancel');
         Route::get('/reconciliation/{order}/detail', [AccountingDashboardController::class, 'reconciliationDetail'])->name('reconciliation.detail');
+        Route::post('/reconciliation/{order}/old-debt/approve', [AccountingDashboardController::class, 'approveOldDebtCollection'])->name('reconciliation.old-debt.approve');
         Route::post('/reconciliation/{order}/confirm', [AccountingDashboardController::class, 'confirmReconciliation'])->name('reconciliation.confirm');
         Route::post('/reconciliation/{order}/cancel', [AccountingDashboardController::class, 'cancelReconciliation'])->name('reconciliation.cancel');
         Route::delete('/reconciliation/{order}/exclude', [AccountingDashboardController::class, 'excludeInvalidReconciliationOrder'])->name('reconciliation.exclude');
@@ -619,7 +620,7 @@ Route::middleware(['auth', 'assigned'])->group(function () {
         Route::middleware('role:manager_shipper,admin')->group(function () {
             Route::post('/manage-assignments/orders/{order}/transfer-completed', [ShipperDashboardController::class, 'transferCompletedOrder'])->name('manage-assignments.transfer-completed');
             Route::get('/manage-assignments', [ShipperDashboardController::class, 'manageAssignments'])->name('manage-assignments');
-            Route::post('/manage-assignments/resume-overdue-deliveries', [ShipperDashboardController::class, 'resumeAllOverdueDeliveries'])->name('manage-assignments.resume-overdue-deliveries');
+            Route::post('/manage-assignments/resume-overdue-deliveries', [ShipperDashboardController::class, 'resumeSelectedOverdueDeliveries'])->name('manage-assignments.resume-overdue-deliveries');
             Route::get('/manage-assignments/review', [ShipperDashboardController::class, 'printReviewAssignments'])->name('manage-assignments.review.index');
             Route::post('/manage-assignments/review/print', [ShipperDashboardController::class, 'printAssignmentDocuments'])->name('manage-assignments.review.print');
             Route::get('/manage-assignments/history', [ShipperDashboardController::class, 'assignmentHistory'])->name('manage-assignments.history');

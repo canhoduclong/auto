@@ -2305,7 +2305,11 @@ class ShipperDashboardController extends Controller
         $this->applyDefaultShipperAssignmentsForDate($selectedDate);
 
         $ordersQuery = $this->assignmentOrdersForDate($selectedDate, $selectedWarehouseId);
-        $overdueOrdersCount = (clone $ordersQuery)->where('orders.status', Order::STATUS_OVERDUE_DELIVERY)->whereNull('orders.trash_at')->count();
+        $overdueOrders = (clone $ordersQuery)
+            ->where('orders.status', Order::STATUS_OVERDUE_DELIVERY)
+            ->whereNull('orders.trash_at')
+            ->withOnly('customer:id,name')
+            ->get(['orders.id', 'orders.customer_id', 'orders.code', 'orders.delivery_date']);
 
         $assignedOrdersCount = (clone $ordersQuery)->whereNotNull('shipper_id')->count();
         $unassignedOrdersCount = (clone $ordersQuery)->whereNull('shipper_id')->count();
@@ -2379,7 +2383,7 @@ class ShipperDashboardController extends Controller
             'assignedOrdersCount',
             'unassignedOrdersCount',
             'totalOrdersCount',
-            'overdueOrdersCount',
+            'overdueOrders',
             'shipperScheduleStatuses',
             'shipperScheduleConfirmedAt',
             'shipperScheduleChanges',
@@ -2893,7 +2897,8 @@ class ShipperDashboardController extends Controller
         $orders = $requestedIds->map(fn (int $id) => $ordersById->get($id))->filter()->values();
         abort_if($orders->count() !== $requestedIds->count(), 404, 'Không tìm thấy đầy đủ phiếu cần in.');
 
-        DB::transaction(function () use ($orders): void {
+        $oldDebtCollections = DB::transaction(function () use ($orders) {
+            $collections = app(\App\Services\OrderOldDebtCollection::class)->captureForPrint($orders);
             foreach ($orders as $order) {
                 OrderHistory::create([
                     'order_id' => $order->id,
@@ -2905,9 +2910,12 @@ class ShipperDashboardController extends Controller
                     'note' => 'Đã in phiếu giao hàng từ trang Review & In ấn.',
                 ]);
             }
+
+            return $collections;
         });
 
         return view('shipper.assignment-documents-print', [
+            'oldDebtCollections' => $oldDebtCollections,
             'orders' => $orders,
             'selectedDate' => $selectedDate,
         ]);
@@ -3753,47 +3761,53 @@ class ShipperDashboardController extends Controller
         );
     }
 
-    public function resumeAllOverdueDeliveries(Request $request, ShipperAssignmentService $shipperAssignments)
+    public function resumeSelectedOverdueDeliveries(Request $request, ShipperAssignmentService $shipperAssignments)
     {
         $this->authorizeManagerShipper();
         abort_unless($request->user()->hasRole(['manager_shipper', 'admin']), 403);
         $filters = $request->validate([
             'date' => ['required', 'date_format:Y-m-d'],
             'warehouse_id' => ['nullable', 'integer', 'min:0'],
+            'order_ids' => ['required', 'array', 'list', 'min:1'],
+            'order_ids.*' => ['required', 'integer', 'min:1', 'distinct'],
         ]);
         $warehouseId = (int) ($filters['warehouse_id'] ?? 0);
         $actor = $request->user();
 
-        [$resumed, $skipped] = DB::transaction(function () use ($filters, $warehouseId, $actor, $shipperAssignments) {
+        $resumedIds = DB::transaction(function () use ($filters, $warehouseId, $actor, $shipperAssignments) {
             $orders = $this->assignmentOrdersForDate($filters['date'], $warehouseId, onlyOverdue: true)
+                ->whereKey($filters['order_ids'])
                 ->reorder('orders.id')->lockForUpdate()->get();
-            $resumed = 0;
-            $skipped = [];
+            $resumedIds = [];
             foreach ($orders as $order) {
                 if ($warehouseId > 0 && (int) $this->resolveAssignmentOriginWarehouse($order)?->id !== $warehouseId) {
                     continue;
                 }
                 try {
                     $shipperAssignments->resumeOverdueOrder($order->id, $actor->id, $actor->isAdmin() ? 'admin' : 'manager_shipper');
-                    $resumed++;
+                    $resumedIds[] = $order->id;
                 } catch (\Illuminate\Database\QueryException $failure) {
                     throw $failure;
                 } catch (\RuntimeException) {
-                    $skipped[] = $order->code ?: '#'.$order->id;
+                    // Older orders may lack a restorable delivery stage.
                 }
             }
 
-            return [$resumed, $skipped];
+            return $resumedIds;
         }, 3);
 
-        $message = $resumed > 0 ? "Đã cho phép {$resumed} đơn giao hàng tiếp." : 'Chưa có đơn nào được chuyển công đoạn.';
-        if ($skipped !== []) {
-            $message .= ' Chưa xử lý được '.count($skipped).' đơn: '.implode(', ', $skipped).'.';
-        } elseif ($resumed === 0) {
-            $message = 'Không còn đơn giao trễ trong bộ lọc này.';
+        $resumed = count($resumedIds);
+        $skipped = count($filters['order_ids']) - $resumed;
+        $message = "Đã cho phép {$resumed} đơn tiếp tục giao.";
+        if ($skipped > 0) {
+            $message .= " Có {$skipped} đơn chưa xử lý được trong bộ lọc này.";
         }
 
-        return $this->assignmentMutationResponse($request, $message);
+        return response()->json([
+            'message' => $message,
+            'resumed_ids' => $resumedIds,
+            'skipped_count' => $skipped,
+        ]);
     }
 
     private function routePlanHasChangesForShipper(string $date, array $routePlan, ?int $shipperId): bool

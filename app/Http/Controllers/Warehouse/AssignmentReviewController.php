@@ -95,7 +95,8 @@ class AssignmentReviewController extends Controller
         $ordersById = $allowedOrders->keyBy('id');
         $orders = $requestedIds->map(fn (int $id) => $ordersById->get($id))->filter()->values();
 
-        DB::transaction(function () use ($orders): void {
+        $oldDebtCollections = DB::transaction(function () use ($orders) {
+            $collections = app(\App\Services\OrderOldDebtCollection::class)->captureForPrint($orders);
             foreach ($orders as $order) {
                 OrderHistory::create([
                     'order_id' => $order->id,
@@ -107,9 +108,11 @@ class AssignmentReviewController extends Controller
                     'note' => 'Kho đã in phiếu giao hàng từ trang Review & In ấn.',
                 ]);
             }
+
+            return $collections;
         });
 
-        return view('shipper.assignment-documents-print', compact('orders', 'selectedDate'));
+        return view('shipper.assignment-documents-print', compact('orders', 'selectedDate', 'oldDebtCollections'));
     }
 
     public function printTruckLabel(Request $request, Order $order)

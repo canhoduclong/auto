@@ -6478,7 +6478,11 @@ class WarehouseDashboardController extends Controller
                 ->first();
         }
 
-        return view('warehouse.document-show', compact('document', 'linkedOrder'));
+        $oldDebtAmount = $linkedOrder && $document->type !== 'import'
+            ? app(\App\Services\OrderOldDebtCollection::class)->forOrders(collect([$linkedOrder]))[$linkedOrder->id]['amount']
+            : 0;
+
+        return view('warehouse.document-show', compact('document', 'linkedOrder', 'oldDebtAmount'));
     }
 
     /**

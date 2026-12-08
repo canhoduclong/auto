@@ -477,6 +477,7 @@
                     @forelse($orders as $order)
                         @php
                             $recon = $order->accountingReconciliation;
+                            $oldDebt = $oldDebtCollections->get($order->id);
                             $isConfirmed = $recon?->status === \App\Models\AccountingReconciliation::STATUS_CONFIRMED;
                             $isMissingOrder = $order->trash_at !== null;
                             $isCancelledOrder = $order->status === \App\Models\Order::STATUS_CANCELLED;
@@ -490,7 +491,7 @@
                             $paidAmount = (float) ($order->reconciliation_paid_amount ?? $order->amount_paid ?? 0);
                             $dueAmount = (float) ($order->reconciliation_due_amount ?? $order->amount_due ?? 0);
                         @endphp
-                        <tr class="recon-order-row {{ $isInvalidOrder ? 'table-danger' : '' }}" data-order-id="{{ $order->id }}" data-can-confirm="{{ $canConfirm ? '1' : '0' }}" data-can-cancel="{{ $canCancel ? '1' : '0' }}" data-cancel-allowed="{{ $order->accounting_sales_import_batch_id ? '0' : '1' }}" data-detail-url="{{ route('accounting.reconciliation.detail', $order) }}" data-confirm-url="{{ route('accounting.reconciliation.confirm', $order) }}" data-cancel-url="{{ route('accounting.reconciliation.cancel', $order) }}">
+                        <tr class="recon-order-row {{ $isInvalidOrder ? 'table-danger' : '' }}" data-order-id="{{ $order->id }}" data-can-confirm="{{ $canConfirm ? '1' : '0' }}" data-can-cancel="{{ $canCancel ? '1' : '0' }}" data-cancel-allowed="{{ $order->accounting_sales_import_batch_id ? '0' : '1' }}" data-detail-url="{{ route('accounting.reconciliation.detail', $order) }}" data-confirm-url="{{ route('accounting.reconciliation.confirm', $order) }}" data-old-debt-url="{{ route('accounting.reconciliation.old-debt.approve', $order) }}" data-cancel-url="{{ route('accounting.reconciliation.cancel', $order) }}">
                             <td data-label="Chọn">
                                 <input
                                     class="form-check-input js-recon-select"
@@ -506,6 +507,12 @@
                                 {{ $order->customer?->name ?? '-' }}
                                 @if(\App\Support\AccountingOrderAmounts::orderDiscount($order) > 0)
                                 <div class="small text-danger fw-normal">Chiết khấu tiền hàng: −{{ $money(\App\Support\AccountingOrderAmounts::orderDiscount($order)) }}</div>
+                                @endif
+                                @if(($oldDebt['amount'] ?? 0) > 0)
+                                    <div class="small fw-normal">
+                                        Thu công nợ cũ: <strong>{{ $money($oldDebt['amount']) }}</strong>
+                                        <span class="badge js-old-debt-status {{ $oldDebt['approved'] ? 'text-bg-success' : 'text-bg-warning' }}">{{ $oldDebt['approved'] ? 'Đã duyệt' : 'Chờ duyệt' }}</span>
+                                    </div>
                                 @endif
                                 <span class="small text-muted fw-normal d-block mt-1">{{ $order->code }}, Ngày {{ optional($order->created_at)->format('d/m/Y') ?: '-' }}</span>
                                 @if($isMissingOrder)
@@ -821,6 +828,19 @@ document.addEventListener('DOMContentLoaded', function () {
                 ${recon.can_confirm ? '' : `<div class="text-danger small mt-2">${esc(recon.block_reason || 'Chưa đủ điều kiện xác nhận.')}</div>`}
             </form>`;
 
+        const oldDebt = data.old_debt_collection;
+        const oldDebtSection = Number(oldDebt?.amount) > 0 ? `
+            <div class="border rounded p-2 mt-2">
+                <strong>Thu công nợ cũ</strong> · ${money(oldDebt.amount)}
+                ${oldDebt.approved ? `<span class="badge text-bg-success">Đã duyệt</span>
+                    <span class="small text-muted">${esc(oldDebt.approved_at)}</span>` : ''}
+                ${oldDebt.can_approve ? `<form class="mt-2 js-old-debt-approve">
+                    <input name="amount" type="hidden" value="${esc(oldDebt.amount)}">
+                    <button class="btn btn-sm btn-outline-success" type="submit">Duyệt đã thu công nợ cũ</button>
+                    <span class="small ms-2" role="status"></span>
+                </form>` : ''}
+            </div>` : '';
+
         detailBox.innerHTML = `
             <div class="recon-panel">
                 <div class="panel-head d-flex justify-content-between align-items-center">
@@ -920,6 +940,7 @@ document.addEventListener('DOMContentLoaded', function () {
                                 ['Người xác nhận', esc(data.payment?.confirmed_by)],
                             ])}
                         </div>
+                        ${oldDebtSection}
                     </div>
                     <div class="recon-detail-section"><div class="recon-detail-title">Thông tin đơn trả / hoàn hàng</div>${returns}</div>
                     <div class="recon-detail-section"><div class="recon-detail-title">Kế toán xác nhận</div>${confirmButton}</div>
@@ -948,6 +969,35 @@ document.addEventListener('DOMContentLoaded', function () {
             this.classList.toggle('btn-outline-primary', !pinned);
             this.title = pinned ? 'Tắt neo chi tiết' : 'Neo chi tiết';
             this.querySelector('i').className = pinned ? 'bi bi-pin-angle-fill' : 'bi bi-pin-angle';
+        });
+
+        detailBox.querySelector('.js-old-debt-approve')?.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (!confirm('Xác nhận đã thực thu khoản công nợ cũ này?')) return;
+            const form = event.currentTarget;
+            const button = form.querySelector('button');
+            const status = form.querySelector('[role="status"]');
+            button.disabled = true;
+            status.textContent = 'Đang duyệt…';
+            try {
+                const response = await fetch(row.dataset.oldDebtUrl, {
+                    method: 'POST',
+                    headers: {'X-CSRF-TOKEN': csrf, 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
+                    body: new FormData(form),
+                });
+                const payload = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(payload.message || 'Không duyệt được khoản thu.');
+                const badge = row.querySelector('.js-old-debt-status');
+                if (badge) {
+                    badge.classList.replace('text-bg-warning', 'text-bg-success');
+                    badge.textContent = 'Đã duyệt';
+                }
+                status.textContent = payload.message;
+                if (activeOrderId === row.dataset.orderId && form.isConnected) await loadDetail(row);
+            } catch (error) {
+                status.textContent = error.message || 'Không duyệt được khoản thu.';
+                button.disabled = false;
+            }
         });
 
         detailBox.querySelector('#reconConfirmForm')?.addEventListener('submit', async function (event) {

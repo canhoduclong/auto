@@ -30,6 +30,23 @@ class CustomerDebtVouchers
         return json_decode(Setting::get($this->repaymentPlanKey($customer), '{}'), true, flags: JSON_THROW_ON_ERROR);
     }
 
+    public function repaymentDefaults(Collection $customerIds): Collection
+    {
+        $keys = $customerIds->mapWithKeys(fn ($id) => [$id => $this->repaymentPlanKey(['customer_id' => $id])]);
+        $values = Setting::query()->whereIn('key', $keys->values())->pluck('value', 'key');
+
+        return $keys->map(fn ($key) => (int) (json_decode($values->get($key, '{}'), true, flags: JSON_THROW_ON_ERROR)['amount'] ?? 0));
+    }
+
+    public function promoteRepaymentPlan(string $sourceKey, int $customerId): void
+    {
+        $key = $this->repaymentPlanKey(['customer_id' => $customerId]);
+        $source = Setting::get($this->repaymentPlanKey(['key' => $sourceKey, 'customer_id' => null]));
+        if ($source !== null && Setting::get($key) === null) {
+            Setting::set($key, $source);
+        }
+    }
+
     public function saveRepaymentPlan(array $customer, array $data): void
     {
         $key = $this->repaymentPlanKey($customer);

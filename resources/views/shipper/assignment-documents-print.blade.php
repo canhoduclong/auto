@@ -137,6 +137,9 @@
         <tr><td>Phí thùng xốp</td><td>{{ number_format((float) $printSummary['foam_box_fee'], 0, ',', '.') }}đ</td></tr>
         @endif
         <tr><td>Tổng thanh toán</td><td>{{ number_format((float) $printSummary['total'], 0, ',', '.') }}đ</td></tr>
+        @if(($oldDebtCollections[$order->id]['amount'] ?? 0) > 0)
+            <tr><td><strong>Thu công nợ cũ</strong></td><td><strong>{{ number_format($oldDebtCollections[$order->id]['amount'], 0, ',', '.') }}đ</strong></td></tr>
+        @endif
     </table>
     </div>
     </div>

@@ -394,6 +394,7 @@ class CustomerDebtSheetService
             'customer_id' => $customerId, 'mapped_by' => $userId, 'mapped_at' => now()->toIso8601String(),
             'source_name' => $group['name'], 'source_code' => $group['code'],
         ] + $sync, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        app(CustomerDebtVouchers::class)->promoteRepaymentPlan($group['key'], $customerId);
     }
 
     /** Caller must hold customer-debt-load. */

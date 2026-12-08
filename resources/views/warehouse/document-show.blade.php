@@ -448,6 +448,9 @@
         <tr><td>Phí vận chuyển</td><td>{{ number_format($shippingFee, 0, ',', '.') }}đ</td></tr>
         @if(!$isImport)<tr><td>VAT</td><td>{{ number_format($vatAmount, 0, ',', '.') }}đ</td></tr>@endif
         <tr><td>Tổng cộng</td><td>{{ number_format($grandTotal, 0, ',', '.') }}đ</td></tr>
+        @if($oldDebtAmount > 0)
+            <tr><td><strong>Thu công nợ cũ</strong></td><td><strong>{{ number_format($oldDebtAmount, 0, ',', '.') }}đ</strong></td></tr>
+        @endif
     </table>
     </div>
 
