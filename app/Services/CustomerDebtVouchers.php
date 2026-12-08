@@ -25,6 +25,41 @@ class CustomerDebtVouchers
         return 'debt_voucher_'.hash('sha256', $source.'|'.$identity).'_';
     }
 
+    public function repaymentPlan(array $customer): array
+    {
+        return json_decode(Setting::get($this->repaymentPlanKey($customer), '{}'), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    public function saveRepaymentPlan(array $customer, array $data): void
+    {
+        $key = $this->repaymentPlanKey($customer);
+        $current = Setting::get($key, '{}');
+        if (! hash_equals(hash('sha256', $current), $data['revision'])) {
+            throw ValidationException::withMessages(['revision' => 'Phương án trả nợ đã thay đổi. Vui lòng mở lại để kiểm tra.']);
+        }
+
+        $plan = ['note' => trim($data['repayment_note'] ?? ''), 'amount' => (int) ($data['repayment_default'] ?? 0)];
+        Setting::set($key, json_encode($plan['note'] !== '' || $plan['amount'] > 0 ? $plan : (object) [], JSON_THROW_ON_ERROR));
+    }
+
+    public function repaymentPlanRevision(array $customer): string
+    {
+        return hash('sha256', Setting::get($this->repaymentPlanKey($customer), '{}'));
+    }
+
+    private function repaymentPlanKey(array $customer): string
+    {
+        return 'debt_repayment_plan_'.hash('sha256', $this->prefix($customer));
+    }
+
+    public function repayments(array $customer): Collection
+    {
+        return $this->storedRows($customer)->whereNull('voided_at')->filter(function ($row) {
+            // Bill allocations can cover multiple overlapping vouchers. Only money confirmed on this voucher belongs here.
+            return ! empty($row['repayment_paid_at']) && $row['paid'] >= $row['new_amount'];
+        })->sortByDesc('repayment_paid_at')->values();
+    }
+
     public function rows(array $customer): Collection
     {
         return $this->balances($customer, $this->storedRows($customer)->whereNull('voided_at'));
@@ -344,6 +379,13 @@ class CustomerDebtVouchers
         }
         $newAmount = !$existing || $byPurchaseDays ? array_sum($purchaseDays) : $existing['new_amount'];
 
+        $repaymentAmount = array_key_exists('repayment_amount', $data)
+            ? (int) $data['repayment_amount']
+            : (int) ($existing['repayment_amount'] ?? 0);
+        if ($repaymentAmount > $newAmount) {
+            throw ValidationException::withMessages(['repayment_amount' => 'Thu công nợ không được vượt số phải thu của phiếu.']);
+        }
+
         $voucher = [
             'id' => $id, 'sequence' => $sequence, 'type' => $type, 'number' => $number, 'through' => $through,
             'new_amount' => $newAmount, 'purchase_days' => $purchaseDays, 'by_purchase_days' => $byPurchaseDays,
@@ -364,6 +406,13 @@ class CustomerDebtVouchers
             || ($voucher['paid'] > $newAmount && ($voucher['paid'] !== ($existing['paid'] ?? null) || $newAmount !== $existing['new_amount']))) {
             throw ValidationException::withMessages(['paid' => 'Phiếu mới phải có số phải thu. Số tiền đã thu không được vượt số phải thu của phiếu.']);
         }
+        if ($repaymentAmount > 0) {
+            $voucher['repayment_amount'] = $repaymentAmount;
+            if ($voucher['paid'] >= $newAmount) {
+                $voucher['repayment_paid_at'] = $existing['repayment_paid_at'] ?? now()->toIso8601String();
+            }
+        }
+
         $files = $data['documents'] ?? [];
         if ($newAmount > 0 && $voucher['paid'] >= $newAmount && $voucher['documents'] === [] && $files === []) {
             throw ValidationException::withMessages(['documents' => 'Phiếu đã thanh toán đủ cần có chứng từ.']);

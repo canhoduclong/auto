@@ -77,6 +77,9 @@
                 @endif
             @endif
             <div class="voucher-at-end">
+                @if(!empty($row['repayment_amount']) && (!$paymentConfirmation || $row['paid'] >= $row['total']))
+                    <p><strong>Thu công nợ:</strong> {{ $money($row['repayment_amount']) }}</p>
+                @endif
                 @if($collectionReceipt || $visibleAmount($printedAmount))
                     <div class="voucher-total"><strong>{{ $collectionReceipt ? 'Số tiền cần thu' : ($paymentConfirmation ? 'Số tiền công ty đã nhận' : ($receipt ? 'Số tiền thực thu' : 'Số tiền đề nghị thanh toán')) }}</strong><b>{{ $money($printedAmount) }}</b></div>
                     <p class="voucher-record-words"><strong>Bằng chữ</strong> {{ \App\Support\VietnameseMoneyWords::format($printedAmount) }}</p>

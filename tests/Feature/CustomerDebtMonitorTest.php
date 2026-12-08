@@ -1209,6 +1209,51 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame('paid', $updated['status']);
     }
 
+    public function test_repayment_plan_defaults_and_history_for_both_voucher_types(): void
+    {
+        $this->collectionClock('2026-11-20 12:00:00');
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $sheets = $this->service([
+            array_replace($this->entry('CRM01', 'Chị Bình', 1), ['date' => '2026-11-18', 'amount' => 1000]),
+            array_replace($this->entry('CRM01', 'Chị Bình', 2), ['date' => '2026-11-19', 'amount' => 1000]),
+        ]);
+        $controller = new CustomerDebtMonitorController;
+        $vouchers = app(\App\Services\CustomerDebtVouchers::class);
+        $identity = ['system_customer' => 1, 'window' => 'all'];
+        $view = fn ($section) => $controller->index(
+            $this->request($identity + ['debt_section' => $section], 'accountant'), $sheets
+        )->getData();
+        $plan = $view('repayment-plan');
+        $controller->saveRepaymentPlan($this->request($identity + [
+            'revision' => $plan['repaymentPlanRevision'],
+            'repayment_note' => 'Trả cùng mỗi lần mua hàng',
+            'repayment_default' => 200,
+        ], 'accountant'), $sheets, $vouchers);
+        self::assertSame(['note' => 'Trả cùng mỗi lần mua hàng', 'amount' => 200], $view('vouchers')['voucherRegister']['repaymentPlan']);
+
+        $save = function (array $data, bool $proof = false) use ($identity, $view, $sheets, $vouchers, $controller) {
+            $request = $this->request($identity + $data + ['revision' => $view('vouchers')['voucherRegister']['revision']], 'accountant');
+            if ($proof) {
+                $request->files->set('documents', [\Illuminate\Http\UploadedFile::fake()->createWithContent('chung-tu.pdf', "%PDF-1.4\n")]);
+            }
+            $controller->saveVoucher($request, $sheets, $vouchers);
+
+            return $view('vouchers')['voucherRegister']['latest'];
+        };
+
+        $paymentRequest = $save(['type' => 'payment-request', 'paid' => 900, 'purchase_dates' => ['2026-11-18'], 'repayment_amount' => 150]);
+        self::assertEmpty($view('repayment-plan')['repaymentHistory']);
+        $save(['voucher_id' => $paymentRequest['id'], 'paid' => 1000], true);
+        $receipt = $save(['type' => 'receipt', 'paid' => 1000, 'purchase_dates' => ['2026-11-19'], 'repayment_amount' => 200], true);
+        $save(['voucher_id' => $receipt['id'], 'paid' => 1000]);
+
+        $history = $view('repayment-plan')['repaymentHistory']->keyBy('id');
+        self::assertCount(2, $history);
+        self::assertSame(150, $history[$paymentRequest['id']]['repayment_amount']);
+        self::assertSame(200, $history[$receipt['id']]['repayment_amount']);
+        self::assertSame(350, $history->sum('repayment_amount'));
+    }
+
     public function test_voucher_can_select_purchase_days_and_preserves_unselected_older_debt(): void
     {
         $this->collectionClock('2026-11-20 12:00:00');

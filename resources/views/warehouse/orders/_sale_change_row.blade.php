@@ -9,7 +9,13 @@
         </td>
     @endif
     <td>{{ $changedOrder->daily_sequence ?? '—' }}</td>
-    <td>{{ $changedOrder->customer?->name ?? '—' }}</td>
+    <td>
+        @if(isset($displayedSaleChanges) && $changedOrder->sale_changes_confirmed)
+            <i class="bi bi-check-circle-fill text-success me-1" aria-hidden="true"></i>
+            <span class="visually-hidden">Đã xác nhận tất cả thay đổi của đơn</span>
+        @endif
+        {{ $changedOrder->customer?->name ?? '—' }}
+    </td>
     <td>
         <a href="#order-card-{{ $changedOrder->id }}" onclick="event.preventDefault(); document.getElementById('order-card-{{ $changedOrder->id }}')?.scrollIntoView({behavior: 'smooth', block: 'start'});">
             @foreach($displayedSaleChanges ?? $changedOrder->sale_changes_pending as $change)

@@ -68,10 +68,16 @@
             <a class="nav-link{{ $showCycleTab ? ' active' : '' }}" @if($showCycleTab) aria-current="page" @endif
                 href="{{ request()->fullUrlWithQuery(['debt_section' => 'cycles', 'allocate' => null]) }}#debt-cycles">Thanh toán theo chu kỳ</a>
             @endif
+            @if($hasVoucherTab)
+                <a class="nav-link{{ $debtSection === 'repayment-plan' ? ' active' : '' }}" @if($debtSection === 'repayment-plan') aria-current="page" @endif
+                    href="{{ request()->fullUrlWithQuery(['debt_section' => 'repayment-plan', 'allocate' => null, 'edit_voucher' => null, 'new_voucher' => null]) }}#debt-repayment-plan">Phương án trả nợ</a>
+            @endif
         </nav>
     @endif
     @if($debtSection === 'vouchers' && isset($voucherRegister))
         <div class="mx-3 mb-3">@include('customer-debt.voucher-register')</div>
+    @elseif($debtSection === 'repayment-plan' && isset($repaymentPlan))
+        <div class="mx-3 mb-3">@include('customer-debt.repayment-plan')</div>
     @elseif($showCycleTab)
         <div class="mx-3 mb-3">
             @include('customer-debt.payment-periods', ['paymentTabMethod' => 'cycle'])

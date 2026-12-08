@@ -26,7 +26,7 @@ class CustomerDebtMonitorController extends Controller
     public function index(Request $request, CustomerDebtSheetService $service)
     {
         $purchasePageSizes = [20, 50, 100, 150, 200];
-        $data = $request->validate(['presentation' => 'nullable|in:customer,payment-request,receipt', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d', 'tab' => 'nullable|in:orders,all', 'sort' => 'nullable|in:overdue_days', 'direction' => 'nullable|in:asc,desc', 'search' => 'nullable|string|max:150', 'sale' => ['nullable', 'string', 'regex:/^(user:[0-9]+|sheet:[a-f0-9]{16}|unassigned)$/'], 'recovery' => 'nullable|in:normal,difficult,unrecoverable,flagged,all', 'alert' => 'nullable|in:overdue,remind,medium,high,very_high', 'customer' => 'nullable|string|size:64', 'system_customer' => 'nullable|integer|min:1', 'window' => 'nullable|in:recent,all,custom', 'report_from' => 'nullable|required_with:report_to|date_format:Y-m-d', 'report_to' => 'nullable|required_with:report_from|date_format:Y-m-d|after_or_equal:report_from', 'debt_section' => 'nullable|in:cycles,bill,mixed,batch,vouchers', 'voucher_page' => 'nullable|integer|min:1', 'voucher_purchases_page' => 'nullable|integer|min:1', 'voucher_purchases_size' => 'nullable|in:20,50,100', 'voucher_selected' => 'nullable|array|list|max:100', 'voucher_selected.*' => 'required|date_format:Y-m-d|distinct', 'edit_voucher' => 'nullable|uuid', 'new_voucher' => 'nullable|in:receipt,payment-request', 'cycle_date' => 'nullable|date_format:Y-m-d', 'cycle_from' => 'nullable|date_format:Y-m-d', 'transition_preview' => 'nullable|date_format:Y-m-d', 'transition_method' => 'nullable|required_with:transition_preview|in:batch,bill,mixed,cycle', 'transition_end' => 'nullable|date_format:Y-m-d|after_or_equal:transition_preview', 'allocate' => 'nullable|string|max:160', 'purchase_page' => 'nullable|integer|min:1', 'purchase_per_page' => 'nullable|in:'.implode(',', $purchasePageSizes), 'payment_page' => 'nullable|integer|min:1', 'adjustment_page' => 'nullable|integer|min:1', 'detail_page' => 'nullable|integer|min:1', 'debt_page' => 'nullable|integer|min:1', 'issue_page' => 'nullable|integer|min:1']);
+        $data = $request->validate(['presentation' => 'nullable|in:customer,payment-request,receipt', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d', 'tab' => 'nullable|in:orders,all', 'sort' => 'nullable|in:overdue_days', 'direction' => 'nullable|in:asc,desc', 'search' => 'nullable|string|max:150', 'sale' => ['nullable', 'string', 'regex:/^(user:[0-9]+|sheet:[a-f0-9]{16}|unassigned)$/'], 'recovery' => 'nullable|in:normal,difficult,unrecoverable,flagged,all', 'alert' => 'nullable|in:overdue,remind,medium,high,very_high', 'customer' => 'nullable|string|size:64', 'system_customer' => 'nullable|integer|min:1', 'window' => 'nullable|in:recent,all,custom', 'report_from' => 'nullable|required_with:report_to|date_format:Y-m-d', 'report_to' => 'nullable|required_with:report_from|date_format:Y-m-d|after_or_equal:report_from', 'debt_section' => 'nullable|in:cycles,bill,mixed,batch,vouchers,repayment-plan', 'voucher_page' => 'nullable|integer|min:1', 'voucher_purchases_page' => 'nullable|integer|min:1', 'voucher_purchases_size' => 'nullable|in:20,50,100', 'voucher_selected' => 'nullable|array|list|max:100', 'voucher_selected.*' => 'required|date_format:Y-m-d|distinct', 'edit_voucher' => 'nullable|uuid', 'new_voucher' => 'nullable|in:receipt,payment-request', 'cycle_date' => 'nullable|date_format:Y-m-d', 'cycle_from' => 'nullable|date_format:Y-m-d', 'transition_preview' => 'nullable|date_format:Y-m-d', 'transition_method' => 'nullable|required_with:transition_preview|in:batch,bill,mixed,cycle', 'transition_end' => 'nullable|date_format:Y-m-d|after_or_equal:transition_preview', 'allocate' => 'nullable|string|max:160', 'purchase_page' => 'nullable|integer|min:1', 'purchase_per_page' => 'nullable|in:'.implode(',', $purchasePageSizes), 'payment_page' => 'nullable|integer|min:1', 'adjustment_page' => 'nullable|integer|min:1', 'detail_page' => 'nullable|integer|min:1', 'debt_page' => 'nullable|integer|min:1', 'issue_page' => 'nullable|integer|min:1']);
         $from = $data['from'] ?? now()->toDateString();
         $to = $data['to'] ?? now()->toDateString();
         Validator::make(['from' => $from, 'to' => $to], ['to' => 'after_or_equal:from'])->validate();
@@ -126,6 +126,15 @@ class CustomerDebtMonitorController extends Controller
             $debtTracking = $vouchers->trackingTotals($totalReceivable, $activeDebtReviews->all());
         }
 
+        $repaymentPlan = $repaymentPlanRevision = null;
+        $repaymentHistory = collect();
+        if (($data['debt_section'] ?? null) === 'repayment-plan') {
+            abort_unless($canManageVouchers, 403);
+            $repaymentPlan = $vouchers->repaymentPlan($selected);
+            $repaymentPlanRevision = $vouchers->repaymentPlanRevision($selected);
+            $repaymentHistory = $vouchers->repayments($selected);
+        }
+
         $voucherRegister = null;
         if (($data['debt_section'] ?? null) === 'vouchers') {
             abort_unless($canManageVouchers, 403);
@@ -144,6 +153,7 @@ class CustomerDebtMonitorController extends Controller
                 $selectedDates = array_filter((array) $request->old('purchase_dates', []), 'is_string');
             }
             $voucherRegister = [
+                'repaymentPlan' => $vouchers->repaymentPlan($selected),
                 'rows' => new \Illuminate\Pagination\LengthAwarePaginator(
                     $rows->reverse()->forPage($page, 15)->values(), $rows->count(), 15, $page,
                     ['path' => $request->url(), 'pageName' => 'voucher_page', 'query' => $request->except(['voucher_page', 'edit_voucher', 'new_voucher']), 'fragment' => 'debt-vouchers']
@@ -396,7 +406,7 @@ class CustomerDebtMonitorController extends Controller
             ? (string) Setting::get($this->noteKey($selected), '')
             : null;
 
-        return view('customer-debt.index', compact('purchaseReviews', 'orders', 'groups', 'debts', 'snapshot', 'canLoad', 'from', 'to', 'tab', 'selected', 'opening', 'reportFrom', 'reportTo', 'reportMode', 'reportAlerts', 'reportLastPurchase', 'reportLastPayment', 'purchases', 'purchasePageSizes', 'payments', 'detailSales', 'detailGifts', 'detailPayments', 'detailSettlementTotal', 'detailSalesPayments', 'periodNetDebt', 'closing', 'issueRows', 'issueTotal', 'customerDebts', 'saleOptions', 'canAdjust', 'balanceAdjustments', 'detailAdjustments', 'connectionEmail', 'canCreateQuickCustomer', 'quickCustomerSales', 'settlementMethod', 'allocation', 'changeDate', 'currentSettlementMethod', 'settlementChanges', 'nextSettlementMethod', 'latestChangeDate', 'paymentPeriods', 'billPeriods', 'billGroups', 'settlementReturnDate', 'canManageAllocation', 'canManageVouchers', 'voucherRegister', 'debtTracking', 'allocationRevision', 'settlementPreview', 'allocationForm', 'missingAllocationKeys', 'detailPolicyAction', 'detailPolicyKey', 'reminderHistory', 'debtNote', 'cycleHistory', 'cycleDocuments', 'cycleArchives', 'cyclePreview', 'cycleDraft', 'cycleError'));
+        return view('customer-debt.index', compact('purchaseReviews', 'orders', 'groups', 'debts', 'snapshot', 'canLoad', 'from', 'to', 'tab', 'selected', 'opening', 'reportFrom', 'reportTo', 'reportMode', 'reportAlerts', 'reportLastPurchase', 'reportLastPayment', 'purchases', 'purchasePageSizes', 'payments', 'detailSales', 'detailGifts', 'detailPayments', 'detailSettlementTotal', 'detailSalesPayments', 'periodNetDebt', 'closing', 'issueRows', 'issueTotal', 'customerDebts', 'saleOptions', 'canAdjust', 'balanceAdjustments', 'detailAdjustments', 'connectionEmail', 'canCreateQuickCustomer', 'quickCustomerSales', 'settlementMethod', 'allocation', 'changeDate', 'currentSettlementMethod', 'settlementChanges', 'nextSettlementMethod', 'latestChangeDate', 'paymentPeriods', 'billPeriods', 'billGroups', 'settlementReturnDate', 'canManageAllocation', 'canManageVouchers', 'voucherRegister', 'repaymentPlan', 'repaymentPlanRevision', 'repaymentHistory', 'debtTracking', 'allocationRevision', 'settlementPreview', 'allocationForm', 'missingAllocationKeys', 'detailPolicyAction', 'detailPolicyKey', 'reminderHistory', 'debtNote', 'cycleHistory', 'cycleDocuments', 'cycleArchives', 'cyclePreview', 'cycleDraft', 'cycleError'));
     }
 
     public function changeSettlementMethod(Request $request, CustomerDebtSheetService $sheets, CustomerDebtManualAllocationService $manual)
@@ -491,6 +501,24 @@ class CustomerDebtMonitorController extends Controller
         ]).'#debt-vouchers')->with('success', 'Đã chuyển khoản phân bổ. Ngày mua còn phải thu đã được chọn vào đề nghị thanh toán.');
     }
 
+    public function saveRepaymentPlan(Request $request, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers)
+    {
+        abort_unless($request->user()->canManageCustomerDebt() && ! $request->attributes->get('own_customer_debt', false), 403);
+        $data = $request->validate($this->detailCustomerRules() + [
+            'repayment_note' => 'nullable|string|max:4000',
+            'repayment_default' => 'nullable|integer|min:0|max:999999999999999',
+        ]);
+
+        Cache::lock('customer-debt-load', 60)->block(5, function () use ($request, $sheets, $vouchers, $data) {
+            $customer = $this->detailCustomer($this->debtContext($request, $sheets), $data);
+            app(CustomerDebtPolicyService::class)->withWriteLock($customer, fn () => $vouchers->saveRepaymentPlan($customer, $data));
+        });
+
+        return redirect()->to(route('customer-debt.index', $this->allocationDetailQuery($data) + [
+            'debt_section' => 'repayment-plan',
+        ]).'#debt-repayment-plan')->with('success', 'Đã lưu phương án trả nợ.');
+    }
+
     public function saveVoucher(Request $request, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers)
     {
         abort_unless($request->user()->canManageCustomerDebt(), 403);
@@ -506,6 +534,7 @@ class CustomerDebtMonitorController extends Controller
             'edit_purchase_days' => 'nullable|boolean',
             'purchase_dates' => ['nullable', 'array', 'list', 'max:100', Rule::prohibitedIf($request->filled('voucher_id') && ! $request->boolean('edit_purchase_days'))],
             'purchase_dates.*' => 'required|date_format:Y-m-d|distinct',
+            'repayment_amount' => 'nullable|integer|min:0|max:999999999999999',
             'paid' => 'required|integer|min:0|max:999999999999999',
             'method' => 'nullable|in:cash,transfer',
             'note' => 'nullable|string|max:1500',

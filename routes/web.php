@@ -1505,6 +1505,7 @@ Route::middleware(['auth', 'role:admin,sale,leader,leader_sale,sale_manager,mana
         Route::get('/{ledger}/{date}', [\App\Http\Controllers\CustomerDebtMonitorController::class, 'printCycle'])
             ->where(['ledger' => '[a-f0-9]{64}', 'date' => '[0-9]{4}-[0-9]{2}-[0-9]{2}'])->name('print');
     });
+    Route::post('/customer-debt/repayment-plan', [\App\Http\Controllers\CustomerDebtMonitorController::class, 'saveRepaymentPlan'])->middleware('role:admin,account,accountant,accounting')->name('customer-debt.repayment-plan.save');
     Route::post('/customer-debt/note', [\App\Http\Controllers\CustomerDebtMonitorController::class, 'saveNote'])->middleware('role:admin,account,accountant,accounting')->name('customer-debt.note');
     Route::post('/customer-debt/settlement-transition', [\App\Http\Controllers\CustomerDebtMonitorController::class, 'changeSettlementMethod'])->middleware('role:admin,account,accountant,accounting')->name('customer-debt.settlement-transition');
     Route::post('/customer-debt/bill-allocations', [\App\Http\Controllers\CustomerDebtMonitorController::class, 'confirmBillAllocations'])->middleware('role:admin,account,accountant,accounting')->name('customer-debt.bill-allocations');

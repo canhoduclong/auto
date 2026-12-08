@@ -129,6 +129,15 @@
                 <span class="form-label">Phải thu theo ngày mua đã chọn (đ)</span>
                 <input type="number" class="form-control" value="{{ $editing['new_amount'] ?? '' }}" readonly data-voucher-amount>
             </label>
+            @if($voucherRegister['repaymentPlan'] || !empty($editing['repayment_amount']))
+                <label class="col-sm-6">
+                    <span class="form-label">Thu công nợ:</span>
+                    <input name="repayment_amount" type="number" min="0" max="999999999999999" step="1" class="form-control"
+                        value="{{ old('repayment_amount', $editing ? ($editing['repayment_amount'] ?? 0) : ($voucherRegister['repaymentPlan']['amount'] ?? 0)) }}">
+                    <span class="small text-muted">Số tiền thu theo phương án, nằm trong số phải thu của phiếu.</span>
+                    @error('repayment_amount')<span class="text-danger small d-block">{{ $message }}</span>@enderror
+                </label>
+            @endif
             <label class="col-sm-6">
                 <span class="form-label">Tiền xác nhận trên phiếu thu (đ)</span>
                 <input id="debt-voucher-paid" name="paid" type="number" min="0" max="999999999999999" step="1" class="form-control" value="{{ old('paid', $editing['paid'] ?? 0) }}" required>
