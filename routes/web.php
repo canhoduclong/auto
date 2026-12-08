@@ -477,6 +477,7 @@ Route::middleware(['auth', 'assigned'])->group(function () {
         Route::post('/orders/{order}/undo-pull-packing-warehouse', [WarehouseDashboardController::class, 'undoPullPackingWarehouse'])->name('orders.undo-pull-packing-warehouse');
         Route::post('/orders/{order}/allow-historical-packing', [WarehouseDashboardController::class, 'allowHistoricalPacking'])->name('orders.allow-historical-packing');
         Route::post('/orders/{order}/logistics', [WarehouseDashboardController::class, 'updateLogistics'])->name('orders.logistics');
+        Route::post('/orders/confirm-selected-sale-changes', [WarehouseDashboardController::class, 'confirmSelectedSaleChanges'])->name('orders.confirm-selected-sale-changes');
         Route::post('/orders/{order}/confirm-sale-changes', [WarehouseDashboardController::class, 'confirmSaleChanges'])->name('orders.confirm-sale-changes');
         Route::post('/orders/{order}/packing-size-allocation', [WarehouseDashboardController::class, 'updatePackingSizeAllocation'])->name('orders.packing-size-allocation');
         Route::post('/orders/{order}/start-packing', [WarehouseDashboardController::class, 'startPacking'])->name('orders.start-packing');

@@ -1521,29 +1521,7 @@
     </div>
 
     @php $saleChangedOrders = $orders->filter(fn ($entry) => collect($entry->sale_changes_pending)->isNotEmpty())->sortBy('daily_sequence'); @endphp
-    @if($saleChangedOrders->isNotEmpty())
-        <div class="card border-warning mb-3">
-            <div class="card-header bg-warning-subtle fw-bold">Thay đổi từ sale — chờ xác nhận</div>
-            <div class="table-responsive">
-                <table class="table mb-0 align-middle">
-                    <thead><tr><th>STT ưu tiên</th><th>Khách</th><th>Nội dung thay đổi</th></tr></thead>
-                    <tbody>
-                    @foreach($saleChangedOrders as $changedOrder)
-                        <tr>
-                            <td>{{ $changedOrder->daily_sequence ?? '—' }}</td>
-                            <td>{{ $changedOrder->customer?->name ?? '—' }}</td>
-                            <td><a href="#order-card-{{ $changedOrder->id }}" onclick="event.preventDefault(); document.getElementById('order-card-{{ $changedOrder->id }}')?.scrollIntoView({behavior: 'smooth', block: 'start'});">
-                                @foreach($changedOrder->sale_changes_pending as $change)
-                                    <span class="d-block">{{ $change->user?->name ?? 'Sale' }} · {{ $change->created_at->format('d/m H:i') }}: {{ $change->note }}</span>
-                                @endforeach
-                            </a></td>
-                        </tr>
-                    @endforeach
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    @endif
+    @include('warehouse.orders._sale_change_list')
 
     @php
         $orderedPackingList = $unpackedOrders->values()
@@ -2556,6 +2534,7 @@
 
         bindOrderCardControls(document);
         @includeWhen(($orderRoutePrefix ?? 'warehouse') === 'warehouse', 'warehouse.orders._overdue_deliveries_script')
+        @includeWhen(($orderRoutePrefix ?? 'warehouse') === 'warehouse', 'warehouse.orders._sale_change_script')
     });
 </script>
 @endpush

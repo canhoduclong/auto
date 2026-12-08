@@ -33,6 +33,7 @@ use App\Services\ProductCuttingService;
 use App\Services\ShipperAssignmentService;
 use App\Services\WarehouseInventorySummaryService;
 use App\Services\WarehouseOrderAdjustmentService;
+use App\Services\WarehouseSaleChangeService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -2702,33 +2703,94 @@ class WarehouseDashboardController extends Controller
         return back()->with('success', 'Đã từ chối tiếp nhận phiếu điều chuyển.');
     }
 
-    /**
-     * Start packing: ready_to_pack → packing
-     */
     public function confirmSaleChanges(Request $request, Order $order)
     {
-        $this->authorizePackingOrderAccess($order);
-        abort_unless($request->user()?->hasRole('admin') ||
-            ((int) $request->user()?->warehouse_id > 0 && (int) $request->user()->warehouse_id === (int) $order->warehouse_id), 403);
         $validated = $request->validate(['through_id' => ['required', 'integer', 'min:1']]);
-        DB::transaction(function () use ($order, $validated): void {
+
+        DB::transaction(function () use ($order, $request, $validated): void {
             $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
-            $change = $locked->histories()->where('action', \App\Services\WarehouseSaleChangeService::CHANGED)
-                ->whereKey($validated['through_id'])->firstOrFail();
-            $alreadyConfirmed = $locked->histories()->where('action', \App\Services\WarehouseSaleChangeService::CONFIRMED)
-                ->get()->contains(fn ($history) => (int) $history->schedule_snapshot_hash >= $change->id);
-            if (! $alreadyConfirmed) {
-                OrderHistory::create([
-                    'order_id' => $locked->id, 'action' => \App\Services\WarehouseSaleChangeService::CONFIRMED,
-                    'user_id' => Auth::id(), 'role' => $this->packingActorRole(),
-                    'status_before' => $locked->status, 'status_after' => $locked->status,
-                    'schedule_snapshot_hash' => (string) $change->id,
-                    'note' => 'Đã xác nhận các thay đổi từ sale đến lần #'.$change->id,
-                ]);
-            }
+            $this->authorizePackingOrderAccess($locked);
+            abort_unless($request->user()?->hasRole('admin') ||
+                ((int) $request->user()?->warehouse_id > 0 && (int) $request->user()->warehouse_id === (int) $locked->warehouse_id), 403);
+            abort_unless($this->confirmSaleChangesThrough($locked, (int) $validated['through_id']), 404);
         });
 
         return back()->with('success', 'Đã xác nhận thay đổi từ sale.');
+    }
+
+    public function confirmSelectedSaleChanges(Request $request, WarehouseSaleChangeService $saleChanges)
+    {
+        $user = $request->user();
+        $admin = $user->hasRole('admin');
+        $warehouseId = (int) $user->warehouse_id;
+        abort_unless($admin || ($user->hasRole('warehouse') && $warehouseId > 0), 403);
+
+        $validated = $request->validate([
+            'date' => ['required', 'date_format:Y-m-d'],
+            'changes' => ['required', 'array', 'min:1'],
+            'changes.*.order_id' => ['required', 'integer', 'min:1', 'distinct'],
+            'changes.*.through_id' => ['required', 'integer', 'min:1'],
+        ]);
+        $selected = collect($validated['changes'])->pluck('through_id', 'order_id');
+
+        $confirmed = DB::transaction(function () use ($validated, $selected, $admin, $warehouseId, $saleChanges) {
+            $orders = Order::query()
+                ->whereKey($selected->keys()->all())
+                ->whereNull('trash_at')
+                ->where(fn ($query) => $query->whereNull('is_return_order')->orWhere('is_return_order', false))
+                ->forPackingDate($validated['date'])
+                ->when(! $admin, fn ($query) => $query->where('warehouse_id', $warehouseId))
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->filter(fn (Order $order) => $this->confirmSaleChangesThrough($order, (int) $selected[$order->id]));
+
+            $orders->load(['histories.user', 'customer']);
+            $saleChanges->attach($orders);
+
+            return $orders;
+        }, 3);
+
+        $updates = $confirmed->map(fn (Order $order) => [
+            'id' => $order->id,
+            'pending' => $order->sale_changes_pending->isNotEmpty(),
+            'row' => $order->sale_changes_pending->isEmpty() ? '' : view('warehouse.orders._sale_change_row', [
+                'changedOrder' => $order, 'canSelectSaleChange' => true,
+            ])->render(),
+            'banner' => view('warehouse.orders._sale_change_banner', ['order' => $order, 'orderCardReadonly' => false])->render(),
+        ])->values();
+
+        $count = $confirmed->count();
+        $skipped = $selected->count() - $count;
+
+        return response()->json([
+            'orders' => $updates,
+            'skipped' => $skipped,
+            'message' => "Đã xác nhận thay đổi từ sale cho {$count} đơn."
+                .($skipped > 0 ? " Có {$skipped} đơn chưa xác nhận được." : ''),
+        ]);
+    }
+
+    private function confirmSaleChangesThrough(Order $order, int $throughId): bool
+    {
+        $changeExists = $order->histories()->where('action', WarehouseSaleChangeService::CHANGED)->whereKey($throughId)->exists();
+        if (! $changeExists) {
+            return false;
+        }
+
+        $alreadyConfirmed = $order->histories()->where('action', WarehouseSaleChangeService::CONFIRMED)
+            ->pluck('schedule_snapshot_hash')->contains(fn ($id) => (int) $id >= $throughId);
+        if (! $alreadyConfirmed) {
+            $order->histories()->create([
+                'action' => WarehouseSaleChangeService::CONFIRMED,
+                'user_id' => Auth::id(), 'role' => $this->packingActorRole(),
+                'status_before' => $order->status, 'status_after' => $order->status,
+                'schedule_snapshot_hash' => (string) $throughId,
+                'note' => 'Đã xác nhận các thay đổi từ sale đến lần #'.$throughId,
+            ]);
+        }
+
+        return true;
     }
 
     public function startPacking(Request $request, Order $order)
