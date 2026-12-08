@@ -34,7 +34,7 @@
             <div class="alert mx-3 mt-2 mb-2" id="warehouse-overdue-result" role="status" aria-atomic="true" hidden></div>
             <div class="modal-footer">
                 <span class="small text-muted me-auto" id="warehouse-overdue-selected" aria-live="polite">Đã chọn 0 đơn</span>
-                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Đóng</button>
+                <button type="button" class="btn btn-outline-secondary" id="warehouse-overdue-close" data-bs-dismiss="modal">Đóng</button>
                 <button type="submit" class="btn btn-success" disabled>
                     <span class="spinner-border spinner-border-sm me-1" data-overdue-spinner aria-hidden="true" hidden></span>
                     <span data-overdue-submit-label>Cho phép tiếp tục giao</span>

@@ -1,5 +1,10 @@
         const overdueForm = document.getElementById('warehouse-overdue-form');
         if (overdueForm) {
+            const modal = overdueForm.closest('.modal');
+            const title = document.getElementById('warehouse-overdue-title');
+            const listBody = overdueForm.querySelector('.modal-body');
+            const selected = document.getElementById('warehouse-overdue-selected');
+            const close = document.getElementById('warehouse-overdue-close');
             const rows = document.getElementById('warehouse-overdue-rows');
             const checkAll = document.getElementById('warehouse-overdue-all');
             const submit = overdueForm.querySelector('[type="submit"]');
@@ -12,7 +17,7 @@
             function updateOverdueSelection() {
                 const boxes = checkboxes();
                 const count = boxes.filter(box => box.checked).length;
-                document.getElementById('warehouse-overdue-selected').textContent = `Đã chọn ${count} đơn`;
+                selected.textContent = `Đã chọn ${count} đơn`;
                 document.getElementById('warehouse-overdue-empty').hidden = boxes.length > 0;
                 document.querySelector('[data-overdue-count]').textContent = boxes.length;
                 document.getElementById('warehouse-overdue-trigger').disabled = boxes.length === 0;
@@ -28,6 +33,22 @@
                 result.className = `alert alert-${tone} mx-3 mt-2 mb-2`;
                 result.hidden = false;
             }
+
+            function setOverdueCompletion(completed) {
+                title.textContent = completed ? 'Hoàn thành' : 'Danh sách đơn giao trễ';
+                listBody.hidden = completed;
+                selected.hidden = completed;
+                submit.hidden = completed;
+                close.classList.toggle('btn-success', completed);
+                close.classList.toggle('btn-outline-secondary', !completed);
+                if (completed && modal.classList.contains('show')) close.focus();
+            }
+
+            modal.addEventListener('show.bs.modal', () => {
+                if (saving) return;
+                setOverdueCompletion(false);
+                result.hidden = true;
+            });
 
             async function refreshOverdueOrders(ids) {
                 const url = new URL(window.location.href);
@@ -118,7 +139,9 @@
 
                     try {
                         await refreshOverdueOrders(payload.resumed_ids);
-                        showOverdueResult(payload.message, payload.skipped_count ? 'warning' : 'success');
+                        const completed = resumed.size > 0 && payload.skipped_count === 0;
+                        showOverdueResult(payload.message, completed ? 'success' : 'warning');
+                        setOverdueCompletion(completed);
                     } catch {
                         showOverdueResult(payload.message + ' Danh sách trên màn hình chưa đồng bộ. Hãy tải lại khi thuận tiện.', 'warning');
                     }
