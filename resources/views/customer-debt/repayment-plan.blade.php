@@ -4,6 +4,14 @@
 @endphp
 <section class="debt-cycle-card mb-3" id="debt-repayment-plan" aria-labelledby="debt-repayment-plan-title">
     <h3 class="h6" id="debt-repayment-plan-title">Phương án trả nợ</h3>
+    @if(empty($selected['customer_id']))
+        <div class="alert alert-warning py-2 d-flex flex-wrap align-items-center gap-2">
+            <span>Phương án đang lưu theo nguồn Google Sheet. Ghép đúng khách hệ thống để số tiền xuất hiện trên phiếu giao hàng.</span>
+            @include('customer-debt.mapping-actions', ['source' => $selected, 'mappingToolbar' => true])
+        </div>
+    @elseif(($repaymentPlan['amount'] ?? 0) > 0)
+        <p class="small text-success">Phiếu giao hàng của {{ $selected['name'] }} áp dụng mức thu công nợ cũ {{ $money($repaymentPlan['amount']) }} cho đơn chưa ghi nhận khoản thu khi in.</p>
+    @endif
     <form method="POST" action="{{ route('customer-debt.repayment-plan.save') }}" class="row g-3 mb-4">
         @csrf
         @foreach($identity as $field => $value)

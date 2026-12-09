@@ -1164,70 +1164,26 @@
     $variantStock = $variantStock ?? [];
     $stockPanelVariants = $stockPanelVariants ?? collect();
     $orderStatsByVariant = $orders
-        ->flatMap(function ($order) use ($packedLikeStatuses, $variantStock) {
-            return $order->items->map(function ($item) use ($order, $packedLikeStatuses, $variantStock) {
-                $variant = $item->variant;
-                $productName = $variant?->name ?? $item->product?->name ?? 'Sản phẩm';
-                $orderedQty = (float) ($item->quantity ?? 0);
-                $packedQty = in_array((string) $order->status, $packedLikeStatuses, true) ? $orderedQty : 0;
-                $vid = (int) ($item->product_variant_id ?? 0);
-                // Warehouse-specific stock (not cross-warehouse available_stock)
-                $warehouseStock = isset($variantStock[$vid]) ? (float) $variantStock[$vid] : (float) ($variant?->available_stock ?? 0);
-
-                return [
-                    'variant_id'  => $vid,
-                    'name'        => $productName,
-                    'raw_stock'   => max(0, $warehouseStock),
-                    'ordered_qty' => $orderedQty,
-                    'packed_qty'  => $packedQty,
-                ];
-            });
-        })
-        ->filter(fn($row) => (int) ($row['variant_id'] ?? 0) > 0)
+        ->flatMap(fn ($order) => $order->items->map(fn ($item) => [
+            'variant_id' => (int) $item->product_variant_id,
+            'ordered_qty' => (float) $item->quantity,
+            'packed_qty' => in_array((string) $order->status, $packedLikeStatuses, true) ? (float) $item->quantity : 0,
+        ]))
         ->groupBy('variant_id')
-        ->map(function ($rows) use ($fifoRemainingStock) {
-            $first     = $rows->first();
-            $variantId = (int) ($first['variant_id'] ?? 0);
-            $rawStock  = (float) ($first['raw_stock'] ?? 0);
-            // fifo_remaining = stock left after ALL globally-queued prior orders consume their share
-            // This matches exactly what the FIFO packing guard uses to allow/block packing
-            $fifoRemaining = isset($fifoRemainingStock[$variantId])
-                ? max(0, (float) $fifoRemainingStock[$variantId])
-                : $rawStock;
-            return [
-                'variant_id'    => $variantId,
-                'name'          => $first['name'] ?? 'Sản phẩm',
-                'raw_stock'     => $rawStock,
-                'fifo_remaining'=> $fifoRemaining,
-                'ordered_qty'   => (float) $rows->sum('ordered_qty'),
-                'packed_qty'    => (float) $rows->sum('packed_qty'),
-            ];
-        })
-        ->map(function ($item) {
-            $fifoRemaining = (float) $item['fifo_remaining'];
-            $ordered       = (float) $item['ordered_qty'];
-            // Shortage = gap between what this date needs vs what FIFO left for it
-            // (consistent with packing guard logic)
-            $shortage = max(0, $ordered - $fifoRemaining);
-            return array_merge($item, [
-                'shortage' => $shortage,
-                'is_short' => $shortage > 0,
-            ]);
-        })
-        ->keyBy('variant_id');
+        ->map(fn ($rows) => ['ordered_qty' => $rows->sum('ordered_qty'), 'packed_qty' => $rows->sum('packed_qty')]);
+    $shortagesByVariant = $orders->flatMap(fn ($order) => $order->stock_guard['shortages'] ?? [])
+        ->groupBy('variant_id')->map(fn ($rows) => $rows->sum('short_qty'));
 
     $inventoryStats = collect($stockPanelVariants)
-        ->map(function ($variant) use ($orderStatsByVariant, $fifoRemainingStock, $variantStock) {
+        ->map(function ($variant) use ($orderStatsByVariant, $fifoRemainingStock, $variantStock, $shortagesByVariant) {
             $variantId = (int) $variant->id;
             $rawStock = max(0, (float) ($variantStock[$variantId] ?? $variant->available_stock ?? 0));
             $orderStat = $orderStatsByVariant->get($variantId, []);
             $orderedQty = (float) ($orderStat['ordered_qty'] ?? 0);
             $packedQty = (float) ($orderStat['packed_qty'] ?? 0);
-            $fifoRemaining = isset($fifoRemainingStock[$variantId])
-                ? max(0, (float) $fifoRemainingStock[$variantId])
-                : $rawStock;
+            $fifoRemaining = (float) ($fifoRemainingStock[$variantId] ?? 0);
             $name = $variant->name ?: $variant->product?->name ?: 'Sản phẩm';
-            $shortage = max(0, $orderedQty - $fifoRemaining);
+            $shortage = $shortagesByVariant->get($variantId, 0);
 
             return [
                 'variant_id' => $variantId,
@@ -1661,7 +1617,7 @@
                     <div class="wh-stock-col">Tên sản phẩm</div>
                     <div class="wh-stock-col col-size">Size</div>
                     <div class="wh-stock-col num">Tồn cuối đã chốt</div>
-                    <div class="wh-stock-col num col-available">Khả dụng</div>
+                    <div class="wh-stock-col num col-available">Khả dụng hôm nay</div>
                     <div class="wh-stock-col num col-ordered">SL đặt</div>
                     <div class="wh-stock-col num col-packed">Đã đóng</div>
                 </div>

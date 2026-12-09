@@ -27,15 +27,52 @@ class CustomerDebtVouchers
 
     public function repaymentPlan(array $customer): array
     {
-        return json_decode(Setting::get($this->repaymentPlanKey($customer), '{}'), true, flags: JSON_THROW_ON_ERROR);
+        return json_decode($this->repaymentPlanValue($customer), true, flags: JSON_THROW_ON_ERROR);
     }
 
     public function repaymentDefaults(Collection $customerIds): Collection
     {
-        $keys = $customerIds->mapWithKeys(fn ($id) => [$id => $this->repaymentPlanKey(['customer_id' => $id])]);
-        $values = Setting::query()->whereIn('key', $keys->values())->pluck('value', 'key');
+        return $this->repaymentPlansForCustomers($customerIds)
+            ->map(fn ($value) => (int) (json_decode($value, true, flags: JSON_THROW_ON_ERROR)['amount'] ?? 0));
+    }
 
-        return $keys->map(fn ($key) => (int) (json_decode($values->get($key, '{}'), true, flags: JSON_THROW_ON_ERROR)['amount'] ?? 0));
+    private function repaymentPlanValue(array $customer): string
+    {
+        if (empty($customer['customer_id'])) {
+            return Setting::get($this->repaymentPlanKey($customer), '{}');
+        }
+
+        $id = (int) $customer['customer_id'];
+
+        return $this->repaymentPlansForCustomers(collect([$id]))->get($id, '{}');
+    }
+
+    private function repaymentPlansForCustomers(Collection $customerIds): Collection
+    {
+        if ($customerIds->isEmpty()) {
+            return collect();
+        }
+
+        $keys = $customerIds->mapWithKeys(fn ($id) => [$id => $this->repaymentPlanKey(['customer_id' => $id])]);
+        $stored = Setting::query()->whereIn('key', $keys->values())->pluck('value', 'key');
+        $missing = $keys->reject(fn ($key) => $stored->has($key));
+        $sources = collect();
+        if ($missing->isNotEmpty()) {
+            $linked = collect(app(CustomerDebtSheetService::class)->mappings())
+                ->filter(fn ($mapping) => empty($mapping['unlinked']) && $missing->has((int) ($mapping['customer_id'] ?? 0)));
+            $sourceKeys = $linked->map(fn ($mapping, $source) => $this->repaymentPlanKey(['key' => $source]));
+            $sourceValues = Setting::query()->whereIn('key', $sourceKeys->values())->pluck('value', 'key');
+            $sources = $linked->map(fn ($mapping, $source) => [
+                'customer_id' => (int) $mapping['customer_id'],
+                'plan' => $sourceValues->get($sourceKeys[$source]),
+            ])->filter(fn ($entry) => $entry['plan'] !== null && $entry['plan'] !== '{}')->groupBy('customer_id');
+        }
+
+        return $keys->map(function ($key, $id) use ($stored, $sources) {
+            $linkedPlans = $sources->get($id, collect())->pluck('plan')->unique();
+
+            return $stored->get($key) ?? ($linkedPlans->count() === 1 ? $linkedPlans->first() : '{}');
+        });
     }
 
     public function promoteRepaymentPlan(string $sourceKey, int $customerId): void
@@ -50,7 +87,7 @@ class CustomerDebtVouchers
     public function saveRepaymentPlan(array $customer, array $data): void
     {
         $key = $this->repaymentPlanKey($customer);
-        $current = Setting::get($key, '{}');
+        $current = $this->repaymentPlanValue($customer);
         if (! hash_equals(hash('sha256', $current), $data['revision'])) {
             throw ValidationException::withMessages(['revision' => 'Phương án trả nợ đã thay đổi. Vui lòng mở lại để kiểm tra.']);
         }
@@ -61,7 +98,7 @@ class CustomerDebtVouchers
 
     public function repaymentPlanRevision(array $customer): string
     {
-        return hash('sha256', Setting::get($this->repaymentPlanKey($customer), '{}'));
+        return hash('sha256', $this->repaymentPlanValue($customer));
     }
 
     private function repaymentPlanKey(array $customer): string

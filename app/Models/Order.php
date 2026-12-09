@@ -255,6 +255,22 @@ class Order extends Model
         });
     }
 
+    public function scopeForPackingWorklistDate($query, string $date)
+    {
+        return $query->where(function ($worklist) use ($date): void {
+            $worklist->forPackingDate($date);
+            if (Carbon::parse($date)->isToday()) {
+                $worklist->orWhere(fn ($carryover) => $carryover
+                    ->whereNull($this->qualifyColumn('accounting_sales_import_batch_id'))
+                    ->whereDate($this->qualifyColumn('created_at'), Carbon::parse($date)->subDay())
+                    ->whereIn($this->qualifyColumn('status'), [
+                        self::STATUS_APPROVED, self::STATUS_READY_TO_PACK, self::STATUS_PACKING,
+                        self::STATUS_PACKED, self::STATUS_READY_TO_SHIP,
+                    ]));
+            }
+        });
+    }
+
     /**
      * Keep explicitly restored orders in today's operational queue even when
      * their original creation date is older.
@@ -319,7 +335,7 @@ class Order extends Model
         return $this->accounting_sales_import_batch_id !== null
             || $this->status === self::STATUS_PACKING
             || (bool) $this->skip_auto_cancel
-            || ($created && $created->lte($now) && $now->lte($created->copy()->startOfDay()->addDay()->addHours(12)))
+            || ($created && $created->lte($now) && $now->lt($created->copy()->startOfDay()->addDays(2)))
             || $this->hasCompletedAdjustment();
     }
 

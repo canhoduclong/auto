@@ -34,9 +34,9 @@ class PackingGracePeriodTest extends TestCase
         return $order;
     }
 
-    public function test_previous_day_order_can_start_until_next_noon(): void
+    public function test_previous_day_order_can_start_through_next_day(): void
     {
-        foreach (['2026-09-30 14:16:00', '2026-10-01 00:01:00', '2026-10-01 08:33:00', '2026-10-01 12:00:00'] as $time) {
+        foreach (['2026-09-30 14:16:00', '2026-10-01 00:01:00', '2026-10-01 08:33:00', '2026-10-01 12:00:00', '2026-10-01 23:59:59'] as $time) {
             Carbon::setTestNow(Carbon::parse($time, 'Asia/Bangkok'));
             self::assertTrue($this->order()->canProcessPackingOnCurrentRun(), $time);
         }
@@ -44,7 +44,7 @@ class PackingGracePeriodTest extends TestCase
 
     public function test_expired_order_needs_override_but_packing_can_finish(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-10-01 12:00:01', 'Asia/Bangkok'));
+        Carbon::setTestNow(Carbon::parse('2026-10-02 00:00:00', 'Asia/Bangkok'));
         $order = $this->order();
         self::assertFalse($order->canProcessPackingOnCurrentRun());
         $order->status = Order::STATUS_PACKING;

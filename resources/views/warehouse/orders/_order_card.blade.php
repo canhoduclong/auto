@@ -1,6 +1,5 @@
             @php
                 $orderCardReadonly = (bool) ($orderCardReadonly ?? false);
-                $isTodaySelected = \Illuminate\Support\Carbon::parse($selectedDate ?? now()->toDateString())->isToday();
                 $canProcessThisOrder = !$orderCardReadonly && $order->canProcessPackingOnCurrentRun();
                 $meta = $statusMeta[$order->status] ?? ['label' => $order->status, 'class' => 'bg-secondary'];
                 $isReadyToPack = in_array($order->status, ['approved', 'ready_to_pack'], true);
@@ -820,7 +819,7 @@
                                     <details open>
                                         <summary>Chi tiết thiếu hàng ({{ $stockShortages->count() }} sản phẩm)</summary>
                                         <div class="small mt-2 text-muted">
-                                            Phạm vi FIFO: đơn chờ/đang đóng ngày {{ \Illuminate\Support\Carbon::parse($selectedDate)->format('d/m/Y') }}
+                                            Tồn kho hiện tại ngày {{ now()->format('d/m/Y') }} được phân theo thứ tự đơn
                                             tại {{ auth()->user()?->warehouse?->name ?? 'kho đang quản lý' }}, gồm cả đơn trong hàng chờ chung chưa gán kho.
                                         </div>
                                         <ul>
@@ -1032,7 +1031,7 @@
                                     @elseif(!$canProcessThisOrder)
                                         <div class="alert alert-warning py-2 px-3 mb-0 d-flex align-items-center gap-2 flex-wrap" role="alert">
                                             <i class="bi bi-calendar-x-fill"></i>
-                                            <span><strong>Không thể đóng hàng:</strong> Đã quá 12 giờ trưa ngày sau ngày lên đơn, đang chờ Admin cho phép tiếp tục đóng hàng.</span>
+                                            <span><strong>Không thể đóng hàng:</strong> Đã hết ngày kế tiếp sau ngày lên đơn. Cần Admin cho phép tiếp tục đóng hàng.</span>
                                             @if(auth()->user()?->hasRole('admin') && ($orderRoutePrefix ?? 'warehouse') === 'warehouse')
                                                 <form method="POST" action="{{ route('warehouse.orders.allow-historical-packing', $order) }}" class="ms-1"
                                                       onsubmit="return confirm('Cho phép kho tiếp tục đóng đơn {{ addslashes($order->code ?: '#'.$order->id) }} tại ngày nghiệp vụ gốc?');">
@@ -1050,9 +1049,9 @@
                                             <button class="btn btn-primary btn-sm js-start-packing-btn" type="submit">
                                                 <i class="bi bi-box2 me-1"></i>
                                                 @if($isUnassignedOrder)
-                                                    {{ $isTodaySelected ? 'Nhận đơn & đóng hàng' : 'Nhận đơn & đóng hàng ngày '.\Illuminate\Support\Carbon::parse($selectedDate)->format('d/m') }}
+                                                    Nhận đơn & đóng hàng
                                                 @else
-                                                    {{ $isTodaySelected ? 'Đóng hàng' : 'Đóng hàng ngày ' . \Illuminate\Support\Carbon::parse($selectedDate)->format('d/m') }}
+                                                    Đóng hàng
                                                 @endif
                                             </button>
                                         </form>
@@ -1075,7 +1074,7 @@
                                     <input type="hidden" name="packing_date" value="{{ $selectedDate ?? now()->toDateString() }}">
                                     <button class="btn btn-sm wh-warning-action-btn" {{ $isPendingSaleConfirmation ? 'disabled' : '' }}>
                                         <i class="bi bi-check2-all me-1"></i>
-                                        {{ $isTodaySelected ? 'Hoàn thành đóng gói' : 'Hoàn thành đóng gói ngày ' . \Illuminate\Support\Carbon::parse($selectedDate)->format('d/m') }}
+                                        Hoàn thành đóng gói
                                     </button>
                                 </form>
                             </div>

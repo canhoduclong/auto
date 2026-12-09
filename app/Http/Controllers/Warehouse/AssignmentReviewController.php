@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\OrderHistory;
 use App\Models\ShipperDispatchHistory;
 use App\Models\WarehouseTransfer;
+use App\Services\OrderOldDebtCollection;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -64,8 +65,10 @@ class AssignmentReviewController extends Controller
             ->unique('order_id')
             ->keyBy('order_id');
 
+        $oldDebtCollections = app(OrderOldDebtCollection::class)->forOrders($orders);
+
         return view('warehouse.assignment-review.index', compact(
-            'selectedDate', 'quickDates', 'dispatch', 'orders', 'routeMeta', 'printHistories'
+            'selectedDate', 'quickDates', 'dispatch', 'orders', 'routeMeta', 'printHistories', 'oldDebtCollections'
         ));
     }
 
@@ -96,7 +99,7 @@ class AssignmentReviewController extends Controller
         $orders = $requestedIds->map(fn (int $id) => $ordersById->get($id))->filter()->values();
 
         $oldDebtCollections = DB::transaction(function () use ($orders) {
-            $collections = app(\App\Services\OrderOldDebtCollection::class)->captureForPrint($orders);
+            $collections = app(OrderOldDebtCollection::class)->captureForPrint($orders);
             foreach ($orders as $order) {
                 OrderHistory::create([
                     'order_id' => $order->id,

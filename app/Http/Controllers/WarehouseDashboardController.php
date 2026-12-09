@@ -615,7 +615,7 @@ class WarehouseDashboardController extends Controller
             ->all();
         $preview = $service->preview($variant, $selectedMaterials);
         $openOrders = $this->cuttingOrdersForVariant($variant, $managedWarehouseId, Carbon::today()->toDateString());
-        $guardResult = $this->buildPackingQueueStockGuards($openOrders, $managedWarehouseId, Carbon::today()->toDateString());
+        $guardResult = $this->buildPackingQueueStockGuards($openOrders, $managedWarehouseId);
         $cuttingPlansByOrder = $this->buildCuttingPlansForGuards($guardResult['guards'] ?? [], $managedWarehouseId);
         $cuttingOrders = $openOrders
             ->filter(function (Order $order) use ($cuttingPlansByOrder, $variant) {
@@ -940,13 +940,13 @@ class WarehouseDashboardController extends Controller
             ];
         })->values();
 
-        // Chỉ thống kê thiếu hàng theo các đơn được lên trong ngày (FIFO queue của kho).
+        // Thống kê thiếu hàng cho danh sách kho đang xử lý hôm nay.
         $queueStatuses = array_merge(self::READY_TO_PACK_STATUSES, [Order::STATUS_PACKING]);
         $selectedDate = Carbon::today()->toDateString();
 
         $todayOrdersQuery = Order::with(['items.product', 'items.variant.product'])
             ->whereIn('status', $queueStatuses)
-            ->forPackingDate($selectedDate);
+            ->forPackingWorklistDate($selectedDate);
 
         if ($managedWarehouseId && Auth::user()?->hasRole('warehouse')) {
             $todayOrdersQuery->where(function ($warehouseScope) use ($managedWarehouseId, $queueStatuses) {
@@ -965,7 +965,7 @@ class WarehouseDashboardController extends Controller
             ->orderBy('id', 'asc')
             ->get();
 
-        $stockGuardResult = $this->buildPackingQueueStockGuards($todayOrders, $managedWarehouseId, $selectedDate);
+        $stockGuardResult = $this->buildPackingQueueStockGuards($todayOrders, $managedWarehouseId);
         $shortagesByVariant = collect($stockGuardResult['guards'] ?? [])
             ->flatMap(fn (array $guard) => $guard['shortages'] ?? [])
             ->groupBy(fn (array $shortage) => (int) ($shortage['variant_id'] ?? 0))
@@ -1122,7 +1122,7 @@ class WarehouseDashboardController extends Controller
 
         $dailyCounts = collect(range(0, 6))->mapWithKeys(function ($offset) use ($today, $dailyCountsQuery) {
             $date = $today->copy()->subDays($offset)->toDateString();
-            return [$date => (clone $dailyCountsQuery)->forPackingDate($date)->count()];
+            return [$date => (clone $dailyCountsQuery)->forPackingWorklistDate($date)->count()];
         });
 
         $quickDates = collect(range(0, 6))->map(function ($offset) use ($today, $dailyCounts, $selectedDate) {
@@ -1158,7 +1158,7 @@ class WarehouseDashboardController extends Controller
                 $query->whereNull('is_return_order')
                     ->orWhere('is_return_order', false);
             })
-            ->forPackingDate($selectedDate);
+            ->forPackingWorklistDate($selectedDate);
 
         if ($managedWarehouseId && ($currentUser?->hasRole('warehouse') || $currentUser?->hasRole('package'))) {
             $ordersQuery->where(function ($warehouseScope) use ($managedWarehouseId, $sharedQueueStatuses) {
@@ -1184,10 +1184,6 @@ class WarehouseDashboardController extends Controller
         app(\App\Services\WarehouseSaleChangeService::class)->attach($orders);
 
         $managedWarehouseId = Auth::user()?->warehouse_id ? (int) Auth::user()->warehouse_id : null;
-        $stockGuardResult = $this->buildPackingQueueStockGuards($orders, $managedWarehouseId, $selectedDate);
-        $stockGuardMap = $stockGuardResult['guards'];
-        $fifoRemainingStock = $stockGuardResult['remaining_by_variant']; // variantId => float remaining after FIFO
-
         // The stock drawer is a daily closing-stock report, so it must not be
         // derived only from the products present in that day's orders. Include
         // every variant held by the managed warehouse and reconstruct its
@@ -1211,6 +1207,10 @@ class WarehouseDashboardController extends Controller
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get();
+        $stockGuardResult = $this->buildPackingQueueStockGuards($orders, $managedWarehouseId, $stockPanelVariantIds->all());
+        $stockGuardMap = $stockGuardResult['guards'];
+        $fifoRemainingStock = $stockGuardResult['remaining_by_variant']; // variantId => float remaining after FIFO
+
         $variantStock = $this->getStockAtDate(
             $stockPanelVariantIds,
             $managedWarehouseId,
@@ -1359,7 +1359,7 @@ class WarehouseDashboardController extends Controller
             $otherWarehouseOrders = Order::query()
                 ->with(['customer:id,name,phone,address', 'warehouse:id,name', 'items:id,order_id,product_id,product_variant_id,quantity'])
                 ->whereNull('trash_at')
-                ->forPackingDate($selectedDate)
+                ->forPackingWorklistDate($selectedDate)
                 ->orderBy('daily_sequence')
                 ->orderBy('created_at')
                 ->get();
@@ -1545,13 +1545,9 @@ class WarehouseDashboardController extends Controller
             return back()->with('error', 'Đơn không còn thuộc ngày nghiệp vụ được phép xử lý.');
         }
 
-        $defaultPackingDate = $order->accounting_sales_import_batch_id && $order->delivery_date
-            ? $order->delivery_date->toDateString()
-            : $order->created_at->toDateString();
-        $packingDate = (string) ($validated['packing_date'] ?? $defaultPackingDate);
         $order->loadMissing(['items.product', 'items.variant.product']);
         $isPartiallyPacking = (string) $order->status === Order::STATUS_PACKING;
-        $stockCheck = $this->evaluateSingleOrderStock($order, $sourceWarehouseId, $packingDate);
+        $stockCheck = $this->evaluateSingleOrderStock($order, $sourceWarehouseId);
         if (! $isPartiallyPacking && ! ($stockCheck['has_shortage'] ?? false)) {
             return back()->with('error', 'Đơn hiện đã đủ hàng tại kho đang làm nên không cần điều chuyển.');
         }
@@ -1660,7 +1656,7 @@ class WarehouseDashboardController extends Controller
         $validated = $request->validate([
             'packing_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
         ]);
-        if (! Order::query()->whereKey($order->id)->forPackingDate($validated['packing_date'])->exists()) {
+        if (! Order::query()->whereKey($order->id)->forPackingWorklistDate($validated['packing_date'])->exists()) {
             return back()->with('error', 'Đơn không thuộc ngày đóng hàng đang chọn.');
         }
 
@@ -2845,7 +2841,7 @@ class WarehouseDashboardController extends Controller
 
         $belongsToPackingDate = ! $hasPackingDate || Order::query()
             ->whereKey($order->id)
-            ->forPackingDate($packingDate)
+            ->forPackingWorklistDate($packingDate)
             ->exists();
 
         if (! $belongsToPackingDate) {
@@ -2885,7 +2881,7 @@ class WarehouseDashboardController extends Controller
         }
 
         if (! $this->canProcessOrderOnCurrentRun($order)) {
-            $message = 'Đã quá 12 giờ trưa ngày sau ngày lên đơn. Vui lòng nhờ Admin cho phép tiếp tục đóng hàng.';
+            $message = 'Đã quá hạn đóng hàng (hết ngày kế tiếp sau ngày lên đơn). Vui lòng nhờ Admin cho phép tiếp tục đóng hàng.';
 
             if ($request->expectsJson()) {
                 return response()->json([
@@ -2927,10 +2923,10 @@ class WarehouseDashboardController extends Controller
             }
         }
 
-        $stockCheck = $this->evaluateSingleOrderStock($order, $managedWarehouseId, $packingDate);
+        $stockCheck = $this->evaluateSingleOrderStock($order, $managedWarehouseId);
 
         if (! ($stockCheck['can_start_packing'] ?? false)) {
-            $message = $this->packingStockShortageMessage($stockCheck, $packingDate);
+            $message = $this->packingStockShortageMessage($stockCheck);
 
             if ($request->expectsJson()) {
                 return response()->json([
@@ -2967,14 +2963,14 @@ class WarehouseDashboardController extends Controller
             'status_before' => $statusBefore,
             'status_after' => Order::STATUS_PACKING,
             'note' => 'Bắt đầu đóng gói đơn hàng'
-                .' cho ngày '.Carbon::parse($packingDate)->format('d/m/Y')
+                .' cho ngày '.now()->format('d/m/Y')
                 .($assignedWarehouseOnStart ? ' [assigned_warehouse_on_start]' : ''),
         ]);
 
         if ($request->expectsJson()) {
             return response()->json([
                 'ok' => true,
-                'message' => 'Đã bắt đầu đóng gói đơn #'.$order->code.' cho ngày '.Carbon::parse($packingDate)->format('d/m/Y'),
+                'message' => 'Đã bắt đầu đóng gói đơn #'.$order->code.' cho ngày '.now()->format('d/m/Y'),
                 'order' => [
                     'id' => $order->id,
                     'status' => Order::STATUS_PACKING,
@@ -2984,30 +2980,26 @@ class WarehouseDashboardController extends Controller
             ]);
         }
 
-        return back()->with('success', 'Đã bắt đầu đóng gói đơn #'.$order->code.' cho ngày '.Carbon::parse($packingDate)->format('d/m/Y'));
+        return back()->with('success', 'Đã bắt đầu đóng gói đơn #'.$order->code.' cho ngày '.now()->format('d/m/Y'));
     }
 
-    private function evaluateSingleOrderStock(Order $order, ?int $warehouseId, ?string $packingDate = null): array
+    private function evaluateSingleOrderStock(Order $order, ?int $warehouseId): array
     {
-        $singleCollection = collect([$order]);
-        $result = $this->buildPackingQueueStockGuards(
-            $singleCollection,
-            $warehouseId,
-            $packingDate ?? now()->toDateString()
-        );
+        $warehouseId = $warehouseId ?: ($order->warehouse_id ? (int) $order->warehouse_id : null);
+        $result = $this->buildPackingQueueStockGuards(collect([$order]), $warehouseId);
 
         return $result['guards'][$order->id] ?? [
             'has_shortage' => false,
-            'can_start_packing' => true,
+            'can_start_packing' => false,
             'message' => null,
             'shortages' => [],
         ];
     }
 
-    private function packingStockShortageMessage(array $stockCheck, string $packingDate): string
+    private function packingStockShortageMessage(array $stockCheck): string
     {
         $shortages = collect($stockCheck['shortages'] ?? []);
-        $dateLabel = Carbon::parse($packingDate)->format('d/m/Y');
+        $dateLabel = now()->format('d/m/Y');
         $itemDetails = $shortages
             ->take(3)
             ->map(function (array $shortage): string {
@@ -3046,118 +3038,12 @@ class WarehouseDashboardController extends Controller
         return $message;
     }
 
-    /**
-     * Explain reservation conflicts using the physical stock ledger. This is
-     * especially useful for restored orders: their historical FIFO check may
-     * pass while stock is still reserved by another operational date.
-     *
-     * @return list<array<string, mixed>>
-     */
-    private function reservationBlockingOrders(Order $order, ?int $warehouseId, string $packingDate): array
-    {
-        $order->loadMissing('items');
-        $variantIds = $order->items
-            ->pluck('product_variant_id')
-            ->filter()
-            ->map(fn ($id) => (int) $id)
-            ->unique()
-            ->values();
-
-        if ($variantIds->isEmpty()) {
-            return [];
-        }
-
-        return InventoryReservation::query()
-            ->with([
-                'inventory.productVariant:id,name',
-                'inventory.warehouse:id,name',
-                'orderItem.order.customer:id,name',
-            ])
-            ->whereHas('orderItem', function ($query) use ($order, $variantIds): void {
-                $query->where('order_id', '!=', $order->id)
-                    ->whereIn('product_variant_id', $variantIds->all());
-            })
-            ->when($warehouseId, fn ($query) => $query->whereHas(
-                'inventory',
-                fn ($inventoryQuery) => $inventoryQuery->where('warehouse_id', $warehouseId)
-            ))
-            ->get()
-            ->filter(fn (InventoryReservation $reservation) => $reservation->orderItem?->order !== null)
-            ->groupBy(fn (InventoryReservation $reservation) => (int) $reservation->orderItem->order_id)
-            ->map(function (Collection $reservations) use ($packingDate): array {
-                /** @var InventoryReservation $first */
-                $first = $reservations->first();
-                $blockingOrder = $first->orderItem->order;
-                $blockingDate = $blockingOrder->accounting_sales_import_batch_id && $blockingOrder->delivery_date
-                    ? $blockingOrder->delivery_date->toDateString()
-                    : $blockingOrder->created_at->toDateString();
-
-                return [
-                    'order_id' => (int) $blockingOrder->id,
-                    'order_code' => (string) $blockingOrder->code,
-                    'daily_sequence' => $blockingOrder->daily_sequence ? (int) $blockingOrder->daily_sequence : null,
-                    'customer_name' => (string) ($blockingOrder->customer?->name ?? ''),
-                    'packing_date' => $blockingDate,
-                    'same_packing_date' => $blockingDate === $packingDate,
-                    'warehouse_name' => (string) ($first->inventory?->warehouse?->name ?? 'Kho đang quản lý'),
-                    'reserved_qty' => (float) $reservations->sum('quantity'),
-                    'variants' => $reservations
-                        ->map(fn (InventoryReservation $reservation) => (string) ($reservation->inventory?->productVariant?->name ?? 'Sản phẩm'))
-                        ->unique()
-                        ->values()
-                        ->all(),
-                ];
-            })
-            ->sortBy([
-                ['same_packing_date', 'desc'],
-                ['daily_sequence', 'asc'],
-                ['order_id', 'asc'],
-            ])
-            ->values()
-            ->all();
-    }
-
-    private function restoredReservationShortageMessage(array $blockingOrders, string $packingDate): string
-    {
-        $dateLabel = Carbon::parse($packingDate)->format('d/m/Y');
-        $message = 'Tồn kho thực tế vẫn chưa đủ để hoàn tất đơn phục hồi ngày '.$dateLabel.'.';
-
-        if (empty($blockingOrders)) {
-            return $message.' Chưa xác định được đơn giữ tồn; vui lòng đối soát reservation hoặc bổ sung kho.';
-        }
-
-        $blockerLabels = collect($blockingOrders)
-            ->take(5)
-            ->map(function (array $blocker): string {
-                $label = '#'.$blocker['order_code'];
-                if (! empty($blocker['daily_sequence'])) {
-                    $label .= ' (thứ tự '.$blocker['daily_sequence'].')';
-                }
-                if ($blocker['customer_name'] !== '') {
-                    $label .= ' – '.$blocker['customer_name'];
-                }
-                $label .= ' ngày '.Carbon::parse($blocker['packing_date'])->format('d/m/Y');
-                $label .= ', giữ '.rtrim(rtrim(number_format((float) $blocker['reserved_qty'], 3, '.', ''), '0'), '.');
-
-                return $label;
-            })
-            ->implode('; ');
-
-        $message .= ' Tồn đang được giữ bởi: '.$blockerLabels.'.';
-        if (collect($blockingOrders)->contains(fn (array $blocker) => ! $blocker['same_packing_date'])) {
-            $message .= ' Có reservation ngoài ngày '.$dateLabel.'; đây là xung đột tồn vật lý, không phải thứ tự FIFO của ngày đang đóng.';
-        }
-
-        return $message;
-    }
-
     public function mobilePackingContext(Order $order, ?int $warehouseId): array
     {
         if (! in_array($order->status, array_merge(self::READY_TO_PACK_STATUSES, [Order::STATUS_PACKING]), true)) {
             return ['size_options' => [], 'stock_guard' => [], 'can_edit' => false];
         }
-        $date = ($order->accounting_sales_import_batch_id ? $order->delivery_date : $order->created_at)?->toDateString();
-        $guard = $this->evaluateSingleOrderStock($order, $warehouseId, $date);
+        $guard = $this->evaluateSingleOrderStock($order, $warehouseId);
 
         return [
             'stock_guard' => $guard,
@@ -3342,8 +3228,7 @@ class WarehouseDashboardController extends Controller
     private function packingSizeFifoAvailability($item, int $warehouseId, array $variantIds): array
     {
         $order = Order::with('items.packingSizeAllocations')->findOrFail($item->order_id);
-        $date = ($order->accounting_sales_import_batch_id ? $order->delivery_date : $order->created_at)->toDateString();
-        $result = $this->buildPackingQueueStockGuards(collect([$order]), $warehouseId, $date, $variantIds);
+        $result = $this->buildPackingQueueStockGuards(collect([$order]), $warehouseId, $variantIds);
         $available = $result['guards'][$order->id]['available_before_order'] ?? [];
         foreach ($order->items as $otherItem) {
             if ((int) $otherItem->id === (int) $item->id) {
@@ -3372,7 +3257,7 @@ class WarehouseDashboardController extends Controller
                     ->orWhere('is_return_order', false);
             })
             ->whereIn('status', $queueStatuses)
-            ->forPackingDate($forDate)
+            ->forPackingWorklistDate($forDate)
             ->when($warehouseId, fn ($query) => $query->where(function ($scope) use ($warehouseId) {
                 $scope->where('warehouse_id', $warehouseId)
                     ->orWhereNull('warehouse_id')
@@ -3444,10 +3329,10 @@ class WarehouseDashboardController extends Controller
         return $plans;
     }
 
-    private function buildPackingQueueStockGuards(Collection $orders, ?int $warehouseId, ?string $forDate = null, array $extraVariantIds = []): array
+    private function buildPackingQueueStockGuards(Collection $orders, ?int $warehouseId, array $extraVariantIds = []): array
     {
         $queueStatuses = array_merge(self::READY_TO_PACK_STATUSES, [Order::STATUS_PACKING]);
-        $forDate = $forDate ?? now()->toDateString();
+        $stockDate = now()->toDateString();
 
         // IDs of the orders currently displayed on the page
         $displayedOrderIds = $orders
@@ -3456,21 +3341,22 @@ class WarehouseDashboardController extends Controller
             ->flip()
             ->toArray();
 
-        if (empty($displayedOrderIds)) {
+        if (empty($displayedOrderIds) && $extraVariantIds === []) {
             return ['guards' => [], 'remaining_by_variant' => []];
         }
 
-        // Load ALL queued orders from the SAME packing date for FIFO simulation
-        // (oldest first). Orders belonging to another date never enter this pool.
+        // Orders being packed share one physical stock pool, regardless of when they were created.
         $allQueueOrders = Order::with([
             'customer:id,name',
             'warehouse:id,name',
             'items.product',
             'items.variant.product',
             'items.packingSizeAllocations.variant',
+            'adjustments:id,order_id,status',
         ])
             ->whereIn('status', $queueStatuses)
-            ->forPackingDate($forDate)
+            ->whereNull('trash_at')
+            ->where(fn ($query) => $query->whereNull('is_return_order')->orWhere('is_return_order', false))
             ->when($warehouseId, fn ($query) => $query->where(function ($scope) use ($warehouseId) {
                 $scope->where('warehouse_id', $warehouseId)
                     ->orWhereNull('warehouse_id')
@@ -3478,9 +3364,9 @@ class WarehouseDashboardController extends Controller
             }))
             ->orderBy('created_at', 'asc')
             ->orderBy('id', 'asc')
-            ->get();
+            ->get()->filter(fn (Order $order) => $order->canProcessPackingOnCurrentRun());
 
-        if ($allQueueOrders->isEmpty()) {
+        if ($allQueueOrders->isEmpty() && $extraVariantIds === []) {
             return ['guards' => [], 'remaining_by_variant' => []];
         }
 
@@ -3496,53 +3382,26 @@ class WarehouseDashboardController extends Controller
 
         $variantIds = $variantIds->merge($extraVariantIds)->unique()->values();
 
-        // Each date owns an independent packing pool. Its starting quantity is
-        // the closing inventory snapshot of that date. Global reservation rows
-        // can belong to orders from other dates, so they must not reduce this
-        // pool. Orders from this date are applied exactly once by the FIFO loop
-        // below; orders from every other date are excluded by forPackingDate().
-        $stockByVariant = $this->getStockAtDate($variantIds, $warehouseId, $forDate);
-
-        // Packed goods still occupy this day's stock until dispatch. Historical
-        // completion can release reservation rows, so reservations alone are not
-        // a reliable ledger of what has already been packed.
-        $packedOrders = Order::query()
-            ->with(['items.packingSizeAllocations', 'items.reservations.inventory'])
-            ->whereIn('status', self::PACKED_STATUSES)
-            ->forPackingDate($forDate)
-            ->when($warehouseId, fn ($query) => $query->where(fn ($scope) => $scope
-                ->where('warehouse_id', $warehouseId)
-                ->orWhereNull('warehouse_id')
-                ->orWhere('warehouse_id', '<=', 0)))
+        $stockByVariant = $this->getStockAtDate($variantIds, $warehouseId, $stockDate);
+        $reservations = InventoryReservation::query()
+            ->join('inventories', 'inventories.id', '=', 'inventory_reservations.inventory_id')
+            ->join('order_items', 'order_items.id', '=', 'inventory_reservations.order_item_id')
+            ->whereIn('inventories.product_variant_id', $variantIds->all())
+            ->when($warehouseId, fn ($query) => $query->where('inventories.warehouse_id', $warehouseId))
+            ->selectRaw('order_items.order_id, inventories.product_variant_id, SUM(inventory_reservations.quantity) AS held')
+            ->groupBy('order_items.order_id', 'inventories.product_variant_id')
             ->get();
-        foreach ($packedOrders as $packedOrder) {
-            foreach ($packedOrder->items as $item) {
-                $allocations = $item->packingSizeAllocations;
-                $requirements = $allocations->isNotEmpty() && $allocations->sum('quantity') === (int) $item->quantity
-                    ? $allocations->groupBy('product_variant_id')->map(fn ($rows) => (float) $rows->sum('quantity'))->all()
-                    : [(int) $item->product_variant_id => (float) $item->quantity];
-                // Legacy unassigned orders can only be attributed to a
-                // specific warehouse through their remaining reservations.
-                if ($warehouseId && ! $packedOrder->warehouse_id) {
-                    $requirements = [];
-                }
-                $reserved = $item->reservations
-                    ->filter(fn ($row) => $row->inventory && (! $warehouseId || (int) $row->inventory->warehouse_id === $warehouseId))
-                    ->groupBy(fn ($row) => (int) $row->inventory->product_variant_id)
-                    ->map(fn ($rows) => (float) $rows->sum('quantity'));
-                foreach ($reserved as $variantId => $quantity) {
-                    $requirements[$variantId] = max((float) ($requirements[$variantId] ?? 0), $quantity);
-                }
-                foreach ($requirements as $variantId => $quantity) {
-                    if (array_key_exists($variantId, $stockByVariant)) {
-                        $stockByVariant[$variantId] = max(0, (float) $stockByVariant[$variantId] - $quantity);
-                    }
-                }
-            }
+        $heldByOrder = $reservations->groupBy('order_id')
+            ->map(fn ($rows) => $rows->pluck('held', 'product_variant_id'));
+
+        // Existing reservations remain available to their own orders only.
+        foreach ($reservations as $reservation) {
+            $variantId = (int) $reservation->product_variant_id;
+            $stockByVariant[$variantId] = ($stockByVariant[$variantId] ?? 0) - (float) $reservation->held;
         }
 
         // Running pool — decremented only when a complete order can be packed (FIFO)
-        $remainingByVariant = array_map(fn ($v) => (float) $v, $stockByVariant);
+        $remainingByVariant = $stockByVariant;
 
         // Successful earlier orders that consumed each variant. Keeping this
         // ledger lets the warehouse see exactly which FIFO orders caused a
@@ -3552,7 +3411,11 @@ class WarehouseDashboardController extends Controller
         $guards = [];
 
         foreach ($allQueueOrders as $order) {
-            $availableBeforeOrder = $remainingByVariant;
+            $availableBeforeOrder = array_map(fn ($quantity) => max(0, $quantity), $remainingByVariant);
+            $heldByVariant = $heldByOrder->get($order->id, collect());
+            foreach ($heldByVariant as $variantId => $held) {
+                $availableBeforeOrder[$variantId] = max(0, ($remainingByVariant[$variantId] ?? 0) + (float) $held);
+            }
             $shortages = [];
             $pendingDeductions = [];  // staged; applied only if order has NO shortage
 
@@ -3579,7 +3442,7 @@ class WarehouseDashboardController extends Controller
                 foreach ($requirements as $requirement) {
                     $variantId = (int) $requirement['variant_id'];
                     $requiredQty = (float) $requirement['quantity'];
-                    $remaining = max(0, (float) ($remainingByVariant[$variantId] ?? 0.0) - (float) ($pendingDeductions[$variantId] ?? 0.0));
+                    $remaining = max(0, (float) ($availableBeforeOrder[$variantId] ?? 0.0) - (float) ($pendingDeductions[$variantId] ?? 0.0));
                     if ($variantId <= 0 || $requiredQty <= 0) {
                         continue;
                     }
@@ -3608,7 +3471,11 @@ class WarehouseDashboardController extends Controller
 
             if (! $hasShortage) {
                 foreach ($pendingDeductions as $vid => $consume) {
-                    $remainingByVariant[$vid] = max(0.0, ($remainingByVariant[$vid] ?? 0.0) - $consume);
+                    $unreserved = max(0, $consume - (float) $heldByVariant->get($vid, 0));
+                    $remainingByVariant[$vid] = ($remainingByVariant[$vid] ?? 0.0) - $unreserved;
+                    if ($unreserved <= 0) {
+                        continue;
+                    }
                     $consumersByVariant[$vid][] = [
                         'order_id' => (int) $order->id,
                         'order_code' => (string) $order->code,
@@ -3616,8 +3483,8 @@ class WarehouseDashboardController extends Controller
                         'customer_name' => (string) ($order->customer?->name ?? ''),
                         'warehouse_id' => $order->warehouse_id ? (int) $order->warehouse_id : null,
                         'warehouse_name' => (string) ($order->warehouse?->name ?? 'Chưa gán kho'),
-                        'packing_date' => $forDate,
-                        'consumed_qty' => round((float) $consume, 3),
+                        'packing_date' => $order->created_at->toDateString(),
+                        'consumed_qty' => round($unreserved, 3),
                     ];
                 }
             }
@@ -3636,7 +3503,7 @@ class WarehouseDashboardController extends Controller
 
         return [
             'guards' => $guards,
-            'remaining_by_variant' => $remainingByVariant,  // stock left after FIFO queue consumed
+            'remaining_by_variant' => array_map(fn ($quantity) => max(0, $quantity), $remainingByVariant),
         ];
     }
 
@@ -3751,48 +3618,27 @@ class WarehouseDashboardController extends Controller
     {
         $queueStatuses = array_merge(self::READY_TO_PACK_STATUSES, [Order::STATUS_PACKING]);
 
-        $packingDateSql = 'CASE WHEN accounting_sales_import_batch_id IS NOT NULL '
-            .'THEN DATE(delivery_date) ELSE DATE(created_at) END';
-
-        // Find all distinct packing dates that have queued orders.
-        $dates = Order::whereIn('status', $queueStatuses)
-            ->selectRaw($packingDateSql.' as order_date')
-            ->whereRaw($packingDateSql.' IS NOT NULL')
-            ->groupByRaw($packingDateSql)
-            ->pluck('order_date');
-
-        foreach ($dates as $forDate) {
-            $allQueueOrders = Order::with(['items.variant'])
-                ->whereIn('status', $queueStatuses)
-                ->forPackingDate($forDate)
-                ->when($warehouseId, fn ($query) => $query->where(function ($scope) use ($warehouseId) {
-                    $scope->where('warehouse_id', $warehouseId)
-                        ->orWhereNull('warehouse_id')
-                        ->orWhere('warehouse_id', '<=', 0);
-                }))
-                ->orderBy('created_at', 'asc')
-                ->orderBy('id', 'asc')
-                ->get();
-
-            if ($allQueueOrders->isEmpty()) {
+        $orders = Order::query()->whereIn('status', $queueStatuses)
+            ->whereNull('trash_at')
+            ->where(fn ($query) => $query->whereNull('is_return_order')->orWhere('is_return_order', false))
+            ->when($warehouseId, fn ($query) => $query->where(fn ($scope) => $scope
+                ->where('warehouse_id', $warehouseId)->orWhereNull('warehouse_id')->orWhere('warehouse_id', '<=', 0)))
+            ->orderBy('created_at')->orderBy('id')->get();
+        $guards = $this->buildPackingQueueStockGuards($orders, $warehouseId)['guards'];
+        $sequences = [];
+        foreach ($orders as $order) {
+            $date = ($order->accounting_sales_import_batch_id ? $order->delivery_date : $order->created_at)?->toDateString();
+            if ($date === null) {
                 continue;
             }
 
-            $result = $this->buildPackingQueueStockGuards($allQueueOrders, $warehouseId, $forDate);
-            $guards = $result['guards'];
-
-            $sequence = 0;
-            foreach ($allQueueOrders as $order) {
-                $sequence++;
-                $guard = $guards[$order->id] ?? ['has_shortage' => false, 'shortages' => []];
-                $hasShortage = (bool) ($guard['has_shortage'] ?? false);
-
-                $order->update([
-                    'daily_sequence' => $sequence,
-                    'stock_sufficient' => $hasShortage ? 0 : 1,
-                    'stock_shortage_detail' => $hasShortage ? ($guard['shortages'] ?? []) : null,
-                ]);
-            }
+            $sequences[$date] = ($sequences[$date] ?? 0) + 1;
+            $guard = $guards[$order->id] ?? null;
+            $order->update([
+                'daily_sequence' => $sequences[$date],
+                'stock_sufficient' => $guard ? ! $guard['has_shortage'] : null,
+                'stock_shortage_detail' => $guard && $guard['has_shortage'] ? $guard['shortages'] : null,
+            ]);
         }
     }
 
@@ -4005,7 +3851,7 @@ class WarehouseDashboardController extends Controller
         $this->authorizePackingOrderAccess($order);
 
         if (! $this->canProcessOrderOnCurrentRun($order)) {
-            throw \Illuminate\Validation\ValidationException::withMessages(['allocations' => 'Đơn đã quá thời hạn bắt đầu đóng hàng (12 giờ trưa ngày kế tiếp).']);
+            throw \Illuminate\Validation\ValidationException::withMessages(['allocations' => 'Đơn đã quá thời hạn bắt đầu đóng hàng (hết ngày kế tiếp).']);
         }
         if (! in_array($order->status, array_merge(self::READY_TO_PACK_STATUSES, [Order::STATUS_PACKING]), true)) {
             throw \Illuminate\Validation\ValidationException::withMessages(['allocations' => 'Chỉ được bổ sung size khi đơn đang chờ hoặc đang đóng hàng.']);
@@ -4156,7 +4002,7 @@ class WarehouseDashboardController extends Controller
         $expectsJson = $request->expectsJson();
 
         if (! $this->canProcessOrderOnCurrentRun($order)) {
-            $message = 'Đã quá 12 giờ trưa ngày sau ngày lên đơn. Vui lòng nhờ Admin cho phép tiếp tục đóng hàng.';
+            $message = 'Đã quá hạn đóng hàng (hết ngày kế tiếp sau ngày lên đơn). Vui lòng nhờ Admin cho phép tiếp tục đóng hàng.';
 
             if ($expectsJson) {
                 return response()->json([
@@ -4477,10 +4323,10 @@ class WarehouseDashboardController extends Controller
 
         if (! $this->canProcessOrderOnCurrentRun($order)) {
             if ($request->expectsJson()) {
-                return response()->json(['ok' => false, 'message' => 'Đơn đã quá thời hạn xử lý đóng hàng (12 giờ trưa ngày kế tiếp).'], 422);
+                return response()->json(['ok' => false, 'message' => 'Đơn đã quá thời hạn xử lý đóng hàng (hết ngày kế tiếp).'], 422);
             }
 
-            return back()->with('error', 'Đơn đã quá thời hạn xử lý đóng hàng (12 giờ trưa ngày kế tiếp).');
+            return back()->with('error', 'Đơn đã quá thời hạn xử lý đóng hàng (hết ngày kế tiếp).');
         }
 
         if (in_array($order->status, self::PACKED_STATUSES, true)) {
@@ -4715,10 +4561,10 @@ class WarehouseDashboardController extends Controller
 
         if (! $this->canProcessOrderOnCurrentRun($order)) {
             if ($request->expectsJson()) {
-                return response()->json(['ok' => false, 'message' => 'Đã quá 12 giờ trưa ngày sau ngày lên đơn. Vui lòng nhờ Admin cho phép tiếp tục đóng hàng.'], 422);
+                return response()->json(['ok' => false, 'message' => 'Đã quá hạn đóng hàng (hết ngày kế tiếp sau ngày lên đơn). Vui lòng nhờ Admin cho phép tiếp tục đóng hàng.'], 422);
             }
 
-            return back()->with('error', 'Đã quá 12 giờ trưa ngày sau ngày lên đơn. Vui lòng nhờ Admin cho phép tiếp tục đóng hàng.');
+            return back()->with('error', 'Đã quá hạn đóng hàng (hết ngày kế tiếp sau ngày lên đơn). Vui lòng nhờ Admin cho phép tiếp tục đóng hàng.');
         }
 
         if ($order->status !== Order::STATUS_PACKING) {
@@ -4793,7 +4639,7 @@ class WarehouseDashboardController extends Controller
 
         $belongsToPackingDate = ! $hasPackingDate || Order::query()
             ->whereKey($order->id)
-            ->forPackingDate($packingDate)
+            ->forPackingWorklistDate($packingDate)
             ->exists();
 
         if (! $belongsToPackingDate) {
@@ -4824,10 +4670,10 @@ class WarehouseDashboardController extends Controller
 
         if (! $this->canProcessOrderOnCurrentRun($order)) {
             if ($request->expectsJson()) {
-                return response()->json(['ok' => false, 'message' => 'Đã quá 12 giờ trưa ngày sau ngày lên đơn. Vui lòng nhờ Admin cho phép tiếp tục đóng hàng.'], 422);
+                return response()->json(['ok' => false, 'message' => 'Đã quá hạn đóng hàng (hết ngày kế tiếp sau ngày lên đơn). Vui lòng nhờ Admin cho phép tiếp tục đóng hàng.'], 422);
             }
 
-            return back()->with('error', 'Đã quá 12 giờ trưa ngày sau ngày lên đơn. Vui lòng nhờ Admin cho phép tiếp tục đóng hàng.');
+            return back()->with('error', 'Đã quá hạn đóng hàng (hết ngày kế tiếp sau ngày lên đơn). Vui lòng nhờ Admin cho phép tiếp tục đóng hàng.');
         }
 
         if ($order->status !== Order::STATUS_PACKING) {
@@ -4880,37 +4726,16 @@ class WarehouseDashboardController extends Controller
         $inferredReservationWarehouseId = $reservationWarehouseIds->count() === 1
             ? (int) $reservationWarehouseIds->first()
             : 0;
-        $stockCheck = $this->evaluateSingleOrderStock($order, $managedWarehouseId, $packingDate);
+        $stockCheck = $this->evaluateSingleOrderStock($order, $managedWarehouseId);
 
         if (! ($stockCheck['can_start_packing'] ?? false)) {
-            $message = $this->packingStockShortageMessage($stockCheck, $packingDate);
+            $message = $this->packingStockShortageMessage($stockCheck);
 
             if ($request->expectsJson()) {
                 return response()->json([
                     'ok' => false,
                     'message' => $message,
                     'stock_check' => $stockCheck,
-                ], 422);
-            }
-
-            return back()->with('error', $message);
-        }
-
-        try {
-            app(OrderController::class)->rebuildRestoredOrderStockReservation(
-                $order,
-                $managedWarehouseId,
-                $packingDate
-            );
-        } catch (\RuntimeException $exception) {
-            $reservationBlockers = $this->reservationBlockingOrders($order, $managedWarehouseId, $packingDate);
-            $message = $this->restoredReservationShortageMessage($reservationBlockers, $packingDate);
-
-            if ($request->expectsJson()) {
-                return response()->json([
-                    'ok' => false,
-                    'message' => $message,
-                    'blocking_orders' => $reservationBlockers,
                 ], 422);
             }
 
@@ -4932,18 +4757,19 @@ class WarehouseDashboardController extends Controller
         }
 
         try {
-        DB::transaction(function () use ($order, $packingWarehouseId): void {
-        Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
-        if (! ($order->skip_auto_cancel && Carbon::parse($order->created_at)->startOfDay()->lt(Carbon::today()))) {
-            app(\App\Services\PackedInventoryService::class)->seal($order, $packingWarehouseId);
-        }
-        app(\App\Services\WarehousePackedOrderService::class)->recalculate($order);
+            DB::transaction(function () use ($order, $packingWarehouseId): void {
+                $locked = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+                if ($locked->status !== Order::STATUS_PACKING) {
+                    throw new \RuntimeException('Đơn hàng không đang ở trạng thái Đang đóng gói.');
+                }
 
-        $order->update([
-            'status' => Order::STATUS_READY_TO_SHIP,
-            'warehouse_id' => $packingWarehouseId,
-        ]);
-        });
+                app(\App\Services\PackedInventoryService::class)->seal($locked, $packingWarehouseId);
+                app(\App\Services\WarehousePackedOrderService::class)->recalculate($locked);
+                $locked->update([
+                    'status' => Order::STATUS_READY_TO_SHIP,
+                    'warehouse_id' => $packingWarehouseId,
+                ]);
+            });
         } catch (\RuntimeException $exception) {
             if ($request->expectsJson()) return response()->json(['ok' => false, 'message' => $exception->getMessage()], 422);
             return back()->with('error', $exception->getMessage());
@@ -4956,13 +4782,13 @@ class WarehouseDashboardController extends Controller
             'role' => $this->packingActorRole(),
             'status_before' => Order::STATUS_PACKING,
             'status_after' => Order::STATUS_READY_TO_SHIP,
-            'note' => 'Hoàn thành đóng gói ngày '.Carbon::parse($packingDate)->format('d/m/Y').' – Sẵn sàng giao hàng',
+            'note' => 'Hoàn thành đóng gói ngày '.now()->format('d/m/Y').' – Sẵn sàng giao hàng',
         ]);
 
         if ($request->expectsJson()) {
             return response()->json([
                 'ok' => true,
-                'message' => 'Đơn #'.$order->code.' đã đóng gói xong cho ngày '.Carbon::parse($packingDate)->format('d/m/Y').', sẵn sàng giao!',
+                'message' => 'Đơn #'.$order->code.' đã đóng gói xong cho ngày '.now()->format('d/m/Y').', sẵn sàng giao!',
                 'order' => [
                     'id' => (int) $order->id,
                     'status' => Order::STATUS_READY_TO_SHIP,
@@ -4972,7 +4798,7 @@ class WarehouseDashboardController extends Controller
             ]);
         }
 
-        return back()->with('success', 'Đơn #'.$order->code.' đã đóng gói xong cho ngày '.Carbon::parse($packingDate)->format('d/m/Y').', sẵn sàng giao!');
+        return back()->with('success', 'Đơn #'.$order->code.' đã đóng gói xong cho ngày '.now()->format('d/m/Y').', sẵn sàng giao!');
     }
 
     private function packingItemsMissingActualWeight(Order $order): Collection
@@ -5068,7 +4894,7 @@ class WarehouseDashboardController extends Controller
         abort_unless($user?->hasRole('admin'), 403);
 
         if (! $this->canProcessOrderOnCurrentRun($order)) {
-            return back()->with('error', 'Đã quá 12 giờ trưa ngày sau ngày lên đơn. Vui lòng nhờ Admin cho phép tiếp tục đóng hàng.');
+            return back()->with('error', 'Đã quá hạn đóng hàng (hết ngày kế tiếp sau ngày lên đơn). Vui lòng nhờ Admin cho phép tiếp tục đóng hàng.');
         }
 
         if (! in_array($order->status, self::PACKED_STATUSES, true)) {
