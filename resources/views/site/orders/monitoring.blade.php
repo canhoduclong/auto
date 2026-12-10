@@ -390,8 +390,9 @@
     .monitor-order-total { display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; padding: 7px 2px 2px; color: #475569; font-size: .68rem; }
     .monitor-order-total-footer { display:flex; align-items:baseline; justify-content:space-between; gap:6px 12px; padding-top:7px; }
     .monitor-order-total-footer > .monitor-vat-pending-note { flex:1; min-width:0; margin:0; }
-    .monitor-order-total-footer > .monitor-order-total { flex:0 0 auto; width:auto; margin:0; padding:0; }
-    @media(max-width:575.98px) { .monitor-order-total-footer { flex-wrap:wrap; } .monitor-order-total-footer > .monitor-order-total { margin-left:auto; } }
+    .monitor-order-total-footer > .monitor-order-totals { flex:0 0 auto; margin-left:auto; }
+    .monitor-order-totals .monitor-order-total { padding:0; }
+    @media(max-width:575.98px) { .monitor-order-total-footer { flex-wrap:wrap; } }
     .monitor-order-total strong { color: #0f172a; font-size: .86rem; }
     .monitor-applied-adjustments { display: grid; gap: 7px; margin-top: 8px; }
     .monitor-applied-adjustment { padding: 9px 10px; border: 1px solid #bbf7d0; border-left: 4px solid #22c55e; border-radius: 7px; background: #f0fdf4; }
@@ -467,7 +468,8 @@
         opacity: 0;
         pointer-events: none;
     }
-    .monitor-fee-choice span {
+    .monitor-fee-choice span,
+    .monitor-add-old-debt:not([hidden]) {
         display: flex;
         min-height: 38px;
         align-items: center;
@@ -482,6 +484,8 @@
         text-align: center;
         transition: border-color .15s ease, background-color .15s ease, color .15s ease, box-shadow .15s ease;
     }
+    .monitor-add-old-debt { width: 100%; gap: 6px; }
+    .monitor-add-old-debt:hover { border-color: #0f766e; color: #0f766e; }
     .monitor-fee-choice input:checked + span {
         border-color: #0f766e;
         background: #ecfdf5;
@@ -489,6 +493,25 @@
         box-shadow: 0 0 0 2px rgba(15, 118, 110, .08);
     }
     .monitor-fee-choice input:focus-visible + span { outline: 3px solid rgba(13, 110, 253, .25); outline-offset: 2px; }
+    .monitor-old-debt:not([hidden]) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 9px;
+        margin-top: 16px;
+        padding: 0 4px 10px 2px;
+    }
+    .monitor-old-debt label { flex: 1; margin: 0; font-size: .875rem; font-weight: 700; }
+    .monitor-old-debt .input-group { width: 240px; min-width: 0; flex: 0 1 240px; }
+    .monitor-old-debt .btn { width: 32px; height: 31px; flex: 0 0 32px; padding: 0; }
+    .monitor-old-debt .monitor-remember-old-debt {
+        flex: 0 0 100%;
+        text-align: right;
+        color: #475569;
+        font-size: .75rem;
+        cursor: pointer;
+    }
     .monitor-edit-selected-customer { color: #075985; font-size: .82rem; font-weight: 800; }
     .monitor-edit-picker-results { max-height: 280px; margin-top: 8px; overflow: auto; background: #fff; }
     .monitor-edit-product-search {
@@ -1960,12 +1983,30 @@
                                     <div class="form-text">Khoản này độc lập với phí ship do shipper manager ấn định.</div>
                                 </div>
                             </div>
+                            <button type="button" id="monitorAddOldDebt" class="monitor-add-old-debt mt-2" hidden>
+                                <i class="bi bi-plus-circle" aria-hidden="true"></i>Thu tiền công nợ
+                            </button>
+                            <div id="monitorOldDebtFields" class="monitor-old-debt" hidden>
+                                <label for="monitorOldDebtAmount">Thu công nợ</label>
+                                <div class="input-group input-group-sm">
+                                    <input class="form-control" type="text" inputmode="numeric" id="monitorOldDebtAmount"
+                                           data-debt-money pattern="[0-9]{1,3}(\.[0-9]{3}){0,4}" required disabled>
+                                    <span class="input-group-text">đ</span>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-outline-danger" id="monitorRemoveOldDebt"
+                                        aria-label="Bỏ thu công nợ cho đơn này" title="Bỏ thu công nợ cho đơn này">×</button>
+                                <label class="monitor-remember-old-debt">
+                                    <input type="checkbox" id="monitorRememberOldDebtDefault" class="form-check-input me-1">
+                                    Ghi nhớ mặc định cho các đơn sau
+                                </label>
+                            </div>
                             <div class="border-top mt-3 pt-2 small">
                                 <div class="d-flex justify-content-between"><span>Tạm tính sản phẩm:</span><strong id="monitorConfirmSubtotal">0đ</strong></div>
                                 <div class="d-flex justify-content-between mt-1 text-danger"><span>Chiết khấu:</span><strong id="monitorConfirmDiscount">0đ</strong></div>
                                 <div class="d-flex justify-content-between mt-1" id="monitorConfirmVatLine" hidden><span>VAT:</span><strong id="monitorConfirmVatAmount">0đ</strong></div>
                                 <div class="d-flex justify-content-between mt-1" id="monitorConfirmCustomerShippingLine" hidden><span>Thu tiền ship:</span><strong id="monitorConfirmCustomerShippingAmount">0đ</strong></div>
                                 <div class="d-flex justify-content-between border-top mt-2 pt-2 fs-6 fw-bold text-success"><span>Tổng cộng:</span><span id="monitorConfirmTotal">0đ</span></div>
+                                <div class="d-flex justify-content-between mt-1 fw-bold d-none" id="monitorConfirmTotalToCollectLine"><span>Tổng cần thu gồm công nợ:</span><span id="monitorConfirmTotalToCollect">0đ</span></div>
                             </div>
                         </div>
                     </div>
@@ -2098,6 +2139,7 @@
                     @forelse($orders as $order)
                         @php
                             $isCancelled = $order->status === \App\Models\Order::STATUS_CANCELLED;
+                            $oldDebtAmount = $oldDebtCollections->get($order->id)['amount'] ?? 0;
                             $isOverdue = $order->status === \App\Models\Order::STATUS_OVERDUE_DELIVERY;
                             $monitorState = $monitorStateForOrder($order);
                             $canApprove = !$isCancelled && ($canApproveByOrder[$order->id] ?? false);
@@ -2452,7 +2494,12 @@
                                 </div>
                                 <div class="monitor-order-total-footer">
                                     @include('site.orders.partials.vat-pending-note', ['order' => $order])
-                                <div class="monitor-order-total"><span>Tổng đơn sau phí/chiết khấu</span><strong>{{ number_format((float) $order->total, 0, ',', '.') }}đ</strong></div>
+                                    <div class="monitor-order-totals">
+                                        <div class="monitor-order-total"><span>Tổng đơn sau phí/chiết khấu</span><strong>{{ number_format((float) $order->total, 0, ',', '.') }}đ</strong></div>
+                                        @if($oldDebtAmount > 0)
+                                            <div class="monitor-order-total mt-1"><span>Thu hồi công nợ</span><strong>{{ number_format($oldDebtAmount, 0, ',', '.') }}đ</strong></div>
+                                        @endif
+                                    </div>
                                 </div>
 
                                 {{-- Lịch sử đã áp dụng là dữ liệu của đơn: Sale, Leader và Manager đều được xem. --}}
@@ -2960,6 +3007,7 @@
 @push('scripts')
 @once
 <script src="{{ asset('js/order-discount-money.js') }}?v={{ filemtime(public_path('js/order-discount-money.js')) }}"></script>
+<script src="{{ asset('js/debt-money.js') }}?v={{ filemtime(public_path('js/debt-money.js')) }}"></script>
 @endonce
 <script src="{{ asset('js/order-unit-price.js') }}?v={{ filemtime(public_path('js/order-unit-price.js')) }}"></script>
 <script>
@@ -3147,6 +3195,11 @@ document.addEventListener('click', async event => {
     const selectedItems = new Map();
     const warehouseQuantityOverrides = new Map();
     let selectedCustomer = null;
+    let repaymentDefaults = {};
+    const oldDebtInput = document.getElementById('monitorOldDebtAmount');
+    const oldDebtFields = document.getElementById('monitorOldDebtFields');
+    const addOldDebtButton = document.getElementById('monitorAddOldDebt');
+    const rememberOldDebtDefault = document.getElementById('monitorRememberOldDebtDefault');
     let creationToken = null;
     let submittingOrder = false;
     const newCreationToken = () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c =>
@@ -3270,6 +3323,7 @@ document.addEventListener('click', async event => {
         const target = new URL(customerEndpoint, window.location.origin);
         target.searchParams.set('mode', 'single');
         target.searchParams.set('scope', 'my_customers');
+        target.searchParams.set('include_repayment_defaults', '1');
         target.searchParams.set('q', document.getElementById('monitorCustomerSearch').value.trim());
         target.searchParams.set('per_page', '15');
         target.searchParams.set('page', String(page));
@@ -3278,6 +3332,7 @@ document.addEventListener('click', async event => {
             const response = await fetch(target, { headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' } });
             const data = await response.json();
             if (!response.ok || !data.html) throw new Error('Không thể tải danh sách khách hàng.');
+            repaymentDefaults = data.repayment_defaults || {};
             results.innerHTML = data.html;
             customersLoaded = true;
         } catch (error) {
@@ -3347,13 +3402,45 @@ document.addEventListener('click', async event => {
         document.getElementById('monitorConfirmVatAmount').textContent = money(calculatedVatAmount());
         document.getElementById('monitorConfirmCustomerShippingLine').hidden = !collectShipping;
         document.getElementById('monitorConfirmCustomerShippingAmount').textContent = money(selectedCustomerShippingFee());
-        document.getElementById('monitorConfirmTotal').textContent = money(orderTotal());
+        const total = orderTotal();
+        const oldDebt = oldDebtInput.disabled || !oldDebtInput.validity.valid ? 0 : window.DebtMoney.parse(oldDebtInput.value);
+        document.getElementById('monitorConfirmTotal').textContent = money(total);
+        document.getElementById('monitorConfirmTotalToCollectLine').classList.toggle('d-none', oldDebt <= 0);
+        document.getElementById('monitorConfirmTotalToCollect').textContent = money(total + oldDebt);
     }
+
+    function applyCustomerRepaymentDefault() {
+        const amount = selectedCustomer?.repaymentDefault;
+        oldDebtInput.disabled = amount == null;
+        oldDebtInput.value = window.DebtMoney.format(amount);
+        oldDebtFields.hidden = oldDebtInput.disabled;
+        addOldDebtButton.hidden = !oldDebtInput.disabled;
+        rememberOldDebtDefault.checked = false;
+    }
+
+    addOldDebtButton.addEventListener('click', () => {
+        oldDebtInput.disabled = false;
+        oldDebtInput.value = window.DebtMoney.format(selectedCustomer?.repaymentDefault);
+        oldDebtFields.hidden = false;
+        addOldDebtButton.hidden = true;
+        updateConfirmationTotals();
+        oldDebtInput.focus();
+    });
+
+    document.getElementById('monitorRemoveOldDebt').addEventListener('click', () => {
+        oldDebtInput.value = '0';
+        rememberOldDebtDefault.checked = false;
+        oldDebtFields.hidden = true;
+        addOldDebtButton.hidden = false;
+        updateConfirmationTotals();
+        addOldDebtButton.focus();
+    });
 
     document.getElementById('monitorDiscountAll').addEventListener('click',()=>{document.getElementById('monitorOrderDiscount').value=window.DiscountMoney.format(itemsSubtotal());updateConfirmationTotals();});
     openButton.addEventListener('click', () => {
         if (submittingOrder) return;
         document.getElementById('monitorOrderDiscount').value=0;
+        applyCustomerRepaymentDefault();
         creationToken = newCreationToken();
         const submitButton = document.getElementById('monitorSubmitOrder');
         submitButton.disabled = false;
@@ -3437,8 +3524,11 @@ document.addEventListener('click', async event => {
 
         const customerButton = event.target.closest('#monitorCustomerResults .select-customer-btn');
         if (customerButton) {
+            const customerId = Number(customerButton.dataset.customerId);
+            const previousCustomer = selectedCustomer;
             selectedCustomer = {
-                id: Number(customerButton.dataset.customerId),
+                id: customerId,
+                repaymentDefault: repaymentDefaults[customerId],
                 name: customerButton.dataset.customerName || 'Khách hàng',
                 priceAdjustment: Number(customerButton.dataset.customerPriceAdjustment) || 0,
                 phone: customerButton.dataset.customerPhone || '',
@@ -3452,6 +3542,9 @@ document.addEventListener('click', async event => {
                 truckStationPhone: customerButton.dataset.customerTruckStationPhone || '',
                 truckReceiveTime: customerButton.dataset.customerTruckReceiveTime || ''
             };
+            if (previousCustomer?.id !== customerId || previousCustomer.repaymentDefault !== selectedCustomer.repaymentDefault) {
+                applyCustomerRepaymentDefault();
+            }
             applyCustomerTruckStation();
             document.getElementById('monitorOrderNote').value = selectedCustomer.note || '';
             for (const item of selectedItems.values()) {
@@ -3489,7 +3582,7 @@ document.addEventListener('click', async event => {
     });
 
     createPanel.addEventListener('input', event => {
-        if (event.target.matches('#monitorVatPercent, #monitorCustomerShippingFee, #monitorOrderDiscount')) {
+        if (event.target.matches('#monitorVatPercent, #monitorCustomerShippingFee, #monitorOrderDiscount, #monitorOldDebtAmount')) {
             updateConfirmationTotals();
             return;
         }
@@ -3553,6 +3646,7 @@ document.addEventListener('click', async event => {
 
     document.getElementById('monitorSubmitOrder').addEventListener('click', async event => {
         if (submittingOrder) return;
+        if (!oldDebtInput.reportValidity()) return;
         const invalidWeight = createPanel.querySelector('.monitor-item-weight:invalid');
         if (invalidWeight) {
             setStep(1);
@@ -3564,6 +3658,7 @@ document.addEventListener('click', async event => {
         const vatPercent = selectedVatPercent();
         const collectCustomerShippingFee = document.getElementById('monitorCollectCustomerShippingFee').checked;
         const customerShippingFee = selectedCustomerShippingFee();
+        const shouldRememberOldDebt = !oldDebtFields.hidden && rememberOldDebtDefault.checked;
         if (chargeVat && vatPercent <= 0) {
             notify('Vui lòng nhập phần trăm VAT lớn hơn 0.');
             document.getElementById('monitorVatPercent').focus();
@@ -3616,6 +3711,8 @@ document.addEventListener('click', async event => {
                     vat_percent: chargeVat ? vatPercent : null,
                     collect_customer_shipping_fee: collectCustomerShippingFee,
                     customer_shipping_fee: collectCustomerShippingFee ? customerShippingFee : null,
+                    old_debt_amount: oldDebtInput.disabled ? null : window.DebtMoney.parse(oldDebtInput.value),
+                    remember_old_debt_default: shouldRememberOldDebt,
                     business_date: selectedBusinessDate
                 })
             });
@@ -3623,6 +3720,11 @@ document.addEventListener('click', async event => {
             if (!response.ok || !data.success) {
                 const validationMessage = data.errors ? Object.values(data.errors).flat()[0] : null;
                 throw new Error(validationMessage || data.message || 'Không thể tạo đơn hàng.');
+            }
+            if (shouldRememberOldDebt) {
+                customersLoaded = false;
+                selectedCustomer = null;
+                renderSelectedCustomer();
             }
             document.getElementById('monitorFinishMessage').textContent = data.message;
             document.getElementById('monitorCreatedOrderLink').href = data.order.url;

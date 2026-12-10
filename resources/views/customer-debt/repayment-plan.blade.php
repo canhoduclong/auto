@@ -24,7 +24,8 @@
         </label>
         <label class="col-md-4">
             <span class="form-label">Số tiền thu công nợ mặc định (đ)</span>
-            <input class="form-control" type="number" name="repayment_default" min="0" max="999999999999999" step="1"
+            <input class="form-control" type="text" inputmode="numeric" name="repayment_default"
+                data-debt-money pattern="[0-9]{1,3}(\.[0-9]{3}){0,4}|[0-9]{1,15}"
                 value="{{ old('repayment_default', $repaymentPlan['amount'] ?? '') }}">
         </label>
         <div class="col-12">
@@ -59,3 +60,7 @@
         </table>
     </div>
 </section>
+
+@push('scripts')
+<script src="{{ asset('js/debt-money.js') }}?v={{ filemtime(public_path('js/debt-money.js')) }}"></script>
+@endpush

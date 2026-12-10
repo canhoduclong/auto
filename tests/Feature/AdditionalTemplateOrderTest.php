@@ -33,10 +33,12 @@ class AdditionalTemplateOrderTest extends TestCase
         $user = User::findOrFail(3); $user->setRelation('roles', collect([new Role(['name' => 'sale'])])); auth()->setUser($user);
         $controller = new class extends OrderController {
             public array $receivedItems = [];
+            public array $receivedOrderData = [];
 
             public function __construct() {}
             public function createOrderFromSchedule(array $items, array $orderData, ApprovalService $approvalService): Order {
                 $this->receivedItems = $items;
+                $this->receivedOrderData = $orderData;
                 $order = new Order;
                 $order->forceFill(['code' => 'EXTRA-'.Order::count(), 'status' => 'pending', 'user_id' => $orderData['user_id'], 'customer_id' => $orderData['customer_id'], 'creation_token' => $orderData['creation_token'], 'creation_payload_hash' => $orderData['creation_payload_hash']])->save();
                 return $order;
@@ -86,6 +88,27 @@ class AdditionalTemplateOrderTest extends TestCase
 
             self::assertSame(2.347, app(OrderController::class)->receivedItems[0]['total_weight']);
             self::assertSame(2, app(OrderController::class)->receivedItems[0]['quantity']);
+        });
+    }
+
+    public function test_daily_and_additional_template_orders_forward_the_debt_collection_amount(): void
+    {
+        Model::withoutEvents(function () {
+            $controller = (new \ReflectionClass(TextOrderImportController::class))->newInstanceWithoutConstructor();
+            $request = $this->request();
+            $request->merge(['delivery_date' => '2026-10-29', 'old_debt_amount' => 125000, 'remember_old_debt_default' => true]);
+            $response = $controller->saleConfirm($request, TextOrderDraft::findOrFail(1), app(ApprovalService::class));
+
+            self::assertSame(200, $response->getStatusCode(), $response->getContent());
+            self::assertSame(125000, app(OrderController::class)->receivedOrderData['old_debt_amount']);
+            self::assertTrue(app(OrderController::class)->receivedOrderData['remember_old_debt_default']);
+
+            $request = $this->request();
+            $request->merge(['old_debt_amount' => 0]);
+            $this->confirm($request);
+
+            self::assertSame(0, app(OrderController::class)->receivedOrderData['old_debt_amount']);
+            self::assertFalse(app(OrderController::class)->receivedOrderData['remember_old_debt_default']);
         });
     }
 

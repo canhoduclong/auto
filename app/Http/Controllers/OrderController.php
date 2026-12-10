@@ -22,6 +22,7 @@ use App\Support\ProductVariantSorter;
 use App\Models\Setting;
 use App\Services\ApprovalService;
 use App\Services\CustomerPriorityService;
+use App\Services\OrderOldDebtCollection;
 use App\Services\ShipperAssignmentService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -735,6 +736,8 @@ class OrderController extends Controller
             'vat_percent' => [Rule::requiredIf($request->boolean('charge_vat')), 'nullable', 'numeric', 'gt:0', 'max:100'],
             'collect_customer_shipping_fee' => ['nullable', 'boolean'],
             'customer_shipping_fee' => [Rule::requiredIf($request->boolean('collect_customer_shipping_fee')), 'nullable', 'numeric', 'gt:0', 'max:999999999999.99'],
+            'old_debt_amount' => [Rule::requiredIf($request->boolean('remember_old_debt_default')), 'nullable', 'integer', 'min:0', 'max:999999999999999'],
+            'remember_old_debt_default' => ['nullable', 'boolean'],
             'business_date' => ['nullable', 'date', 'before_or_equal:today'],
             'warehouse_quantity_overrides' => ['nullable', 'array'],
             'warehouse_quantity_overrides.*' => ['required', 'boolean'],
@@ -807,6 +810,8 @@ class OrderController extends Controller
                     'vat_percent' => (float) ($validated['vat_percent'] ?? 0),
                     'collect_customer_shipping_fee' => (bool) ($validated['collect_customer_shipping_fee'] ?? false),
                     'customer_shipping_fee' => (float) ($validated['customer_shipping_fee'] ?? 0),
+                    'old_debt_amount' => isset($validated['old_debt_amount']) ? (int) $validated['old_debt_amount'] : null,
+                    'remember_old_debt_default' => (bool) ($validated['remember_old_debt_default'] ?? false),
                     'created_at' => $businessCreatedAt,
                     'delivery_date' => Carbon::parse($businessDate)->addDay()->toDateString(),
                     'skip_auto_cancel' => $isBusinessDateException,
@@ -2237,6 +2242,12 @@ class OrderController extends Controller
             $order = new Order();
             $order->forceFill($orderInsert);
             $order->save();
+
+            if (array_key_exists('old_debt_amount', $orderData)) {
+                app(OrderOldDebtCollection::class)->recordForNewOrder(
+                    $order, $orderData['old_debt_amount'], $orderData['remember_old_debt_default'] ?? false
+                );
+            }
 
             foreach ($variantsData as $info) {
                 $itemInsert = $this->filterExistingColumns('order_items', [

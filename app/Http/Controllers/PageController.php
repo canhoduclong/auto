@@ -21,6 +21,7 @@ use App\Models\Team;
 use App\Services\OrderService;
 use App\Services\ApprovalService;
 use App\Services\OrderAutoApprovalService;
+use App\Services\OrderOldDebtCollection;
 use App\Models\Order;
 use App\Models\OrderAutoApprovalRule;
 use App\Models\Supplier;
@@ -1493,6 +1494,9 @@ class PageController extends Controller
             'settings' => $this->settings,
             'user' => $user,
             'orders' => $orders,
+            'oldDebtCollections' => $activeTab === 'today' && $viewMode === 'cards'
+                ? app(OrderOldDebtCollection::class)->forOrders($orders->getCollection())
+                : collect(),
             'stats' => $stats,
             'perPage' => $perPage,
             'keyword' => $keyword,
@@ -2529,10 +2533,16 @@ class PageController extends Controller
             'customerStoreUrl' => route('customers.popup.store'),
         ])->render();
 
-        return response()->json([
+        $payload = [
             'html' => $html,
             'total' => $customers->total(),
-        ]);
+        ];
+        if ($mode === 'single' && $scope === 'my_customers' && $request->boolean('include_repayment_defaults')) {
+            $payload['repayment_defaults'] = (object) app(\App\Services\CustomerDebtVouchers::class)
+                ->repaymentDefaults($customers->getCollection()->pluck('id'))->all();
+        }
+
+        return response()->json($payload);
     }
 
     public function myTearmOrders(Request $request)

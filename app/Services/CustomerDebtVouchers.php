@@ -33,7 +33,9 @@ class CustomerDebtVouchers
     public function repaymentDefaults(Collection $customerIds): Collection
     {
         return $this->repaymentPlansForCustomers($customerIds)
-            ->map(fn ($value) => (int) (json_decode($value, true, flags: JSON_THROW_ON_ERROR)['amount'] ?? 0));
+            ->map(fn ($value) => json_decode($value, true, flags: JSON_THROW_ON_ERROR))
+            ->filter()
+            ->map(fn ($plan) => (int) ($plan['amount'] ?? 0));
     }
 
     private function repaymentPlanValue(array $customer): string
@@ -94,6 +96,19 @@ class CustomerDebtVouchers
 
         $plan = ['note' => trim($data['repayment_note'] ?? ''), 'amount' => (int) ($data['repayment_default'] ?? 0)];
         Setting::set($key, json_encode($plan['note'] !== '' || $plan['amount'] > 0 ? $plan : (object) [], JSON_THROW_ON_ERROR));
+    }
+
+    public function rememberRepaymentDefault(int $customerId, int $amount): void
+    {
+        $customer = ['customer_id' => $customerId];
+        $current = $this->repaymentPlanValue($customer);
+        $plan = json_decode($current, true, flags: JSON_THROW_ON_ERROR);
+
+        $this->saveRepaymentPlan($customer, [
+            'revision' => hash('sha256', $current),
+            'repayment_note' => $plan['note'] ?? '',
+            'repayment_default' => $amount,
+        ]);
     }
 
     public function repaymentPlanRevision(array $customer): string

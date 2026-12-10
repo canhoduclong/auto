@@ -64,8 +64,10 @@
 @foreach($orders as $order)
 @php
     $totalQuantity = $order->items->sum(fn ($item) => (float) ($item->packed_quantity ?? $item->quantity));
-    $printSummary = app(\App\Services\WarehousePackedOrderService::class)->summary($order, useActualWeight: true, usePackedQuantity: true);
+    $oldDebtAmount = $oldDebtCollections[$order->id]['amount'] ?? 0;
+    $printSummary = app(\App\Services\WarehousePackedOrderService::class)->deliveryNoteSummary($order, $oldDebtAmount);
     $vatAmount = $printSummary['vat_amount'];
+    $packageCount = $printSummary['package_count'] > 0 ? number_format($printSummary['package_count'], 0, ',', '.') : '—';
     $totalWeight = $order->items->sum(fn ($item) => $item->effective_priced_by_kg ? (float) ($item->actual_weight ?? $item->packed_weight ?? $item->total_weight ?? 0) : 0);
 @endphp
 <section class="sheet">
@@ -101,18 +103,31 @@
     </div>
     <div class="delivery-print-details">
     <table class="items">
-        <thead><tr><th style="width:5%">STT</th><th style="width:10%">Mã hàng</th><th style="width:26%">Tên sản phẩm</th><th style="width:6%">ĐVT</th><th style="width:8%">Số lượng</th><th style="width:12%">Khối lượng giao</th><th style="width:12%">Thực giao</th><th style="width:9%">Đơn giá</th><th style="width:12%">Thành tiền</th></tr></thead>
+        <thead><tr><th style="width:5%">STT</th><th style="width:10%">Mã hàng</th><th style="width:23%">Tên sản phẩm</th><th style="width:6%">ĐVT</th><th style="width:8%">Số lượng</th><th style="width:5%" title="Tổng số bọc đóng tại kho">Bọc</th><th style="width:12%">Khối lượng giao</th><th style="width:10%">Thực giao</th><th style="width:9%">Đơn giá</th><th style="width:12%">Thành tiền</th></tr></thead>
         <tbody>
-        @forelse($order->items as $index => $item)
+        @forelse($order->items as $item)
             @php
                 $product = $item->variant?->product ?: $item->product;
                 $unit = $product?->unit_label ?? 'Cái';
                 $weight = $item->effective_priced_by_kg ? ($item->actual_weight ?? $item->packed_weight ?? $item->total_weight) : null;
                 $amount = round(($item->effective_priced_by_kg ? ($item->export_actual_weight ?? $item->display_total_value) : (float) ($item->packed_quantity ?? $item->quantity)) * (float) $item->price, 2);
             @endphp
-            <tr><td class="center">{{ $index + 1 }}</td><td class="center">{{ $item->variant?->sku ?? '—' }}</td><td><strong>{{ $product?->name ?? $item->imported_name ?? '—' }}</strong>@if(filled($item->variant?->name)) - {{ $item->variant->name }}@endif</td><td class="center">{{ $unit }}</td><td class="center">{{ number_format((float) ($item->packed_quantity ?? $item->quantity), 0, ',', '.') }}</td><td class="center">{{ $weight !== null ? format_kg((float) $weight) : '—' }}</td><td></td><td class="center">{{ number_format((float) $item->price, 0, ',', '.') }}đ</td><td class="right">{{ number_format($amount, 0, ',', '.') }}đ</td></tr>
+            <tr>
+                <td class="center">{{ $loop->iteration }}</td>
+                <td class="center">{{ $item->variant?->sku ?? '—' }}</td>
+                <td><strong>{{ $product?->name ?? $item->imported_name ?? '—' }}</strong>@if(filled($item->variant?->name)) - {{ $item->variant->name }}@endif</td>
+                <td class="center">{{ $unit }}</td>
+                <td class="center">{{ number_format((float) ($item->packed_quantity ?? $item->quantity), 0, ',', '.') }}</td>
+                @if($loop->first)
+                    <td class="center" rowspan="{{ $loop->count }}">{{ $packageCount }}</td>
+                @endif
+                <td class="center">{{ $weight !== null ? format_kg((float) $weight) : '—' }}</td>
+                <td></td>
+                <td class="center">{{ number_format((float) $item->price, 0, ',', '.') }}đ</td>
+                <td class="right">{{ number_format($amount, 0, ',', '.') }}đ</td>
+            </tr>
         @empty
-            <tr><td colspan="9" class="center">Không có hàng hóa.</td></tr>
+            <tr><td colspan="10" class="center">Không có hàng hóa.</td></tr>
         @endforelse
         </tbody>
     </table>
@@ -131,15 +146,17 @@
         @if($printSummary['goods_after_discount'] == 0)<tr><td colspan="2">Toàn bộ giá trị hàng</td></tr>@endif
         <tr><td>Tiền hàng sau chiết khấu</td><td>{{ number_format($printSummary['goods_after_discount'], 0, ',', '.') }}đ</td></tr>
         @endif
-        <tr><td>Phí ship</td><td>{{ number_format((float) $printSummary['shipping_fee'], 0, ',', '.') }}đ</td></tr>
-        <tr><td>VAT{{ $order->charge_vat && (float) $order->vat_percent > 0 ? ' ('.number_format((float) $order->vat_percent, 0, ',', '.').'%)' : '' }}</td><td>{{ number_format((float) $vatAmount, 0, ',', '.') }}đ</td></tr>
+        @if($printSummary['shipping_fee'] > 0)
+            <tr><td>Phí ship</td><td>{{ number_format((float) $printSummary['shipping_fee'], 0, ',', '.') }}đ</td></tr>
+        @endif
+        @if($oldDebtAmount > 0)
+            <tr><td><strong>Thu tiền công nợ</strong></td><td>{{ number_format($oldDebtAmount, 0, ',', '.') }}đ</td></tr>
+        @endif
+        <tr><td>VAT{{ $printSummary['vat_percent'] > 0 ? ' ('.number_format($printSummary['vat_percent'], 0, ',', '.').'%)' : '' }}</td><td>{{ number_format((float) $vatAmount, 0, ',', '.') }}đ</td></tr>
         @if((float) $printSummary['foam_box_fee'] > 0)
         <tr><td>Phí thùng xốp</td><td>{{ number_format((float) $printSummary['foam_box_fee'], 0, ',', '.') }}đ</td></tr>
         @endif
-        <tr><td>Tổng thanh toán</td><td>{{ number_format((float) $printSummary['total'], 0, ',', '.') }}đ</td></tr>
-        @if(($oldDebtCollections[$order->id]['amount'] ?? 0) > 0)
-            <tr><td><strong>Thu công nợ cũ</strong></td><td><strong>{{ number_format($oldDebtCollections[$order->id]['amount'], 0, ',', '.') }}đ</strong></td></tr>
-        @endif
+        <tr><td>Tổng thanh toán</td><td>{{ number_format($printSummary['total_payable'], 0, ',', '.') }}đ</td></tr>
     </table>
     </div>
     </div>

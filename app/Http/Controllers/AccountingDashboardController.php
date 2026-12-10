@@ -22,6 +22,7 @@ use App\Services\ApprovalService;
 use App\Services\CompletedSalesJournalService;
 use App\Services\GoogleSheetsJournalService;
 use App\Services\SupplierDebtService;
+use App\Services\WarehousePackedOrderService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -2916,8 +2917,8 @@ class AccountingDashboardController extends Controller
             'user:id,name',
             'shipper:id,name',
             'warehouse:id,name',
-            'items.product:id,name,unit',
-            'items.variant:id,name,sku,size',
+            'items.product',
+            'items.variant.product',
             'items.variant.priceRules' => fn ($query) => $query
                 ->select('id', 'product_variant_id', 'price', 'start_date', 'end_date')
                 ->orderByRaw('CASE WHEN price > 0 THEN 0 ELSE 1 END')
@@ -3053,6 +3054,7 @@ class AccountingDashboardController extends Controller
         );
         $chargeAmounts = \App\Support\AccountingChargeAmounts::forOrder($order, $hasPackingRecord);
         $currentOrderTotal = $chargeAmounts['total'] ?? null;
+        $oldDebtCollection = app(OrderOldDebtCollection::class)->forOrders(collect([$order]))[$order->id];
 
         return response()->json([
             'order' => [
@@ -3124,7 +3126,8 @@ class AccountingDashboardController extends Controller
                 'note' => $deliveryHistory?->note ?? $order->shipper_note,
                 'recorded_weight' => $this->recordedItemWeight($reconciliationItems, 'delivered_weight'),
             ],
-            'old_debt_collection' => app(OrderOldDebtCollection::class)->forOrders(collect([$order]))[$order->id],
+            'old_debt_collection' => $oldDebtCollection,
+            'delivery_note' => app(WarehousePackedOrderService::class)->deliveryNoteSummary($order, $oldDebtCollection['amount']),
             'payment' => [
                 'total_due' => $recognizedRevenue,
                 'internal_shipping_cost' => $this->internalShippingCostForOrder($order),

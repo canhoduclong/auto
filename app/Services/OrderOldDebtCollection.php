@@ -12,6 +12,24 @@ class OrderOldDebtCollection
 {
     public function __construct(private CustomerDebtVouchers $vouchers) {}
 
+    public function recordForNewOrder(Order $order, ?int $amount, bool $rememberDefault = false): void
+    {
+        $amount ??= $this->vouchers->repaymentDefaults(collect([$order->customer_id]))->get($order->customer_id);
+        if ($amount === null) {
+            return;
+        }
+
+        DB::table('order_old_debt_collections')->insert([
+            'order_id' => $order->id,
+            'customer_id' => $order->customer_id,
+            'amount' => $amount,
+        ]);
+
+        if ($rememberDefault) {
+            $this->vouchers->rememberRepaymentDefault((int) $order->customer_id, $amount);
+        }
+    }
+
     public function forOrders(Collection $orders): Collection
     {
         if ($orders->isEmpty()) {

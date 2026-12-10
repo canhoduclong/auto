@@ -6,6 +6,18 @@ use App\Models\Order;
 
 class WarehousePackedOrderService
 {
+    public function deliveryNoteSummary(Order $order, int $oldDebtAmount): array
+    {
+        $summary = $this->summary($order, useActualWeight: true, usePackedQuantity: true);
+
+        return $summary + [
+            'old_debt_amount' => $oldDebtAmount,
+            'package_count' => $order->package_count,
+            'vat_percent' => $order->charge_vat ? (float) $order->vat_percent : 0,
+            'total_payable' => round($summary['total'] + $oldDebtAmount, 2),
+        ];
+    }
+
     public function summary(Order $order, bool $useActualWeight = false, bool $usePackedQuantity = false): array
     {
         $order->loadMissing('items.variant.product');

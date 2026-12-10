@@ -2,10 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\AccountingDashboardController;
 use App\Http\Controllers\CustomerDebtMonitorController;
+use App\Models\Order;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\CustomerDebtSheetService;
+use App\Services\CustomerDebtVouchers;
+use App\Services\OrderOldDebtCollection;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -1207,6 +1211,92 @@ class CustomerDebtMonitorTest extends TestCase
         $updated = $controller->index($this->request($query, 'accountant'), $updatedSheet)->getData()['voucherRegister']['latest'];
         self::assertSame(0, $updated['remaining']);
         self::assertSame('paid', $updated['status']);
+    }
+
+    public function test_accounting_approves_the_order_old_debt_amount_instead_of_the_current_default(): void
+    {
+        Schema::create('order_old_debt_collections', function (Blueprint $table) {
+            $table->temporary();
+            $table->unsignedBigInteger('order_id')->primary();
+            $table->unsignedBigInteger('customer_id');
+            $table->unsignedBigInteger('amount');
+            $table->unsignedBigInteger('approved_by')->nullable();
+            $table->timestamp('approved_at')->nullable();
+        });
+        $this->tables[] = 'order_old_debt_collections';
+
+        Schema::table('orders', function (Blueprint $table) {
+            $table->string('status')->nullable();
+        });
+        Schema::create('order_histories', function (Blueprint $table) {
+            $table->temporary();
+            $table->id();
+            $table->unsignedBigInteger('order_id');
+            $table->unsignedBigInteger('user_id');
+            foreach (['action', 'role', 'status_before', 'status_after', 'note', 'source'] as $column) {
+                $table->string($column);
+            }
+            $table->timestamps();
+        });
+        $this->tables[] = 'order_histories';
+
+        $vouchers = app(CustomerDebtVouchers::class);
+        $customer = ['customer_id' => 1];
+        $vouchers->saveRepaymentPlan($customer, [
+            'revision' => $vouchers->repaymentPlanRevision($customer),
+            'repayment_default' => 200,
+            'repayment_note' => 'Thu cùng tiền hàng',
+        ]);
+
+        $collections = app(OrderOldDebtCollection::class);
+        $createOrder = function (int $customerId, ?int $amount, bool $rememberDefault = false) use ($collections) {
+            $id = DB::table('orders')->insertGetId([
+                'customer_id' => $customerId,
+                'status' => Order::STATUS_DELIVERED,
+                'delivery_date' => '2026-12-10',
+            ]);
+            $order = Order::findOrFail($id);
+            $collections->recordForNewOrder($order, $amount, $rememberDefault);
+
+            return $order;
+        };
+        $orders = collect([
+            $createOrder(1, null),
+            $createOrder(1, 150),
+            $createOrder(1, 0),
+            $createOrder(2, 125000),
+            $createOrder(2, null),
+        ]);
+
+        self::assertSame([200, 150, 0, 125000, 0], $collections->forOrders($orders)->pluck('amount')->all());
+        self::assertSame([true, true, false, true, false], $collections->forOrders($orders)->pluck('can_approve')->all());
+        self::assertSame(200, $vouchers->repaymentPlan($customer)['amount']);
+        self::assertSame([], $vouchers->repaymentPlan(['customer_id' => 2]));
+
+        $createOrder(1, 300, true);
+        $createOrder(2, 125000, true);
+        self::assertSame(['note' => 'Thu cùng tiền hàng', 'amount' => 300], $vouchers->repaymentPlan($customer));
+        self::assertSame(125000, $vouchers->repaymentPlan(['customer_id' => 2])['amount']);
+        self::assertSame([300, 125000], $collections->forOrders(collect([
+            $createOrder(1, null),
+            $createOrder(2, null),
+        ]))->pluck('amount')->all());
+
+        $order = $orders[1];
+        $accounting = new AccountingDashboardController;
+        try {
+            $accounting->approveOldDebtCollection($this->request(['amount' => 300], 'accountant'), $order, $collections);
+            self::fail('Accounting accepted the current default instead of the order amount.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            self::assertArrayHasKey('amount', $exception->errors());
+        }
+
+        $approved = $accounting->approveOldDebtCollection(
+            $this->request(['amount' => 150], 'accountant'), $order, $collections
+        )->getData(true)['old_debt_collection'];
+        self::assertSame(150, $approved['amount']);
+        self::assertTrue($approved['approved']);
+        self::assertSame($approved, $collections->forOrders(collect([$order]))->get($order->id));
     }
 
     public function test_repayment_plan_defaults_and_history_for_both_voucher_types(): void

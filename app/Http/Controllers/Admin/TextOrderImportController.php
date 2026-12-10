@@ -17,6 +17,7 @@ use App\Models\TruckStation;
 use App\Models\User;
 use App\Services\ApprovalService;
 use App\Services\CustomerPriorityService;
+use App\Services\CustomerDebtVouchers;
 use App\Services\ZaloOrderTextParser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -327,13 +328,16 @@ class TextOrderImportController extends Controller
             ->get(['id', 'brand_id', 'name', 'address', 'phone']);
 
         $saleMode = $saleId !== null;
+        $repaymentDefaults = $saleMode
+            ? app(CustomerDebtVouchers::class)->repaymentDefaults($drafts->getCollection()->pluck('customer_id')->filter()->unique())
+            : collect();
         $pageTitle = $saleMode ? 'Đơn nháp' : 'Nhập đơn text';
         $actionBaseUrl = $saleMode ? url('my-order-drafts') : url('admin/text-order-import');
         $parseRoute = $saleMode ? null : route('admin.text-order-import.parse');
         $viewName = $saleMode ? 'site.my-draft-orders' : 'admin.text-order-import.index';
 
         return view($viewName, compact(
-            'drafts', 'sales', 'variants', 'truckStations', 'saleMode', 'pageTitle', 'actionBaseUrl', 'parseRoute', 'settings', 'sortBy', 'sortDir', 'customerSearch', 'perPage', 'selectedDraftDate', 'draftCustomers', 'selectedDraftCustomerId'
+            'drafts', 'sales', 'variants', 'truckStations', 'saleMode', 'pageTitle', 'actionBaseUrl', 'parseRoute', 'settings', 'sortBy', 'sortDir', 'customerSearch', 'perPage', 'selectedDraftDate', 'draftCustomers', 'selectedDraftCustomerId', 'repaymentDefaults'
         ));
     }
 
@@ -794,6 +798,17 @@ class TextOrderImportController extends Controller
             'Đơn nháp này đã được xác nhận.'
         );
 
+        $collectionData = [];
+        if ($draft->draft_scope === TextOrderDraft::SCOPE_SALE_PRIVATE) {
+            $collection = $request->validate([
+                'old_debt_amount' => [Rule::requiredIf($request->boolean('remember_old_debt_default')), 'nullable', 'integer', 'min:0', 'max:999999999999999'],
+                'remember_old_debt_default' => ['nullable', 'boolean'],
+            ]);
+            $amount = $collection['old_debt_amount'] ?? null;
+            $collectionData['old_debt_amount'] = $amount === null ? null : (int) $amount;
+            $collectionData['remember_old_debt_default'] = (bool) ($collection['remember_old_debt_default'] ?? false);
+        }
+
         $draftData = $this->validatedDraftData($request);
         $deliveryDate = Carbon::parse(
             $draftData['delivery_date'] ?? $draft->delivery_date?->toDateString() ?? $this->today()
@@ -839,7 +854,7 @@ class TextOrderImportController extends Controller
             ]);
         }
 
-        return DB::transaction(function () use ($draft, $customer, $draftItems, $truckStation, $approvalService, $deliveryDate, $additionalContext) {
+        return DB::transaction(function () use ($draft, $customer, $draftItems, $truckStation, $approvalService, $deliveryDate, $additionalContext, $collectionData) {
             $draft = TextOrderDraft::query()->lockForUpdate()->findOrFail($draft->id);
             $schedule = null;
             if ($additionalContext && !OrderSchedule::where('text_order_draft_id', $draft->id)->whereDate('schedule_date', $deliveryDate)->withActiveGeneratedOrder()->exists()) {
@@ -887,6 +902,7 @@ class TextOrderImportController extends Controller
                     'total_weight' => $item['total_weight'] ?? null,
                 ])->all(),
                 [
+                    ...$collectionData,
                     'creation_token' => $additionalContext['creation_token'] ?? null,
                     'creation_payload_hash' => $additionalContext['creation_payload_hash'] ?? null,
                     'customer_id' => $customer->id,

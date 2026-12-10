@@ -186,6 +186,18 @@
     .js-draft-packing-option .form-check-input { position: absolute; opacity: 0; pointer-events: none; }
     .js-draft-packing-option:has(.form-check-input:checked) { border-color: #6ee7b7; background: #ecfdf5; }
     .js-draft-packing-option:has(.form-check-input:disabled) { cursor: default; }
+    .draft-old-debt:not([hidden]) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 9px;
+        padding: 10px 3px 32px;
+    }
+    .draft-old-debt label { margin: 0 5px 0 0; color: #64748b; font-size: .75rem; font-weight: 700; }
+    .draft-old-debt .input-group { width: 240px; min-width: 0; flex: 0 1 240px; }
+    .draft-old-debt .js-remove-draft-old-debt { width: 32px; height: 31px; flex: 0 0 32px; padding: 0; }
+    .draft-old-debt .draft-remember-old-debt { flex-basis: 100%; margin: 0; text-align: right; cursor: pointer; }
     .draft-edit-footer-actions { align-items: center; }
     .draft-edit-footer-actions .btn { white-space: nowrap; }
     .draft-edit-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 4px 0; border-top: 1px solid #dce6f1; }
@@ -670,6 +682,28 @@
                                         </div>
                                     </div>
                                 </details>
+                                @endif
+                                <div class="draft-old-debt js-draft-old-debt" hidden>
+                                    <label for="draftOldDebt{{ $draft->id }}">Thu tiền công nợ</label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" inputmode="numeric" id="draftOldDebt{{ $draft->id }}" name="old_debt_amount"
+                                               class="form-control" data-debt-money pattern="[0-9]{1,3}(\.[0-9]{3}){0,4}" required disabled
+                                               data-repayment-default="{{ $repaymentDefaults->get($draft->customer_id) }}">
+                                        <span class="input-group-text">đ</span>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline-danger js-remove-draft-old-debt"
+                                            aria-label="Bỏ thu công nợ cho đơn này" title="Bỏ thu công nợ cho đơn này">×</button>
+                                    <label class="draft-remember-old-debt">
+                                        <input type="checkbox" name="remember_old_debt_default" class="form-check-input me-1">
+                                        Ghi nhớ mặc định cho các đơn sau
+                                    </label>
+                                </div>
+                                <div class="draft-old-debt js-draft-old-debt-actions" hidden>
+                                    <button type="button" class="btn btn-sm btn-outline-success js-add-draft-old-debt">
+                                        <i class="bi bi-plus-circle me-1" aria-hidden="true"></i>Thu tiền công nợ
+                                    </button>
+                                </div>
+                                @if(!$hasOrderForSelectedDate)
                                     <div class="draft-edit-footer">
                                         <div class="draft-edit-footer-actions">
                                             <button type="button" class="btn btn-sm btn-outline-success js-draft-discount-toggle">Chiết khấu</button>
@@ -840,6 +874,7 @@
 @push('scripts')
 @once
 <script src="{{ asset('js/order-discount-money.js') }}?v={{ filemtime(public_path('js/order-discount-money.js')) }}"></script>
+<script src="{{ asset('js/debt-money.js') }}?v={{ filemtime(public_path('js/debt-money.js')) }}"></script>
 @endonce
 <script src="{{ asset('js/order-unit-price.js') }}?v={{ filemtime(public_path('js/order-unit-price.js')) }}"></script>
 <script>
@@ -1076,6 +1111,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const target = new URL(customerEndpoint, window.location.origin);
         target.searchParams.set('mode', 'single');
         target.searchParams.set('scope', 'my_customers');
+        target.searchParams.set('include_repayment_defaults', '1');
         target.searchParams.set('q', editor.querySelector('.draft-customer-search').value.trim());
         target.searchParams.set('per_page', '15');
         target.searchParams.set('page', String(page));
@@ -1087,6 +1123,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const data = await response.json();
             if (!response.ok || !data.html) throw new Error('Không thể tải danh sách khách hàng.');
             results.innerHTML = data.html;
+            results.querySelectorAll('.select-customer-btn').forEach(button => {
+                button.dataset.repaymentDefault = data.repayment_defaults?.[button.dataset.customerId] ?? '';
+            });
         } catch (error) {
             results.innerHTML = `<div class="alert alert-danger py-2 mb-0">${escapeHtml(error.message)}</div>`;
         }
@@ -1176,6 +1215,14 @@ document.addEventListener('DOMContentLoaded', () => {
             throw new Error('Kiểm tra khối lượng (kg) của dòng sản phẩm.');
         }
         const data = rowData(card);
+        if (suffix === '/confirm' || suffix === '/confirm-additional') {
+            const oldDebt = card.querySelector('[name="old_debt_amount"]');
+            if (!oldDebt.disabled) {
+                if (!oldDebt.reportValidity()) throw new Error('Kiểm tra số tiền thu công nợ.');
+                data.old_debt_amount = window.DebtMoney.parse(oldDebt.value);
+                data.remember_old_debt_default = card.querySelector('[name="remember_old_debt_default"]').checked;
+            }
+        }
         if (suffix === '/confirm-additional') {
             card.dataset.additionalToken ||= crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (Number(c) ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> Number(c) / 4).toString(16));
             data.creation_token = card.dataset.additionalToken;
@@ -1188,6 +1235,15 @@ document.addEventListener('DOMContentLoaded', () => {
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.message || Object.values(payload.errors || {}).flat()[0] || 'Không thể thực hiện thao tác.');
         return payload;
+    };
+    const syncDraftOldDebt = (editor, confirming) => {
+        const input = editor.querySelector('[name="old_debt_amount"]');
+        const amount = input.dataset.repaymentDefault;
+        input.disabled = !confirming || amount === '';
+        input.value = input.disabled ? '' : window.DebtMoney.format(amount);
+        editor.querySelector('[name="remember_old_debt_default"]').checked = false;
+        editor.querySelector('.js-draft-old-debt').hidden = input.disabled;
+        editor.querySelector('.js-draft-old-debt-actions').hidden = !confirming || !input.disabled;
     };
     const setDraftConfirmationReview = (card, enabled) => {
         if (!card) return;
@@ -1202,6 +1258,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (cancelButton) cancelButton.hidden = !enabled;
         const additionalNote = editor?.querySelector('[data-additional-order-note]');
         if (additionalNote) additionalNote.hidden = !enabled || card.dataset.additionalOrder !== '1';
+        if (editor) syncDraftOldDebt(editor, enabled);
     };
     const openDraftConfirmationReview = (card, additional = false) => {
         if (!card) return;
@@ -1303,6 +1360,27 @@ document.addEventListener('DOMContentLoaded', () => {
             activeTruckEditor.querySelector('[name="truck_brand_name"]')?.focus();
             return;
         }
+        const addOldDebtButton = event.target.closest('.js-add-draft-old-debt');
+        if (addOldDebtButton) {
+            const editor = addOldDebtButton.closest('.draft-template-editor');
+            const input = editor.querySelector('[name="old_debt_amount"]');
+            input.disabled = false;
+            input.value = window.DebtMoney.format(input.dataset.repaymentDefault);
+            editor.querySelector('.js-draft-old-debt').hidden = false;
+            addOldDebtButton.closest('.js-draft-old-debt-actions').hidden = true;
+            input.focus();
+            return;
+        }
+        const removeOldDebtButton = event.target.closest('.js-remove-draft-old-debt');
+        if (removeOldDebtButton) {
+            const editor = removeOldDebtButton.closest('.draft-template-editor');
+            editor.querySelector('[name="old_debt_amount"]').value = '0';
+            editor.querySelector('[name="remember_old_debt_default"]').checked = false;
+            removeOldDebtButton.closest('.js-draft-old-debt').hidden = true;
+            editor.querySelector('.js-draft-old-debt-actions').hidden = false;
+            editor.querySelector('.js-add-draft-old-debt').focus();
+            return;
+        }
         const additionalButton = event.target.closest('.js-additional-draft-order');
         if (additionalButton) {
             const card = additionalButton.closest('[data-draft-card]');
@@ -1397,11 +1475,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const customerButton = event.target.closest('.draft-customer-results .select-customer-btn');
         if (customerButton) {
             const editor = customerButton.closest('.draft-template-editor');
-            editor.querySelector('[name="customer_id"]').value = customerButton.dataset.customerId || '';
+            const card = editor.closest('[data-draft-card]');
+            const customerId = editor.querySelector('[name="customer_id"]');
+            const oldDebt = editor.querySelector('[name="old_debt_amount"]');
+            const defaultAmount = customerButton.dataset.repaymentDefault || '';
+            if (customerId.value !== customerButton.dataset.customerId || oldDebt.dataset.repaymentDefault !== defaultAmount) {
+                oldDebt.dataset.repaymentDefault = defaultAmount;
+                syncDraftOldDebt(editor, card.dataset.confirming === '1');
+            }
+            customerId.value = customerButton.dataset.customerId || '';
             editor.querySelector('[name="customer_name"]').value = customerButton.dataset.customerName || '';
             editor.querySelector('[name="phone"]').value = customerButton.dataset.customerPhone || '';
             editor.querySelector('[name="address"]').value = customerButton.dataset.customerAddress || '';
-            const card = editor.closest('[data-draft-card]');
             card.querySelector('.draft-template-name').textContent = customerButton.dataset.customerName || 'Chưa chọn khách hàng';
             const selectedCustomer = editor.querySelector('.draft-selected-customer');
             if (selectedCustomer) selectedCustomer.textContent = [customerButton.dataset.customerName, customerButton.dataset.customerPhone].filter(Boolean).join(' · ');

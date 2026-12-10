@@ -510,7 +510,7 @@
                                 @endif
                                 @if(($oldDebt['amount'] ?? 0) > 0)
                                     <div class="small fw-normal">
-                                        Thu công nợ cũ: <strong>{{ $money($oldDebt['amount']) }}</strong>
+                                        Thu tiền công nợ: <strong>{{ $money($oldDebt['amount']) }}</strong>
                                         <span class="badge js-old-debt-status {{ $oldDebt['approved'] ? 'text-bg-success' : 'text-bg-warning' }}">{{ $oldDebt['approved'] ? 'Đã duyệt' : 'Chờ duyệt' }}</span>
                                     </div>
                                 @endif
@@ -829,9 +829,29 @@ document.addEventListener('DOMContentLoaded', function () {
             </form>`;
 
         const oldDebt = data.old_debt_collection;
+        const deliveryNote = data.delivery_note;
+        const deliveryNoteRows = [
+            ['Bọc', Number(deliveryNote.package_count) > 0 ? Number(deliveryNote.package_count).toLocaleString('vi-VN') : '—'],
+            ['Tiền hàng sau chiết khấu', money(deliveryNote.goods_after_discount)],
+        ];
+        if (Number(deliveryNote.shipping_fee) > 0) {
+            deliveryNoteRows.push(['Phí ship', money(deliveryNote.shipping_fee)]);
+        }
+        if (Number(deliveryNote.old_debt_amount) > 0) {
+            deliveryNoteRows.push(['Thu tiền công nợ', money(deliveryNote.old_debt_amount)]);
+        }
+        const deliveryVatPercent = Number(deliveryNote.vat_percent);
+        const deliveryVatLabel = deliveryVatPercent > 0
+            ? `VAT (${deliveryVatPercent.toLocaleString('vi-VN', {maximumFractionDigits: 0})}%)`
+            : 'VAT';
+        deliveryNoteRows.push([deliveryVatLabel, money(deliveryNote.vat_amount)]);
+        if (Number(deliveryNote.foam_box_fee) > 0) {
+            deliveryNoteRows.push(['Phí thùng xốp', money(deliveryNote.foam_box_fee)]);
+        }
+        deliveryNoteRows.push(['Tổng thanh toán', `<strong>${money(deliveryNote.total_payable)}</strong>`]);
         const oldDebtSection = Number(oldDebt?.amount) > 0 ? `
             <div class="border rounded p-2 mt-2">
-                <strong>Thu công nợ cũ</strong> · ${money(oldDebt.amount)}
+                <strong>Thu tiền công nợ</strong> · ${money(oldDebt.amount)}
                 ${oldDebt.approved ? `<span class="badge text-bg-success">Đã duyệt</span>
                     <span class="small text-muted">${esc(oldDebt.approved_at)}</span>` : ''}
                 ${oldDebt.can_approve ? `<form class="mt-2 js-old-debt-approve">
@@ -928,12 +948,13 @@ document.addEventListener('DOMContentLoaded', function () {
                         <div class="recon-detail-title">Thông tin thanh toán</div>
                         <div class="recon-info-grid">
                             ${infoCard('Đối soát thu tiền', [
-                                ['Tổng phải thu theo đối soát', chargeMoney(order.missing_billable_weight ? null : data.payment?.total_due)],
+                                ['Phải thu của đơn hàng', chargeMoney(order.missing_billable_weight ? null : data.payment?.total_due)],
                                 ['Kế toán ghi nhận', money(data.payment?.accounting_paid_amount)],
                                 ['Shipper đã thu', money(data.payment?.shipper_collected_amount)],
                                 ['Đã thu hiệu lực', `<span class="text-success">${money(data.payment?.paid_amount)}</span>`],
                                 ['Còn thiếu', `<span class="${Number(data.payment?.amount_due || 0) > 0 ? 'text-danger' : 'text-success'}">${chargeMoney(order.missing_billable_weight ? null : data.payment?.amount_due)}</span>`],
                             ])}
+                            ${infoCard('Theo phiếu giao hàng', deliveryNoteRows)}
                             ${infoCard('Xác nhận thanh toán', [
                                 ['Phương thức', esc(data.payment?.method)],
                                 ['Thời gian', esc(data.payment?.paid_at)],
