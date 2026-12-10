@@ -150,7 +150,7 @@
             <tr><td>Phí ship</td><td>{{ number_format((float) $printSummary['shipping_fee'], 0, ',', '.') }}đ</td></tr>
         @endif
         @if($oldDebtAmount > 0)
-            <tr><td><strong>Thu tiền công nợ</strong></td><td>{{ number_format($oldDebtAmount, 0, ',', '.') }}đ</td></tr>
+            <tr><td><strong>Thu tiền cũ</strong></td><td>{{ number_format($oldDebtAmount, 0, ',', '.') }}đ</td></tr>
         @endif
         <tr><td>VAT{{ $printSummary['vat_percent'] > 0 ? ' ('.number_format($printSummary['vat_percent'], 0, ',', '.').'%)' : '' }}</td><td>{{ number_format((float) $vatAmount, 0, ',', '.') }}đ</td></tr>
         @if((float) $printSummary['foam_box_fee'] > 0)
