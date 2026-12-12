@@ -124,6 +124,7 @@ class DraftOrderAutomationService
                     'created_at' => Carbon::parse($scheduledDate, 'Asia/Bangkok')
                         ->setTimeFrom(Carbon::now('Asia/Bangkok')),
                     'delivery_time' => $draft->delivery_time,
+                    'delivery_time_note' => $customer->delivery_time_note,
                     'use_truck_station' => (bool) $draft->use_truck_station,
                     'truck_station_id' => $truckStation?->id,
                     'truck_station_name' => $draft->truck_station_name ?: $truckStation?->name,

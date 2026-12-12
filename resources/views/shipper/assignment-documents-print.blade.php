@@ -29,6 +29,7 @@
         .info .info-row-end { border-right:0; }
         .info .info-last-row { border-bottom:0; }
         .info .info-note { grid-column:span 2; }
+        .info .info-delivery-note { grid-column:1 / -1; white-space:pre-line; }
         .info .info-address { font-size:9.5px; }
         .info-driver-phone { white-space:nowrap; }
         .label { font-weight:700; }
@@ -80,6 +81,8 @@
     $vatAmount = $printSummary['vat_amount'];
     $packageCount = $printSummary['package_count'] > 0 ? number_format($printSummary['package_count'], 0, ',', '.') : '—';
     $totalWeight = $order->items->sum(fn ($item) => $item->effective_priced_by_kg ? (float) ($item->actual_weight ?? $item->packed_weight ?? $item->total_weight ?? 0) : 0);
+    $hasDeliveryNote = filled($order->delivery_time_note);
+    $lastContactRow = ($hideOrderNote ?? false) && !$hasDeliveryNote;
 @endphp
 <section class="sheet">
     <div class="company">
@@ -106,18 +109,21 @@
         <div><span class="label">Khách hàng:</span> {{ $order->recipient_name ?: $order->customer?->name ?: '—' }}</div>
         <div><span class="label">Mã đơn:</span> {{ $order->code ?: '#'.$order->id }}</div>
         <div class="info-row-end"><span class="label">Người lập:</span> {{ $order->user?->name ?? auth()->user()?->name ?? '—' }}</div>
-        <div @class(['info-address', 'info-last-row' => $hideOrderNote ?? false])><span class="label">Địa chỉ giao:</span> {{ $order->recipient_address ?: $order->customer?->address ?: '—' }}</div>
-        <div @class(['info-last-row' => $hideOrderNote ?? false])><span class="label">Điện thoại:</span> {{ $order->recipient_phone ?: $order->customer?->phone ?: '—' }}</div>
-        <div @class(['info-row-end', 'info-last-row' => $hideOrderNote ?? false])>
+        <div @class(['info-address', 'info-last-row' => $lastContactRow])><span class="label">Địa chỉ giao:</span> {{ $order->recipient_address ?: $order->customer?->address ?: '—' }}</div>
+        <div @class(['info-last-row' => $lastContactRow])><span class="label">Điện thoại:</span> {{ $order->recipient_phone ?: $order->customer?->phone ?: '—' }}</div>
+        <div @class(['info-row-end', 'info-last-row' => $lastContactRow])>
             <span class="label">Tài xế:</span> {{ $order->shipper?->name ?? '—' }}
             @if($hideOrderNote ?? false)
                 <span class="info-driver-phone">- {{ $order->shipper?->phone ?: '—' }}</span>
             @endif
         </div>
         @unless($hideOrderNote ?? false)
-            <div class="info-note info-last-row"><span class="label">Ghi chú:</span> {{ $order->note ?: '—' }}</div>
-            <div class="info-row-end info-last-row"><span class="label">SĐT tài xế:</span> {{ $order->shipper?->phone ?? '—' }}</div>
+            <div @class(['info-note', 'info-last-row' => !$hasDeliveryNote])><span class="label">Ghi chú:</span> {{ $order->note ?: '—' }}</div>
+            <div @class(['info-row-end', 'info-last-row' => !$hasDeliveryNote])><span class="label">SĐT tài xế:</span> {{ $order->shipper?->phone ?? '—' }}</div>
         @endunless
+        @if($hasDeliveryNote)
+            <div class="info-delivery-note info-row-end info-last-row"><span class="label">Ghi chú giao hàng:</span> {{ $order->delivery_time_note }}</div>
+        @endif
     </div>
     <div class="delivery-print-details">
     <table class="items">

@@ -278,7 +278,7 @@ class TextOrderImportController extends Controller
         $draftQuery = TextOrderDraft::query()
             ->with([
                 'sale:id,name,zalo_name',
-                'customer:id,name,phone',
+                'customer:id,name,phone,delivery_time_note',
                 'truckBrand:id,name',
                 'truckStation:id,name,address,phone,brand_id',
                 'truckStation.brand:id,name',
@@ -799,7 +799,9 @@ class TextOrderImportController extends Controller
         );
 
         $collectionData = [];
+        $deliveryNoteData = [];
         if ($draft->draft_scope === TextOrderDraft::SCOPE_SALE_PRIVATE) {
+            $deliveryNoteData = $request->validate(['delivery_time_note' => ['nullable', 'string', 'max:1000']]);
             $collection = $request->validate([
                 'old_debt_amount' => [Rule::requiredIf($request->boolean('remember_old_debt_default')), 'nullable', 'integer', 'min:0', 'max:999999999999999'],
                 'remember_old_debt_default' => ['nullable', 'boolean'],
@@ -854,7 +856,7 @@ class TextOrderImportController extends Controller
             ]);
         }
 
-        return DB::transaction(function () use ($draft, $customer, $draftItems, $truckStation, $approvalService, $deliveryDate, $additionalContext, $collectionData) {
+        return DB::transaction(function () use ($draft, $customer, $draftItems, $truckStation, $approvalService, $deliveryDate, $additionalContext, $collectionData, $deliveryNoteData) {
             $draft = TextOrderDraft::query()->lockForUpdate()->findOrFail($draft->id);
             $schedule = null;
             if ($additionalContext && !OrderSchedule::where('text_order_draft_id', $draft->id)->whereDate('schedule_date', $deliveryDate)->withActiveGeneratedOrder()->exists()) {
@@ -927,6 +929,9 @@ class TextOrderImportController extends Controller
                     'created_at' => $businessCreatedAt,
                     'skip_auto_cancel' => Order::isNonCurrentBusinessDate($businessCreatedAt),
                     'delivery_time' => $draft->delivery_time,
+                    'delivery_time_note' => array_key_exists('delivery_time_note', $deliveryNoteData)
+                        ? $deliveryNoteData['delivery_time_note'] : $customer->delivery_time_note,
+                    'remember_delivery_time_note' => array_key_exists('delivery_time_note', $deliveryNoteData),
                     'use_truck_station' => (bool) $draft->use_truck_station,
                     'truck_station_id' => $truckStation?->id,
                     'truck_station_name' => $draft->truck_station_name ?: $truckStation?->name,

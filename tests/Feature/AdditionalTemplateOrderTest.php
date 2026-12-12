@@ -96,12 +96,19 @@ class AdditionalTemplateOrderTest extends TestCase
         Model::withoutEvents(function () {
             $controller = (new \ReflectionClass(TextOrderImportController::class))->newInstanceWithoutConstructor();
             $request = $this->request();
-            $request->merge(['delivery_date' => '2026-10-29', 'old_debt_amount' => 125000, 'remember_old_debt_default' => true]);
+            $request->merge([
+                'delivery_date' => '2026-10-29',
+                'delivery_time_note' => 'Gọi trước khi giao, sau 17h',
+                'old_debt_amount' => 125000,
+                'remember_old_debt_default' => true,
+            ]);
             $response = $controller->saleConfirm($request, TextOrderDraft::findOrFail(1), app(ApprovalService::class));
 
             self::assertSame(200, $response->getStatusCode(), $response->getContent());
             self::assertSame(125000, app(OrderController::class)->receivedOrderData['old_debt_amount']);
             self::assertTrue(app(OrderController::class)->receivedOrderData['remember_old_debt_default']);
+            self::assertSame('Gọi trước khi giao, sau 17h', app(OrderController::class)->receivedOrderData['delivery_time_note']);
+            self::assertTrue(app(OrderController::class)->receivedOrderData['remember_delivery_time_note']);
 
             $request = $this->request();
             $request->merge(['old_debt_amount' => 0]);
@@ -109,6 +116,7 @@ class AdditionalTemplateOrderTest extends TestCase
 
             self::assertSame(0, app(OrderController::class)->receivedOrderData['old_debt_amount']);
             self::assertFalse(app(OrderController::class)->receivedOrderData['remember_old_debt_default']);
+            self::assertFalse(app(OrderController::class)->receivedOrderData['remember_delivery_time_note']);
         });
     }
 

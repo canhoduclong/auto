@@ -1902,6 +1902,11 @@
                                 <label class="form-label small fw-bold" for="monitorDeliveryTime">Giờ giao hàng</label>
                                 <input class="form-control form-control-sm" id="monitorDeliveryTime" placeholder="Ví dụ: 9h-11h hoặc sau 17h">
                             </div>
+                            <div class="mt-2">
+                                <label class="form-label small fw-bold" for="monitorDeliveryTimeNote">Ghi chú giao hàng</label>
+                                <textarea class="form-control form-control-sm" id="monitorDeliveryTimeNote" rows="2" maxlength="1000"
+                                          placeholder="Ví dụ: Gọi trước khi giao, giao sau 17h"></textarea>
+                            </div>
                             <div class="mt-3 border-top pt-3">
                                 <div class="form-check mb-2">
                                     <input class="form-check-input" type="checkbox" id="monitorUseTruckStation">
@@ -3545,6 +3550,9 @@ document.addEventListener('click', async event => {
             if (previousCustomer?.id !== customerId || previousCustomer.repaymentDefault !== selectedCustomer.repaymentDefault) {
                 applyCustomerRepaymentDefault();
             }
+            if (previousCustomer?.id !== customerId) {
+                document.getElementById('monitorDeliveryTimeNote').value = customerButton.dataset.customerDeliveryTimeNote || '';
+            }
             applyCustomerTruckStation();
             document.getElementById('monitorOrderNote').value = selectedCustomer.note || '';
             for (const item of selectedItems.values()) {
@@ -3700,6 +3708,7 @@ document.addEventListener('click', async event => {
                     })),
                     recipient_address: document.getElementById('monitorRecipientAddress').value.trim(),
                     delivery_time: document.getElementById('monitorDeliveryTime').value.trim(),
+                    delivery_time_note: document.getElementById('monitorDeliveryTimeNote').value.trim(),
                     note: document.getElementById('monitorOrderNote').value.trim(),
                     use_truck_station: document.getElementById('monitorUseTruckStation').checked,
                     truck_station_id: document.getElementById('monitorTruckStationId').value || null,
@@ -3721,8 +3730,8 @@ document.addEventListener('click', async event => {
                 const validationMessage = data.errors ? Object.values(data.errors).flat()[0] : null;
                 throw new Error(validationMessage || data.message || 'Không thể tạo đơn hàng.');
             }
+            customersLoaded = false;
             if (shouldRememberOldDebt) {
-                customersLoaded = false;
                 selectedCustomer = null;
                 renderSelectedCustomer();
             }

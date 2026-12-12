@@ -511,6 +511,11 @@
 
 
 
+                                <div class="mt-2 js-draft-delivery-note" hidden>
+                                    <label class="form-label small fw-bold" for="draftDeliveryTimeNote{{ $draft->id }}">Ghi chú giao hàng</label>
+                                    <textarea name="delivery_time_note" id="draftDeliveryTimeNote{{ $draft->id }}" class="form-control form-control-sm"
+                                              rows="2" maxlength="1000" placeholder="Ví dụ: Gọi trước khi giao, giao sau 17h">{{ $draft->customer?->delivery_time_note }}</textarea>
+                                </div>
                                 <div class="draft-edit-extra">
                                     <div>
                                         <label class="form-label" for="draftNote{{ $draft->id }}">Ghi chú đơn hàng</label>
@@ -1216,6 +1221,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         const data = rowData(card);
         if (suffix === '/confirm' || suffix === '/confirm-additional') {
+            data.delivery_time_note = card.querySelector('[name="delivery_time_note"]').value.trim();
             const oldDebt = card.querySelector('[name="old_debt_amount"]');
             if (!oldDebt.disabled) {
                 if (!oldDebt.reportValidity()) throw new Error('Kiểm tra số tiền thu công nợ.');
@@ -1256,6 +1262,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (review) review.hidden = !enabled;
         if (confirmButton) confirmButton.hidden = !enabled;
         if (cancelButton) cancelButton.hidden = !enabled;
+        if (editor) editor.querySelector('.js-draft-delivery-note').hidden = !enabled;
         const additionalNote = editor?.querySelector('[data-additional-order-note]');
         if (additionalNote) additionalNote.hidden = !enabled || card.dataset.additionalOrder !== '1';
         if (editor) syncDraftOldDebt(editor, enabled);
@@ -1482,6 +1489,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (customerId.value !== customerButton.dataset.customerId || oldDebt.dataset.repaymentDefault !== defaultAmount) {
                 oldDebt.dataset.repaymentDefault = defaultAmount;
                 syncDraftOldDebt(editor, card.dataset.confirming === '1');
+            }
+            if (customerId.value !== customerButton.dataset.customerId) {
+                editor.querySelector('[name="delivery_time_note"]').value = customerButton.dataset.customerDeliveryTimeNote || '';
             }
             customerId.value = customerButton.dataset.customerId || '';
             editor.querySelector('[name="customer_name"]').value = customerButton.dataset.customerName || '';

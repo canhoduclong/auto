@@ -724,6 +724,7 @@ class OrderController extends Controller
             'items.*.unit_discount_type' => ['nullable', Rule::in(['decrease', 'increase'])],
             'items.*.total_weight' => ['nullable', 'numeric', 'between:0.001,99999999'],
             'delivery_time' => ['nullable', 'string', 'max:255'],
+            'delivery_time_note' => ['nullable', 'string', 'max:1000'],
             'recipient_address' => ['nullable', 'string', 'max:1000'],
             'note' => ['nullable', 'string', 'max:2000'],
             'use_truck_station' => ['nullable', 'boolean'],
@@ -796,6 +797,9 @@ class OrderController extends Controller
                         (int) $customer->id,
                         $validated['delivery_time'] ?? null
                     ),
+                    'delivery_time_note' => array_key_exists('delivery_time_note', $validated)
+                        ? $validated['delivery_time_note'] : $customer->delivery_time_note,
+                    'remember_delivery_time_note' => array_key_exists('delivery_time_note', $validated),
                     'note' => $validated['note'] ?? null,
                     'use_truck_station' => $useTruckStation,
                     'truck_station_id' => $useTruckStation ? ($validated['truck_station_id'] ?? null) : null,
@@ -2242,6 +2246,10 @@ class OrderController extends Controller
             $order = new Order();
             $order->forceFill($orderInsert);
             $order->save();
+
+            if ($customer && !empty($orderData['remember_delivery_time_note'])) {
+                $customer->update(['delivery_time_note' => $order->delivery_time_note]);
+            }
 
             if (array_key_exists('old_debt_amount', $orderData)) {
                 app(OrderOldDebtCollection::class)->recordForNewOrder(

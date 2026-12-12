@@ -72,6 +72,7 @@
                                 data-customer-price-adjustment="{{ (int) $customer->selling_price_markup }}"
                                 data-customer-address="{{ $customer->address ?? '' }}"
                                 data-customer-note="{{ $customer->note ?? '' }}"
+                                data-customer-delivery-time-note="{{ $customer->delivery_time_note ?? '' }}"
                                 data-customer-use-truck-station="{{ $customer->use_truck_station ? '1' : '0' }}"
                                 data-customer-truck-station-id="{{ $customer->truck_station_id ?? '' }}"
                                 data-customer-truck-station-name="{{ $customer->truckStation?->name ?? '' }}"
