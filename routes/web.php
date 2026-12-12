@@ -440,6 +440,7 @@ Route::middleware(['auth', 'assigned'])->group(function () {
     // ─── Warehouse module ───────────────────────────────────────────────────
     Route::prefix('warehouse')->name('warehouse.')->middleware('role:warehouse,admin')->group(function () {
         Route::get('/manage-assignments/review', [AssignmentReviewController::class, 'index'])->name('assignment-review.index');
+        Route::get('/manage-assignments/review/print', [AssignmentReviewController::class, 'openPrintReview'])->name('assignment-review.print.open');
         Route::post('/manage-assignments/review/print', [AssignmentReviewController::class, 'print'])->name('assignment-review.print');
         Route::post('/manage-assignments/review/orders/{order}/print-truck-label', [AssignmentReviewController::class, 'printTruckLabel'])->name('assignment-review.print-truck-label');
         Route::get('/procurement-receipts', [\App\Http\Controllers\WarehouseProcurementController::class, 'index'])->name('procurement-receipts.index');

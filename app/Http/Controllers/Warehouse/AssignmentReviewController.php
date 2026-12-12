@@ -98,8 +98,11 @@ class AssignmentReviewController extends Controller
         $ordersById = $allowedOrders->keyBy('id');
         $orders = $requestedIds->map(fn (int $id) => $ordersById->get($id))->filter()->values();
 
-        $oldDebtCollections = DB::transaction(function () use ($orders) {
-            $collections = app(OrderOldDebtCollection::class)->captureForPrint($orders);
+        $html = DB::transaction(function () use ($orders, $selectedDate) {
+            $oldDebtCollections = app(OrderOldDebtCollection::class)->captureForPrint($orders);
+            $html = view('shipper.assignment-documents-print', compact('orders', 'selectedDate', 'oldDebtCollections') + [
+                'hideOrderNote' => true,
+            ])->render();
             foreach ($orders as $order) {
                 OrderHistory::create([
                     'order_id' => $order->id,
@@ -112,12 +115,18 @@ class AssignmentReviewController extends Controller
                 ]);
             }
 
-            return $collections;
+            return $html;
         });
 
-        return view('shipper.assignment-documents-print', compact('orders', 'selectedDate', 'oldDebtCollections') + [
-            'hideOrderNote' => true,
-        ]);
+        return response($html);
+    }
+
+    public function openPrintReview(Request $request)
+    {
+        $date = $request->query('date');
+        $filters = is_string($date) && Carbon::canBeCreatedFromFormat($date, 'Y-m-d') ? ['date' => $date] : [];
+
+        return redirect()->route('warehouse.assignment-review.index', $filters);
     }
 
     public function printTruckLabel(Request $request, Order $order)

@@ -72,7 +72,7 @@
                             <div class="review-order-code">{{ \Illuminate\Support\Str::lower($order->code ?: '#'.$order->id) }}</div>
                             @php($oldDebtAmount = $oldDebtCollections[$order->id]['amount'] ?? 0)
                             @if($oldDebtAmount > 0)
-                                <div class="small fw-semibold text-success">Thu công nợ cũ · {{ number_format($oldDebtAmount, 0, ',', '.') }} đ</div>
+                                <div class="small fw-semibold text-success">Thu tiền cũ · {{ number_format($oldDebtAmount, 0, ',', '.') }} đ</div>
                             @endif
                             <div class="review-contact"><i class="bi bi-telephone me-1"></i>{{ $order->recipient_phone ?: $order->customer?->phone ?: '—' }}</div>
                             <div class="review-contact"><i class="bi bi-geo-alt me-1"></i>{{ $order->recipient_address ?: $order->customer?->address ?: '—' }}</div>
@@ -116,7 +116,7 @@
                                 <span class="badge bg-secondary">Kho chưa in</span>
                             @endif
                         </td>
-                        <td class="text-end fw-bold">@include('warehouse.assignment-review._order-amounts')</td>
+                        <td class="text-end fw-bold">@include('warehouse.assignment-review._order-amounts', ['deliveryNoteDebt' => $oldDebtAmount])</td>
                         <td>
                             @if($order->use_truck_station)
                                 <button type="button" class="btn btn-outline-primary btn-sm warehouse-print-foam-label" data-order-id="{{ $order->id }}">

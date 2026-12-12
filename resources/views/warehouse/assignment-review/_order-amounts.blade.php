@@ -1,7 +1,7 @@
 @php
-    $reviewSummary = app(\App\Services\WarehousePackedOrderService::class)->summary($order, useActualWeight: true, usePackedQuantity: true);
+    $reviewSummary = app(\App\Services\WarehousePackedOrderService::class)->deliveryNoteSummary($order, $deliveryNoteDebt ?? 0);
 @endphp
-<div class="fw-bold">{{ number_format($reviewSummary['total'], 0, ',', '.') }}đ</div>
+<div class="fw-bold">{{ number_format($reviewSummary['total_payable'], 0, ',', '.') }}đ</div>
 @if($reviewSummary['extra_discount_total'] != 0)
 <div class="small fw-normal text-muted">Tiền hàng: {{ number_format($reviewSummary['items_subtotal'], 0, ',', '.') }}đ</div>
 <div class="small fw-normal {{ $reviewSummary['extra_discount_total'] > 0 ? 'text-danger' : 'text-primary' }}">{{ $reviewSummary['extra_discount_total'] > 0 ? 'Chiết khấu' : 'Điều chỉnh tăng' }}: {{ $reviewSummary['extra_discount_total'] > 0 ? '−' : '+' }}{{ number_format(abs($reviewSummary['extra_discount_total']), 0, ',', '.') }}đ</div>

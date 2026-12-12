@@ -48,7 +48,12 @@
         .signature { min-height:78px; font-weight:700; }
         .signature small { display:block; font-weight:400; font-style:italic; }
         .space { height:44px; }
+        .print-actions { display:none; }
         @media screen { body { background:#e5e7eb; } .sheet { width:210mm; min-height:148mm; margin:12px auto; padding:6mm; background:#fff; box-shadow:0 2px 10px #94a3b8; } }
+        @media screen {
+            .print-actions { display:flex; justify-content:center; gap:12px; padding:12px; font-size:13px; }
+            .print-actions button { border:1px solid #0f766e; border-radius:6px; background:#0f766e; color:#fff; padding:6px 12px; cursor:pointer; }
+        }
         @media print { .sheet { padding:0; } }
     </style>
 </head>
@@ -62,6 +67,10 @@
 @endphp
 @if($orders->isEmpty())
 <p style="padding:24px;text-align:center">Không có đơn đã xuất kho trong bộ lọc đã chọn.</p>
+@elseif($hideOrderNote ?? false)
+<div class="print-actions">
+    <button type="button" onclick="window.print()">In phiếu giao hàng</button>
+</div>
 @endif
 @foreach($orders as $order)
 @php
