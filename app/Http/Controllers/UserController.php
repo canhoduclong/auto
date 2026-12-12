@@ -358,6 +358,7 @@ class UserController extends Controller
     {
         $request->validate([
             'view_all_monitoring_customers' => 'nullable|boolean',
+            'edit_dashboard_product_prices' => 'sometimes|required|boolean',
             'name' => 'required|string|max:255',
             'short_name' => 'nullable|string|max:80',
             'zalo_name' => 'nullable|string|max:255',
@@ -440,6 +441,9 @@ class UserController extends Controller
         if ($request->user()?->hasRole('admin')) {
             Setting::set('view_all_monitoring_customers_'.$user->id, $request->boolean('view_all_monitoring_customers') ? '1' : '0');
             Setting::set('shipper_auto_complete_'.$user->id, $request->boolean('shipper_auto_complete') ? '1' : '0');
+            if ($request->has('edit_dashboard_product_prices')) {
+                Setting::set(User::DASHBOARD_PRODUCT_PRICE_GRANT.$user->id, $request->boolean('edit_dashboard_product_prices') ? '1' : '0');
+            }
         }
 
         return redirect()->route('users.index')->with('success', __('users.messages.updated'));

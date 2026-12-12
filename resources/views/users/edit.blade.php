@@ -82,6 +82,15 @@
         <div class="form-check mb-3">
             @if(auth()->user()?->hasRole('admin'))
                 <div class="mb-3">
+                    <input type="hidden" name="edit_dashboard_product_prices" value="0">
+                    <label for="edit_dashboard_product_prices">
+                        <input type="checkbox" id="edit_dashboard_product_prices" name="edit_dashboard_product_prices" value="1"
+                            @checked(old('edit_dashboard_product_prices', \App\Models\Setting::enabled(\App\Models\User::DASHBOARD_PRODUCT_PRICE_GRANT.$user->id)))>
+                        Cho phép sửa bảng giá sản phẩm
+                    </label>
+                    <div class="small text-muted">Quyền áp dụng riêng cho tài khoản này. Admin luôn có quyền sửa bảng giá.</div>
+                </div>
+                <div class="mb-3">
                     <input type="hidden" name="view_all_monitoring_customers" value="0">
                     <label for="view_all_monitoring_customers"><input type="checkbox" id="view_all_monitoring_customers" name="view_all_monitoring_customers" value="1" @checked(old('view_all_monitoring_customers', \App\Models\Setting::enabled('view_all_monitoring_customers_'.$user->id)))> Cho phép xem toàn bộ khách hàng và in thống kê</label>
                     <div class="small text-muted">Áp dụng tại Đơn của tôi → Khách hàng cho tài khoản sale, leader, manager: xem toàn bộ khách hàng, in danh sách và thống kê khu vực. Không cấp quyền chuyển giao khách hàng hoặc cài đặt hệ thống.</div>

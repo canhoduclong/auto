@@ -16,6 +16,8 @@ class User extends Authenticatable
     /** @use HasFactory<\Database\Factories\UserFactory> */
     use HasFactory, Notifiable;
 
+    public const DASHBOARD_PRODUCT_PRICE_GRANT = 'edit_dashboard_product_prices_';
+
     /**
      * The attributes that are mass assignable.
      *
@@ -72,6 +74,12 @@ class User extends Authenticatable
     {
         return $this->isAdmin()
             || ($this->exists && Setting::enabled('view_all_monitoring_customers_'.$this->id));
+    }
+
+    public function canEditDashboardProductPrices(): bool
+    {
+        return $this->isAdmin()
+            || ($this->exists && Setting::enabled(self::DASHBOARD_PRODUCT_PRICE_GRANT.$this->id));
     }
 
     public function defaultRole()

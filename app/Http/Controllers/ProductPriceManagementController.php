@@ -176,7 +176,12 @@ class ProductPriceManagementController extends Controller
             ? "Đã cập nhật giá cho {$updatedCount} biến thể."
             : 'Không có sản phẩm nào thay đổi giá.';
 
-        return redirect()->route('pages.my_dashboard')->with('success', $message);
+        $user = $request->user();
+        $returnRoute = $user->isAdmin() || $user->isSalesFlowRole()
+            ? 'pages.my_dashboard'
+            : 'pages.my_dashboard.product_prices.edit';
+
+        return redirect()->route($returnRoute)->with('success', $message);
     }
 
     private function isCeoPriceRoute(Request $request): bool

@@ -2,6 +2,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Permission;
+use App\Models\Setting;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
@@ -34,7 +36,7 @@ class PermissionController extends Controller
         'print' => ['In', 102], 'sync-routes' => ['Đồng bộ route', 110],
     ];
 
-    public function index()
+    public function index(Request $request)
     {
         $permissions = Permission::query()
             ->get()
@@ -46,17 +48,43 @@ class PermissionController extends Controller
             ))
             ->values();
 
-        $stats = [
-            'total' => (int) $permissions->count(),
-            'with_route_meta' => (int) $permissions->filter(fn (Permission $p) => !empty($p->uri) || !empty($p->method))->count(),
-            'groups' => (int) $permissions->pluck('group')->filter()->unique()->count(),
-        ];
         $groupedPermissions = $permissions->groupBy(fn (Permission $permission) => $permission->group ?: 'other');
-        $groupOptions = $groupedPermissions->keys()->sort()->values();
         $groupCatalog = collect($groupedPermissions->keys())->mapWithKeys(fn ($group) => [$group => $this->groupMeta($group)]);
         $permissionCatalog = $permissions->mapWithKeys(fn (Permission $permission) => [$permission->id => $this->actionMeta($permission->name)]);
 
-        return view('permissions.index', compact('permissions', 'stats', 'groupedPermissions', 'groupOptions', 'groupCatalog', 'permissionCatalog'));
+        $accounts = null;
+        $priceGrants = collect();
+        $accountSearch = trim((string) $request->query('account', ''));
+        if ($request->user()?->isAdmin()) {
+            $accounts = User::query()->with('roles')
+                ->when($accountSearch !== '', fn ($query) => $query->where(function ($query) use ($accountSearch) {
+                    $query->where('name', 'like', '%'.$accountSearch.'%')
+                        ->orWhere('email', 'like', '%'.$accountSearch.'%');
+                }))
+                ->orderBy('name')->orderBy('id')
+                ->paginate(6, ['id', 'name', 'email'], 'account_page')
+                ->withQueryString()->fragment('individual-permissions');
+            $keys = $accounts->getCollection()->map(fn (User $user) => User::DASHBOARD_PRODUCT_PRICE_GRANT.$user->id);
+            $priceGrants = Setting::query()->whereIn('key', $keys)->pluck('value', 'key');
+        }
+
+        return view('permissions.index', compact(
+            'permissions', 'groupedPermissions', 'groupCatalog', 'permissionCatalog',
+            'accounts', 'accountSearch', 'priceGrants'
+        ));
+    }
+
+    public function updateProductPriceGrant(Request $request, User $user)
+    {
+        abort_unless($request->user()?->isAdmin(), 403);
+        abort_if($user->isAdmin(), 422, 'Admin luôn có quyền sửa bảng giá.');
+        $validated = $request->validate(['allowed' => ['required', 'boolean']]);
+        $allowed = (bool) $validated['allowed'];
+        Setting::set(User::DASHBOARD_PRODUCT_PRICE_GRANT.$user->id, $allowed ? '1' : '0');
+
+        return back()->with('success', $allowed
+            ? 'Đã cấp quyền sửa bảng giá cho '.$user->name.'.'
+            : 'Đã thu hồi quyền sửa bảng giá của '.$user->name.'.');
     }
 
     public function syncFromRoutes()

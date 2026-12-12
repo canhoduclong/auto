@@ -8,6 +8,7 @@ use App\Models\OrderAdjustment;
 use App\Models\OrderAdjustmentItem;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\User;
 use App\Observers\CustomerObserver;
 use App\Observers\OrderAdjustmentItemObserver;
 use App\Observers\OrderAdjustmentObserver;
@@ -19,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\View;
@@ -34,6 +36,8 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Paginator::useBootstrap();
+
+        Gate::define('edit-dashboard-product-prices', fn (User $user): bool => $user->canEditDashboardProductPrices());
 
         \Illuminate\Support\Facades\Event::listen(\Illuminate\Auth\Events\Login::class, function ($event): void {
             if ($event->user instanceof \App\Models\User) {

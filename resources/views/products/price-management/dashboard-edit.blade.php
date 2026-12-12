@@ -36,9 +36,12 @@
                 <h1>Giá sản phẩm</h1>
                 <p>Chỉ các sản phẩm có giá thay đổi mới được cập nhật.</p>
             </div>
-            <a href="{{ route('pages.my_dashboard') }}" class="bulk-price-back">Quay lại</a>
+            <a href="{{ route(auth()->user()->isAdmin() || auth()->user()->isSalesFlowRole() ? 'pages.my_dashboard' : 'home') }}" class="bulk-price-back">Quay lại</a>
         </div>
 
+        @if(session('success'))
+            <div class="alert alert-success">{{ session('success') }}</div>
+        @endif
         @if($errors->any())
             <div class="alert alert-danger">{{ $errors->first() }}</div>
         @endif

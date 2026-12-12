@@ -507,13 +507,13 @@
             <section class="price-board-card">
                 <div class="price-board-head">
                     <h2 class="price-board-title">Bảng giá sản phẩm</h2>
-                    @if(auth()->user()?->hasRole(['leader', 'leader_sale', 'sale_manager', 'manager', 'manager_sale', 'admin']))
+                    @can('edit-dashboard-product-prices')
                         <a href="{{ route('pages.my_dashboard.product_prices.edit') }}" class="price-board-edit">
                             <i class="bi bi-pencil-square"></i> Sửa
                         </a>
                     @else
                         <span class="price-board-badge">Mới</span>
-                    @endif
+                    @endcan
                 </div>
                 @if(($productPriceBoard ?? collect())->isNotEmpty())
                     <div class="table-responsive">

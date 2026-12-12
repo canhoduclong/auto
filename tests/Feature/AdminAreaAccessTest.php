@@ -2,9 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\PermissionController;
 use App\Http\Middleware\EnsureAdminArea;
 use App\Models\{Role, User};
+use App\Models\Setting;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -37,6 +42,61 @@ class AdminAreaAccessTest extends TestCase
             $count++;
         }
         self::assertGreaterThan(100, $count);
+    }
+
+    public function test_dashboard_product_price_edit_and_update_require_an_individual_grant_or_admin(): void
+    {
+        Schema::create('settings', function (Blueprint $table) {
+            $table->temporary();
+            $table->id();
+            $table->string('key')->unique();
+            $table->string('value');
+            $table->timestamps();
+        });
+
+        try {
+            $router = app('router');
+            foreach (['edit', 'update'] as $action) {
+                $route = $router->getRoutes()->getByName("pages.my_dashboard.product_prices.{$action}");
+                self::assertContains(
+                    \Illuminate\Auth\Middleware\Authorize::class.':edit-dashboard-product-prices',
+                    $router->gatherRouteMiddleware($route)
+                );
+            }
+
+            $manager = $this->user('manager');
+            $sale = $this->user('sale');
+            $sale->id = 2;
+            $manager->exists = $sale->exists = true;
+            $ability = 'edit-dashboard-product-prices';
+
+            self::assertFalse(Gate::forUser($manager)->allows($ability));
+            self::assertFalse(Gate::forUser($sale)->allows($ability));
+            self::assertTrue(Gate::forUser($this->user('admin'))->allows($ability));
+
+            $admin = $this->user('admin');
+            $request = Request::create('/permissions/product-price-editors/2', 'PUT', ['allowed' => '1']);
+            $request->setUserResolver(fn () => $manager);
+            $controller = new PermissionController;
+            try {
+                $controller->updateProductPriceGrant($request, $sale);
+                self::fail('A non-admin must not be able to grant price editing.');
+            } catch (HttpException $exception) {
+                self::assertSame(403, $exception->getStatusCode());
+            }
+            self::assertNull(Setting::get(User::DASHBOARD_PRODUCT_PRICE_GRANT.$sale->id));
+
+            $request->setUserResolver(fn () => $admin);
+            $controller->updateProductPriceGrant($request, $sale);
+            self::assertTrue(Gate::forUser($sale)->allows($ability));
+            self::assertFalse(Gate::forUser($manager)->allows($ability));
+
+            $request->merge(['allowed' => '0']);
+            $controller->updateProductPriceGrant($request, $sale);
+            self::assertFalse(Gate::forUser($sale)->allows($ability));
+        } finally {
+            \Illuminate\Support\Facades\DB::statement('DROP TEMPORARY TABLE settings');
+        }
     }
     public function test_non_admin_roles_cannot_read_or_mutate_any_admin_path(): void
     {
