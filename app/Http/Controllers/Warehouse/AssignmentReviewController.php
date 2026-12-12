@@ -115,7 +115,9 @@ class AssignmentReviewController extends Controller
             return $collections;
         });
 
-        return view('shipper.assignment-documents-print', compact('orders', 'selectedDate', 'oldDebtCollections'));
+        return view('shipper.assignment-documents-print', compact('orders', 'selectedDate', 'oldDebtCollections') + [
+            'hideOrderNote' => true,
+        ]);
     }
 
     public function printTruckLabel(Request $request, Order $order)

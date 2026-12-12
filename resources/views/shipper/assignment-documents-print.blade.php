@@ -95,11 +95,18 @@
         <div><span class="label">Khách hàng:</span> {{ $order->recipient_name ?: $order->customer?->name ?: '—' }}</div>
         <div><span class="label">Mã đơn:</span> {{ $order->code ?: '#'.$order->id }}</div>
         <div class="info-row-end"><span class="label">Người lập:</span> {{ $order->user?->name ?? auth()->user()?->name ?? '—' }}</div>
-        <div class="info-address"><span class="label">Địa chỉ giao:</span> {{ $order->recipient_address ?: $order->customer?->address ?: '—' }}</div>
-        <div><span class="label">Điện thoại:</span> {{ $order->recipient_phone ?: $order->customer?->phone ?: '—' }}</div>
-        <div class="info-row-end"><span class="label">Tài xế:</span> {{ $order->shipper?->name ?? '—' }}</div>
-        <div class="info-note info-last-row"><span class="label">Ghi chú:</span> {{ $order->note ?: '—' }}</div>
-        <div class="info-row-end info-last-row"><span class="label">SĐT tài xế:</span> {{ $order->shipper?->phone ?? '—' }}</div>
+        <div @class(['info-address', 'info-last-row' => $hideOrderNote ?? false])><span class="label">Địa chỉ giao:</span> {{ $order->recipient_address ?: $order->customer?->address ?: '—' }}</div>
+        <div @class(['info-last-row' => $hideOrderNote ?? false])><span class="label">Điện thoại:</span> {{ $order->recipient_phone ?: $order->customer?->phone ?: '—' }}</div>
+        <div @class(['info-row-end', 'info-last-row' => $hideOrderNote ?? false])>
+            <span class="label">Tài xế:</span> {{ $order->shipper?->name ?? '—' }}
+            @if($hideOrderNote ?? false)
+                <br><span class="label">SĐT tài xế:</span> {{ $order->shipper?->phone ?? '—' }}
+            @endif
+        </div>
+        @unless($hideOrderNote ?? false)
+            <div class="info-note info-last-row"><span class="label">Ghi chú:</span> {{ $order->note ?: '—' }}</div>
+            <div class="info-row-end info-last-row"><span class="label">SĐT tài xế:</span> {{ $order->shipper?->phone ?? '—' }}</div>
+        @endunless
     </div>
     <div class="delivery-print-details">
     <table class="items">
