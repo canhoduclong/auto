@@ -24,11 +24,13 @@
         h1 { text-align:center; font-size:18px; color:#1f4e79; margin:0; }
         .subtitle { text-align:center; font-size:9px; font-style:italic; color:#1f4e79; margin-bottom:0; }
         .info { display:grid; grid-template-columns:51% 24% 25%; border:1px solid #6b7280; margin-bottom:7px; }
+        .info.info-with-inline-driver-phone { grid-template-columns:45.5% 24% 30.5%; }
         .info div { padding:2px 5px; min-height:18px; border-bottom:1px solid #d1d5db; border-right:1px solid #d1d5db; min-width:0; overflow-wrap:anywhere; }
         .info .info-row-end { border-right:0; }
         .info .info-last-row { border-bottom:0; }
         .info .info-note { grid-column:span 2; }
         .info .info-address { font-size:9.5px; }
+        .info-driver-phone { white-space:nowrap; }
         .label { font-weight:700; }
         table { width:100%; border-collapse:collapse; table-layout:fixed; }
         .items th, .items td { border:1px solid #4b5563; padding:3px 3px; vertical-align:middle; }
@@ -91,7 +93,7 @@
     <div class="print-notice">
         @include('shared.print-testing-disclaimer')
     </div>
-    <div class="info">
+    <div @class(['info', 'info-with-inline-driver-phone' => $hideOrderNote ?? false])>
         <div><span class="label">Khách hàng:</span> {{ $order->recipient_name ?: $order->customer?->name ?: '—' }}</div>
         <div><span class="label">Mã đơn:</span> {{ $order->code ?: '#'.$order->id }}</div>
         <div class="info-row-end"><span class="label">Người lập:</span> {{ $order->user?->name ?? auth()->user()?->name ?? '—' }}</div>
@@ -100,7 +102,7 @@
         <div @class(['info-row-end', 'info-last-row' => $hideOrderNote ?? false])>
             <span class="label">Tài xế:</span> {{ $order->shipper?->name ?? '—' }}
             @if($hideOrderNote ?? false)
-                <br><span class="label">SĐT tài xế:</span> {{ $order->shipper?->phone ?? '—' }}
+                <span class="info-driver-phone">- {{ $order->shipper?->phone ?: '—' }}</span>
             @endif
         </div>
         @unless($hideOrderNote ?? false)
