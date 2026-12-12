@@ -517,7 +517,7 @@
                                               rows="2" maxlength="1000" placeholder="Ví dụ: Gọi trước khi giao, giao sau 17h">{{ $draft->customer?->delivery_time_note }}</textarea>
                                 </div>
                                 <div class="draft-edit-extra">
-                                    <div>
+                                    <div class="js-draft-order-note">
                                         <label class="form-label" for="draftNote{{ $draft->id }}">Ghi chú đơn hàng</label>
                                         <textarea name="note" id="draftNote{{ $draft->id }}" class="form-control form-control-sm draft-edit-note" maxlength="10000" placeholder="Nhập ghi chú giao hàng, đóng gói hoặc yêu cầu riêng...">{{ $draft->note }}</textarea>
                                     </div>
@@ -1262,7 +1262,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (review) review.hidden = !enabled;
         if (confirmButton) confirmButton.hidden = !enabled;
         if (cancelButton) cancelButton.hidden = !enabled;
-        if (editor) editor.querySelector('.js-draft-delivery-note').hidden = !enabled;
+        if (editor) {
+            editor.querySelector('.js-draft-delivery-note').hidden = !enabled;
+            editor.querySelector('.js-draft-order-note').hidden = enabled;
+        }
         const additionalNote = editor?.querySelector('[data-additional-order-note]');
         if (additionalNote) additionalNote.hidden = !enabled || card.dataset.additionalOrder !== '1';
         if (editor) syncDraftOldDebt(editor, enabled);

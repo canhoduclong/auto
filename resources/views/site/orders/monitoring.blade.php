@@ -1948,10 +1948,6 @@
                                     <div class="form-text">Thông tin này được lưu riêng theo đơn và không làm thay đổi hồ sơ khách hàng.</div>
                                 </div>
                             </div>
-                            <div class="mt-2">
-                                <label class="form-label small fw-bold" for="monitorOrderNote">Ghi chú</label>
-                                <textarea class="form-control form-control-sm" id="monitorOrderNote" rows="2"></textarea>
-                            </div>
                         </div>
                         <div class="monitor-confirm-card">
                             <h3>Sản phẩm</h3>
@@ -3374,7 +3370,7 @@ document.addEventListener('click', async event => {
         customer_id: selectedCustomer?.id,
         items: Array.from(selectedItems.values()).map(item => ({variant_id: item.id, name: item.name, quantity: item.quantity, unit_price: itemAdjustedPrice(item), actual_weight: lineWeight(item)})),
         charge_vat: document.getElementById('monitorChargeVat').checked,
-        vat_percent: selectedVatPercent(), note: document.getElementById('monitorOrderNote')?.value || '',
+        vat_percent: selectedVatPercent(), note: selectedCustomer?.note || '',
     }));
 
     function renderConfirmation() {
@@ -3554,7 +3550,6 @@ document.addEventListener('click', async event => {
                 document.getElementById('monitorDeliveryTimeNote').value = customerButton.dataset.customerDeliveryTimeNote || '';
             }
             applyCustomerTruckStation();
-            document.getElementById('monitorOrderNote').value = selectedCustomer.note || '';
             for (const item of selectedItems.values()) {
                 if (item.discountType === 'decrease') {
                     item.discount = Math.min(item.discount, Math.max(0, itemBasePrice(item) - item.minPrice));
@@ -3709,7 +3704,7 @@ document.addEventListener('click', async event => {
                     recipient_address: document.getElementById('monitorRecipientAddress').value.trim(),
                     delivery_time: document.getElementById('monitorDeliveryTime').value.trim(),
                     delivery_time_note: document.getElementById('monitorDeliveryTimeNote').value.trim(),
-                    note: document.getElementById('monitorOrderNote').value.trim(),
+                    note: selectedCustomer.note.trim(),
                     use_truck_station: document.getElementById('monitorUseTruckStation').checked,
                     truck_station_id: document.getElementById('monitorTruckStationId').value || null,
                     truck_station_name: document.getElementById('monitorTruckStationName').value.trim(),
