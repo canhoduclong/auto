@@ -1098,6 +1098,14 @@ class CustomerDebtMonitorTest extends TestCase
 
     public function test_warehouse_can_list_and_filter_payment_requests_from_the_voucher_register(): void
     {
+        $migration = require database_path('migrations/2026_12_14_120000_add_document_customer_kind_to_customers.php');
+        $migration->up();
+        $overrideMigration = require database_path('migrations/2026_12_14_120100_add_print_template_override_to_customers.php');
+        $overrideMigration->up();
+        DB::table('customers')->where('id', 1)->update(['document_customer_kind' => 'company']);
+        app(\App\Services\CustomerPrintTemplates::class)->save([
+            'company' => ['payment-request' => 'branded', 'receipt' => 'plain'],
+        ]);
         $sheets = $this->service([]);
         $vouchers = app(\App\Services\CustomerDebtVouchers::class);
         $customer = [
@@ -1128,6 +1136,7 @@ class CustomerDebtMonitorTest extends TestCase
         $print = $controller->printVoucher($this->request(['system_customer' => 1], 'warehouse'), $newest['id'], $sheets, $vouchers);
         self::assertSame('DN-03', $print->original->getData()['row']['number']);
         self::assertStringContainsString('Tổng tiền', $print->getContent());
+        self::assertStringContainsString('<header class="voucher-brand">', $print->getContent());
         self::assertStringNotContainsString('Còn phải thu', $print->getContent());
         $receiptRequest = $this->request(['system_customer' => 1], 'warehouse');
         $receiptRequest->setRouteResolver(fn () => app('router')->getRoutes()->getByName('customer-debt.vouchers.print-receipt'));
@@ -1136,7 +1145,16 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertStringContainsString('Số tiền cần thu', $receipt->getContent());
         self::assertStringContainsString('1.000 đ', $receipt->getContent());
         self::assertStringContainsString('Shipper thu tiền', $receipt->getContent());
+        self::assertStringNotContainsString('<header class="voucher-brand">', $receipt->getContent());
         self::assertSame(0, $vouchers->rows($customer)[$newest['id']]['paid']);
+
+        DB::table('customers')->where('id', 1)->update(['print_template_override' => 'branded']);
+        self::assertStringContainsString('<header class="voucher-brand">', $controller
+            ->printVoucher($receiptRequest, $newest['id'], $sheets, $vouchers)->getContent());
+
+        DB::table('customers')->where('id', 1)->update(['print_template_override' => 'plain']);
+        self::assertStringNotContainsString('<header class="voucher-brand">', $controller
+            ->printVoucher($this->request(['system_customer' => 1], 'warehouse'), $newest['id'], $sheets, $vouchers)->getContent());
 
         $vouchers->save($customer, [
             'voucher_id' => $newest['id'], 'new_amount' => 1000, 'paid' => 600,

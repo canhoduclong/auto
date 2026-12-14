@@ -203,6 +203,11 @@
     <div class="cust-panel">
 
         <div class="cust-actions-bar d-flex flex-wrap gap-2 align-items-center">
+            @if(auth()->user()?->isAdmin())
+                <a href="{{ route('admin.customer-print-templates.edit') }}" class="btn btn-sm btn-outline-primary">
+                    <i class="ph ph-printer me-1" aria-hidden="true"></i>Mẫu in khách hàng
+                </a>
+            @endif
             <details class="cust-action-group" name="customer-actions">
                 <summary class="btn btn-sm btn-outline-primary">
                     <i class="ph ph-upload-simple me-1" aria-hidden="true"></i>Nhập dữ liệu
@@ -483,6 +488,9 @@
                                 @endif
                                 <span class="text-muted fw-normal small">#{{ $customer->id }}</span>
                             </div>
+                            @if(auth()->user()?->isAdmin())
+                                <div class="small text-muted">{{ \App\Services\CustomerPrintTemplates::CUSTOMER_KINDS[$customer->document_customer_kind ?? 'other'] ?? 'Khác' }}</div>
+                            @endif
                             @if($customer->is_employee)
                                 <div class="mt-1"><span class="badge-employee">{{ __('customers.index.employee_badge') }}</span></div>
                             @endif

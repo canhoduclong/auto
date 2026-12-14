@@ -847,6 +847,8 @@ Route::middleware(['auth', 'assigned'])->group(function () {
     Route::post('/ai/generate-description', [AIController::class, 'generateDescription'])->name('ai.generateDescription');
 
     Route::middleware('role:admin')->group(function () {
+        Route::get('admin/customer-print-templates', [\App\Http\Controllers\Admin\CustomerPrintTemplateController::class, 'edit'])->name('admin.customer-print-templates.edit');
+        Route::put('admin/customer-print-templates', [\App\Http\Controllers\Admin\CustomerPrintTemplateController::class, 'update'])->name('admin.customer-print-templates.update');
         Route::get('admin/shipper-holdings', [\App\Http\Controllers\AdminShipperHoldingController::class, 'index'])->name('admin.shipper-holdings.index');
         Route::post('admin/shipper-holdings/{kind}/{id}', [\App\Http\Controllers\AdminShipperHoldingController::class, 'process'])->where('kind', 'order|transfer')->whereNumber('id')->name('admin.shipper-holdings.process');
         Route::get('admin/notifications', [AdminNotificationController::class, 'index'])->name('admin.notifications.index');

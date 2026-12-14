@@ -7,8 +7,10 @@
 <style>
 /* ── filter bar ── */
 .ds-filter { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 10px; align-items: end; }
+.ds-filter.has-product-filter { grid-template-columns: repeat(7, minmax(0,1fr)); }
+@media (max-width:1440px){ .ds-filter.has-product-filter { grid-template-columns: repeat(4, minmax(0,1fr)); } }
 @media (max-width:1200px){ .ds-filter { grid-template-columns: repeat(3, minmax(0,1fr)); } }
-@media (max-width:768px) { .ds-filter { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+@media (max-width:768px) { .ds-filter, .ds-filter.has-product-filter { grid-template-columns: repeat(2, minmax(0,1fr)); } }
 
 /* ── KPI strip ── */
 .ds-kpi { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
@@ -92,7 +94,7 @@
         <form method="GET" id="filterForm">
             <input type="hidden" name="tab" value="{{ $tab }}">
             <input type="hidden" name="page" value="1">
-            <div class="ds-filter">
+            <div @class(['ds-filter', 'has-product-filter' => $showProductFilter ?? false])>
                 <div>
                     <label class="form-label small fw-semibold">Từ ngày</label>
                     <input type="date" class="form-control form-control-sm" name="from_date"
@@ -123,6 +125,17 @@
                         @endforeach
                     </select>
                 </div>
+                @if($showProductFilter ?? false)
+                    <div>
+                        <label for="daily-sales-product" class="form-label small fw-semibold">Sản phẩm</label>
+                        <select class="form-select form-select-sm" name="product_id" id="daily-sales-product">
+                            <option value="0">Tất cả sản phẩm</option>
+                            @foreach($products as $product)
+                                <option value="{{ $product->id }}" @selected($productId === (int) $product->id)>{{ $product->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endif
                 <div>
                     <label class="form-label small fw-semibold">Sắp xếp</label>
                     <select class="form-select form-select-sm" name="sort">
@@ -337,7 +350,7 @@ $fmtN = fn(float $v, int $d = 3): string => rtrim(rtrim(number_format($v, $d, ',
     <div class="ds-kpi-item">
         <div class="lbl">Tổng thành tiền</div>
         <div class="val text-success">{{ number_format((float)($summary->grand_total ?? 0), 0, ',', '.') }}đ</div>
-        <div class="sub">Gồm phí thu khách; đã loại chi phí ship nội bộ</div>
+        <div class="sub">{{ ($productId ?? 0) > 0 ? 'Tiền hàng của sản phẩm đã chọn' : 'Gồm phí thu khách; đã loại chi phí ship nội bộ' }}</div>
     </div>
     <div class="ds-kpi-item">
         <div class="lbl">Tổng khối lượng</div>
@@ -352,14 +365,14 @@ $fmtN = fn(float $v, int $d = 3): string => rtrim(rtrim(number_format($v, $d, ',
     <div class="ds-kpi-item">
         <div class="lbl">Phí giao hàng thu khách</div>
         <div class="val text-primary">{{ number_format((float)($summary->total_shipping_fee ?? 0), 0, ',', '.') }}đ</div>
-        <div class="sub">Theo đơn trong khoảng ngày đã lọc</div>
+        <div class="sub">{{ ($productId ?? 0) > 0 ? 'Tính một lần cho mỗi đơn có sản phẩm đã chọn' : 'Theo đơn trong khoảng ngày đã lọc' }}</div>
     </div>
     <div class="ds-kpi-item">
         @php $totalAdjustment = (float) ($summary->total_adjustment ?? 0); @endphp
         <div class="lbl">Tổng điều chỉnh</div>
         <div class="val {{ $totalAdjustment > 0 ? 'ds-price-increase' : ($totalAdjustment < 0 ? 'text-danger' : 'text-muted') }}">{{ $totalAdjustment > 0 ? '+' : '' }}{{ number_format($totalAdjustment, 0, ',', '.') }}đ</div>
         <div class="sub">Giảm: {{ number_format((float) ($summary->total_discount ?? 0), 0, ',', '.') }}đ · Tăng: {{ number_format((float) ($summary->total_increase ?? 0), 0, ',', '.') }}đ</div>
-        <div class="sub">Gồm chênh lệch giá sản phẩm và điều chỉnh thêm của đơn</div>
+        <div class="sub">{{ ($productId ?? 0) > 0 ? 'Chênh lệch giá của sản phẩm đã chọn' : 'Gồm chênh lệch giá sản phẩm và điều chỉnh thêm của đơn' }}</div>
     </div>
 </div>
 

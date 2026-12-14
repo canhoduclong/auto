@@ -12,6 +12,7 @@ use App\Models\Order;
 use App\Services\OrderOldDebtCollection;
 use App\Models\OrderAdjustment;
 use App\Models\ProcurementPurchase;
+use App\Models\Product;
 use App\Models\Transaction;
 use App\Models\TransactionCategory;
 use App\Models\User;
@@ -2107,6 +2108,8 @@ class AccountingDashboardController extends Controller
 
         $saleId = (int) $request->input('sale_id', 0);
         $customerId = (int) $request->input('customer_id', 0);
+        $showProductFilter = $request->routeIs('ceo.daily-sales');
+        $productId = $showProductFilter ? max(0, $request->integer('product_id')) : 0;
         $sort = (string) $request->input('sort', 'date_desc');
 
         $allowedPerPage = [10, 20, 40, 50, 100, 200];
@@ -2183,7 +2186,7 @@ class AccountingDashboardController extends Controller
             ->selectRaw('oai_s.order_item_id, MAX(oai_s.id) as adj_item_id')
             ->groupBy('oai_s.order_item_id');
 
-        $makeBase = function () use ($approvedAdjSub, $businessDateExpression, $fromDate, $toDate, $saleId, $customerId, $printExportList) {
+        $makeBase = function () use ($approvedAdjSub, $businessDateExpression, $fromDate, $toDate, $saleId, $customerId, $productId, $printExportList) {
             return DB::table('order_items')
                 ->join('orders', 'order_items.order_id', '=', 'orders.id')
                 ->join('products', 'order_items.product_id', '=', 'products.id')
@@ -2196,6 +2199,7 @@ class AccountingDashboardController extends Controller
                 ->whereRaw("{$businessDateExpression} BETWEEN ? AND ?", [$fromDate, $toDate])
                 ->when($saleId > 0, fn ($q) => $q->where('orders.user_id', $saleId))
                 ->when($customerId > 0, fn ($q) => $q->where('orders.customer_id', $customerId))
+                ->when($productId > 0, fn ($q) => $q->where('order_items.product_id', $productId))
                 ->when($printExportList, function ($query) {
                     $exportedOrders = Order::query()->select('orders.id')->where(function ($orders) {
                         $orders->whereExists(function ($documents) {
@@ -2226,7 +2230,8 @@ class AccountingDashboardController extends Controller
         $shippingLineSub = DB::table('order_items as shipping_items')
             ->join('products as shipping_products', 'shipping_products.id', '=', 'shipping_items.product_id')
             ->selectRaw('MIN(shipping_items.id)')
-            ->whereColumn('shipping_items.order_id', 'orders.id');
+            ->whereColumn('shipping_items.order_id', 'orders.id')
+            ->when($productId > 0, fn ($query) => $query->where('shipping_items.product_id', $productId));
         $customerShippingFeeExpr = 'CASE WHEN orders.collect_customer_shipping_fee = 1
             THEN GREATEST(COALESCE(orders.customer_shipping_fee, 0), 0) ELSE 0 END';
 
@@ -2241,8 +2246,6 @@ class AccountingDashboardController extends Controller
             END as order_date'),
             'orders.created_at as created_date',
             'orders.delivery_date',
-            DB::raw("CASE WHEN order_items.id = ({$shippingLineSub->toSql()})
-                THEN {$customerShippingFeeExpr} ELSE 0 END as customer_shipping_fee"),
             'orders.code as order_code',
             'orders.daily_sequence',
             'products.id as product_id',
@@ -2270,7 +2273,8 @@ class AccountingDashboardController extends Controller
             DB::raw('CASE WHEN COALESCE(order_items.quantity, 0) = 0 THEN 0 WHEN adj.id IS NOT NULL THEN 1 ELSE 0 END as has_adj'),
             'adj.order_adjustment_id as adjustment_id',
             DB::raw("{$effTotalExpr} as eff_total"),
-        ]);
+        ])->selectRaw("CASE WHEN order_items.id = ({$shippingLineSub->toSql()})
+            THEN {$customerShippingFeeExpr} ELSE 0 END as customer_shipping_fee", $shippingLineSub->getBindings());
 
         $orderByDateAndPriority = static function ($query, string $direction) use ($businessDateExpression) {
             return $query
@@ -2330,27 +2334,30 @@ class AccountingDashboardController extends Controller
             WHEN orders.charge_shipping_fee = 1
                 THEN GREATEST(COALESCE(orders.shipping_fee, 0), 0)
             ELSE 0 END, 0)';
-        $summary->grand_total = (float) DB::table('orders')
+        $matchingOrders = DB::table('orders')
             ->whereNotIn('orders.status', ['rejected', 'cancelled'])
             ->whereRaw("{$businessDateExpression} BETWEEN ? AND ?", [$fromDate, $toDate])
             ->when($saleId > 0, fn ($query) => $query->where('orders.user_id', $saleId))
             ->when($customerId > 0, fn ($query) => $query->where('orders.customer_id', $customerId))
-            ->selectRaw("COALESCE(SUM({$reportedOrderTotalExpr}), 0) as reported_total")
-            ->first()->reported_total;
+            ->when($productId > 0, fn ($query) => $query->whereExists(fn ($items) => $items
+                ->selectRaw('1')->from('order_items')
+                ->whereColumn('order_items.order_id', 'orders.id')
+                ->where('order_items.product_id', $productId)));
+        if ($productId === 0) {
+            $summary->grand_total = (float) (clone $matchingOrders)
+                ->selectRaw("COALESCE(SUM({$reportedOrderTotalExpr}), 0) as reported_total")
+                ->first()->reported_total;
+        }
 
-        $orderCostSummary = DB::table('orders')
-            ->whereNotIn('orders.status', ['rejected', 'cancelled'])
-            ->whereRaw("{$businessDateExpression} BETWEEN ? AND ?", [$fromDate, $toDate])
-            ->when($saleId > 0, fn ($query) => $query->where('orders.user_id', $saleId))
-            ->when($customerId > 0, fn ($query) => $query->where('orders.customer_id', $customerId))
+        $orderCostSummary = $matchingOrders
             ->selectRaw('COALESCE(SUM(orders.extra_discount_total), 0) as extra_discount_total')
             ->selectRaw('COALESCE(SUM(CASE WHEN orders.extra_discount_total > 0 THEN orders.extra_discount_total ELSE 0 END), 0) as extra_discount')
             ->selectRaw('COALESCE(SUM(CASE WHEN orders.extra_discount_total < 0 THEN -orders.extra_discount_total ELSE 0 END), 0) as extra_increase')
             ->selectRaw("COALESCE(SUM({$customerShippingFeeExpr}), 0) as total_shipping_fee")
             ->first();
-        $summary->total_discount = (float) $summary->item_discount + (float) ($orderCostSummary->extra_discount ?? 0);
-        $summary->total_increase = (float) $summary->item_increase + (float) ($orderCostSummary->extra_increase ?? 0);
-        $summary->total_adjustment = (float) $summary->item_adjustment - (float) ($orderCostSummary->extra_discount_total ?? 0);
+        $summary->total_discount = (float) $summary->item_discount + ($productId === 0 ? (float) $orderCostSummary->extra_discount : 0);
+        $summary->total_increase = (float) $summary->item_increase + ($productId === 0 ? (float) $orderCostSummary->extra_increase : 0);
+        $summary->total_adjustment = (float) $summary->item_adjustment - ($productId === 0 ? (float) $orderCostSummary->extra_discount_total : 0);
         $summary->total_shipping_fee = (float) ($orderCostSummary->total_shipping_fee ?? 0);
 
         $lossTransfers = WarehouseTransfer::query()
@@ -2394,11 +2401,12 @@ class AccountingDashboardController extends Controller
             'product_variants.id as variant_id', 'product_variants.name as variant_name', 'product_variants.size as variant_size',
         ]))->groupBy('products.id', 'products.name', 'products.unit', 'product_variants.id', 'product_variants.name', 'product_variants.size')
             ->orderBy('product_variants.size')->get()->groupBy('product_id');
+        $products = $showProductFilter ? Product::query()->orderBy('name')->orderBy('id')->get(['id', 'name']) : collect();
 
         return view('accounting.daily_sales', compact(
             'items', 'productStats', 'variantStats', 'summary',
             'fromDate', 'toDate', 'saleId', 'customerId',
-            'sort', 'perPage', 'sales', 'customers', 'tab', 'completedAdjustments',
+            'sort', 'perPage', 'sales', 'customers', 'tab', 'completedAdjustments', 'productId', 'products', 'showProductFilter',
         ));
     }
 

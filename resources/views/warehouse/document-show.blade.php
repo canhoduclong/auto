@@ -47,6 +47,8 @@
     .print-company-info { font-size: 8.5px; line-height: 1.35; }
     .print-title { text-align: center; font-size: 18px; font-weight: 800; margin: 4px 0 0; text-transform: uppercase; color: #1f4e79; }
     .print-subtitle { text-align: center; font-size: 9px; font-style: italic; margin-bottom: 6px; color: #1f4e79; }
+    .plain-delivery-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .plain-delivery-header .print-title, .plain-delivery-header .print-subtitle { text-align: left; }
     .print-info { display: grid; grid-template-columns: 1fr 1fr 1fr; border: 1px solid #6b7280; margin-bottom: 7px; }
     .print-info div { padding: 3px 5px; min-height: 18px; border-bottom: 1px solid #d1d5db; }
     .print-info div:nth-child(3n+1), .print-info div:nth-child(3n+2) { border-right: 1px solid #d1d5db; }
@@ -375,6 +377,7 @@
     $companyLogo = 'https://hoanglongtnt.com/storage/media/1XrclAQJcTDneyC1SUTth1Qk976G0W20LO0e51oO.png';
 @endphp
 <div class="stockout-print-sheet">
+    @if($isImport || !$linkedOrder || app(\App\Services\CustomerPrintTemplates::class)->usesBranding($customer, 'delivery'))
     <div class="print-company">
         <div>
             @if($companyLogo)
@@ -389,6 +392,15 @@
     </div>
     <div class="print-title">{{ $isImport ? 'PHIẾU NHẬP KHO' : 'PHIẾU GIAO HÀNG' }}</div>
     <div class="print-subtitle">Số chứng từ: <strong>{{ $document->document_number ?? '#'.$document->id }}</strong></div>
+    @else
+        <header class="plain-delivery-header">
+            <div>
+                <div class="print-title">PHIẾU GIAO HÀNG</div>
+                <div class="print-subtitle">Số chứng từ: <strong>{{ $document->document_number ?? '#'.$document->id }}</strong></div>
+            </div>
+            <div class="print-company-info">Ngày phiếu: <strong>{{ $document->document_date->format('d/m/Y') }}</strong></div>
+        </header>
+    @endif
 
     <div class="print-info">
         <div><span class="print-label">Khách hàng:</span> {{ $customer?->name ?? '—' }}</div>

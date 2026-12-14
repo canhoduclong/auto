@@ -302,6 +302,14 @@
 								<span>{{ __('menu.customer_type') }}</span>
 							</a>
 						</li>
+						@if(auth()->user()?->isAdmin())
+						<li class="nav-item">
+							<a href="{{ route('admin.customer-print-templates.edit') }}" class="nav-link{{ request()->routeIs('admin.customer-print-templates.*') ? ' active' : '' }}">
+								<i class="ph-printer"></i>
+								<span>Mẫu in khách hàng</span>
+							</a>
+						</li>
+						@endif
 						<li class="nav-item">
 							<a href="{{ route('customers.addresses.list') }}" class="nav-link">
 								<i class="ph-map-pin-simple-area"></i>

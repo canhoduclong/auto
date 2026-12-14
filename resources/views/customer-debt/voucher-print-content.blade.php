@@ -19,7 +19,9 @@
     $summaryLabels = array_filter($summaryLabels, fn ($key) => $visibleAmount($row[$key]), ARRAY_FILTER_USE_KEY);
 @endphp
     <article class="voucher voucher-record{{ $receipt ? ' voucher-receipt' : '' }}">
-        <header class="voucher-brand"><strong>{{ $company }}</strong></header>
+        @if($showBranding ?? true)
+            <header class="voucher-brand"><strong>{{ $company }}</strong></header>
+        @endif
         <div class="voucher-body">
             <h1>{{ $paymentConfirmation ? 'Xác nhận đã nhận tiền' : \App\Services\CustomerDebtVouchers::TYPES[$row['type']] }}</h1>
             <div class="voucher-record-meta">

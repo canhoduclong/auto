@@ -85,6 +85,35 @@
         @error('dob') <div class="text-danger small">{{ $message }}</div> @enderror
     </div>
 
+    @if(auth()->user()?->isAdmin())
+        <div class="col-12">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label for="document-customer-kind" class="form-label">Loại khách hàng</label>
+                    <select id="document-customer-kind" name="document_customer_kind" class="form-select">
+                        @foreach(\App\Services\CustomerPrintTemplates::CUSTOMER_KINDS as $value => $label)
+                            <option value="{{ $value }}" @selected(old('document_customer_kind', $customer->document_customer_kind ?? 'other') === $value)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    @error('document_customer_kind')<div class="text-danger small">{{ $message }}</div>@enderror
+                </div>
+                <div class="col-md-6">
+                    <label for="customer-print-template" class="form-label">Mẫu in</label>
+                    <select id="customer-print-template" name="print_template_override" class="form-select" aria-describedby="customer-print-template-help">
+                        <option value="" @selected(!old('print_template_override', $customer->print_template_override ?? null))>Theo cấu hình của nhóm</option>
+                        @foreach(\App\Services\CustomerPrintTemplates::TEMPLATES as $value => $label)
+                            <option value="{{ $value }}" @selected(old('print_template_override', $customer->print_template_override ?? null) === $value)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    @error('print_template_override')<div class="text-danger small">{{ $message }}</div>@enderror
+                    <div id="customer-print-template-help" class="form-text">
+                        Mẫu riêng áp dụng cho phiếu giao hàng, phiếu đề nghị thanh toán và phiếu thu.
+                        <a href="{{ route('admin.customer-print-templates.edit') }}">Cấu hình mẫu theo nhóm</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    @else
     <div class="col-md-6">
         <label class="form-label">{{ __('customers.form.customer_type') }}</label>
         <select name="customer_type_id" class="form-select">
@@ -97,6 +126,7 @@
         </select>
         @error('customer_type_id') <div class="text-danger small">{{ $message }}</div> @enderror
     </div>
+    @endif
 
     <div class="col-md-6">
         <label class="form-label">% hoa hồng sale</label>

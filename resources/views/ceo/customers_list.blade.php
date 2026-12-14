@@ -232,6 +232,9 @@
                             <tr>
                                 <th style="width:48px;">#</th>
                                 <th style="min-width:360px;">Khách hàng</th>
+                                @if($orderPeriod !== null)
+                                    <th class="text-end">Tần suất lấy hàng</th>
+                                @endif
                                 <th>Mã Code cũ</th>
                                 <th>Phụ trách và hạn giữ</th>
                                 <th>Thông tin tạo</th>
@@ -257,6 +260,9 @@
                                     <div class="cust-phone text-nowrap mt-1">{{ $customer->phone ?: '-' }}</div>
                                     <div class="cust-email text-truncate" style="max-width:220px;">{{ $customer->email ?: '-' }}</div>
                                 </td>
+                                @if($orderPeriod !== null)
+                                    <td class="text-end text-nowrap fw-semibold">{{ number_format($customer->orders_in_period_count, 0, ',', '.') }} đơn</td>
+                                @endif
                                 <td>
                                     @if($customer->legacy_code)
                                         <span class="badge rounded-pill" style="background:#f0fdf4;color:#166534;font-size:.72rem;font-weight:600;">{{ $customer->legacy_code }}</span>
@@ -304,7 +310,7 @@
                             </tr>
                             @empty
                             <tr>
-                                <td colspan="6">
+                                <td colspan="{{ $orderPeriod !== null ? 7 : 6 }}">
                                     <div class="cust-empty">
                                         <div style="font-weight:600;">Chưa có khách hàng phù hợp bộ lọc</div>
                                     </div>

@@ -14,6 +14,7 @@ use App\Services\AdminActivityService;
 use App\Services\CustomerDebtPolicyService;
 use App\Services\CustomerDebtSheetService;
 use App\Services\CustomerPriorityService;
+use App\Services\CustomerPrintTemplates;
 use App\Services\CustomerTextImportService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -940,6 +941,8 @@ class CustomerController extends Controller
             'gender' => 'nullable|in:male,female,other',
             'dob' => 'nullable|date',
             'customer_type_id' => 'nullable|exists:customer_types,id',
+            'document_customer_kind' => ['nullable', Rule::in(array_keys(CustomerPrintTemplates::CUSTOMER_KINDS))],
+            'print_template_override' => ['nullable', Rule::in(array_keys(CustomerPrintTemplates::TEMPLATES))],
             'selling_price_markup' => 'nullable|integer|between:-999999999999,999999999999',
             'commission_percent' => 'nullable|numeric|min:0|max:100',
             'legacy_code' => 'nullable|string|max:50',
@@ -970,7 +973,7 @@ class CustomerController extends Controller
             'duplicate_priority_level' => 'nullable|in:2,3',
             'duplicate_takeover' => 'nullable|boolean',
         ]);
-        if (!$request->user()->isAdmin()) unset($data['special_pickup_enabled']);
+        if (!$request->user()->isAdmin()) unset($data['special_pickup_enabled'], $data['document_customer_kind'], $data['print_template_override']);
 
 
         if (!(bool) ($data['use_truck_station'] ?? false)) {
@@ -1160,6 +1163,8 @@ class CustomerController extends Controller
             'gender' => 'nullable|in:male,female,other',
             'dob' => 'nullable|date',
             'customer_type_id' => 'nullable|exists:customer_types,id',
+            'document_customer_kind' => ['nullable', Rule::in(array_keys(CustomerPrintTemplates::CUSTOMER_KINDS))],
+            'print_template_override' => ['nullable', Rule::in(array_keys(CustomerPrintTemplates::TEMPLATES))],
             'selling_price_markup' => 'nullable|integer|between:-999999999999,999999999999',
             'commission_percent' => 'nullable|numeric|min:0|max:100',
             'legacy_code' => 'nullable|string|max:50',
@@ -1188,7 +1193,7 @@ class CustomerController extends Controller
             'province_id' => 'nullable|exists:provinces,id',
             'ward_id' => 'nullable|exists:wards,id',
         ]);
-        if (!$request->user()->isAdmin()) unset($data['special_pickup_enabled']);
+        if (!$request->user()->isAdmin()) unset($data['special_pickup_enabled'], $data['document_customer_kind'], $data['print_template_override']);
 
 
         if (!(bool) ($data['use_truck_station'] ?? false)) {

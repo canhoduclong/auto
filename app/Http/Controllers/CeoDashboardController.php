@@ -473,6 +473,7 @@ class CeoDashboardController extends Controller
             : $request->user()?->hasRole(['ceo', 'admin']), 403);
 
         $query = Customer::with(['type', 'addresses', 'assignedTo', 'user', 'lastOrder']);
+        $orderPeriod = null;
 
         if ($request->routeIs('ceo.customers-list')) {
             $orderFilters = $request->validate([
@@ -485,10 +486,11 @@ class CeoDashboardController extends Controller
                 'order_to_date.after_or_equal' => 'Ngày kết thúc lọc đơn phải từ ngày bắt đầu trở đi.',
             ]);
 
-            if ($period = $orderFilters['order_period'] ?? null) {
+            $orderPeriod = $orderFilters['order_period'] ?? null;
+            if ($orderPeriod !== null) {
                 $timezone = config('app.display_timezone', config('app.timezone'));
                 $today = Carbon::today($timezone)->toImmutable();
-                [$start, $end] = match ($period) {
+                [$start, $end] = match ($orderPeriod) {
                     'today' => [$today, $today],
                     'yesterday' => [$today->subDay(), $today->subDay()],
                     'last_7_days' => [$today->subDays(6), $today],
@@ -499,9 +501,11 @@ class CeoDashboardController extends Controller
                     ],
                 };
                 $storageTimezone = config('app.timezone');
-                $query->whereHas('orders', fn ($orders) => $orders->validForCustomerHistory()
+                $ordersInPeriod = fn ($orders) => $orders->validForCustomerHistory()
                     ->where('orders.created_at', '>=', $start->setTimezone($storageTimezone))
-                    ->where('orders.created_at', '<', $end->addDay()->setTimezone($storageTimezone)));
+                    ->where('orders.created_at', '<', $end->addDay()->setTimezone($storageTimezone));
+                $query->whereHas('orders', $ordersInPeriod)
+                    ->withCount(['orders as orders_in_period_count' => $ordersInPeriod]);
             }
         }
 
@@ -621,7 +625,8 @@ class CeoDashboardController extends Controller
             'creatorUsers',
             'customerFreeDays',
             'employeeStats',
-            'areaStats'
+            'areaStats',
+            'orderPeriod'
         ));
     }
 

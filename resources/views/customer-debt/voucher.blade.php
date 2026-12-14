@@ -56,10 +56,12 @@
 
     @if($lines->isNotEmpty())
         <article class="voucher{{ $receipt ? ' voucher-receipt' : '' }}">
-            <header class="voucher-brand">
-                <span class="voucher-mark" aria-hidden="true">HL</span>
-                <strong>{{ $company }}</strong>
-            </header>
+            @if($showBranding ?? true)
+                <header class="voucher-brand">
+                    <span class="voucher-mark" aria-hidden="true">HL</span>
+                    <strong>{{ $company }}</strong>
+                </header>
+            @endif
             <div class="voucher-body">
                 <h1>{{ $title }}</h1>
                 <p class="voucher-date">Ngày lập {{ $issuedDate }}</p>

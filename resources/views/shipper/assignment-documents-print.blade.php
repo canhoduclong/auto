@@ -23,6 +23,8 @@
         .company-meta strong { font-size:11.5px; }
         h1 { text-align:center; font-size:18px; color:#1f4e79; margin:0; }
         .subtitle { text-align:center; font-size:9px; font-style:italic; color:#1f4e79; margin-bottom:0; }
+        .plain-delivery-header { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+        .plain-delivery-header h1, .plain-delivery-header .subtitle { text-align:left; }
         .info { display:grid; grid-template-columns:51% 24% 25%; border:1px solid #6b7280; margin-bottom:7px; }
         .info.info-with-inline-driver-phone { grid-template-columns:45.5% 24% 30.5%; }
         .info div { padding:2px 5px; min-height:18px; border-bottom:1px solid #d1d5db; border-right:1px solid #d1d5db; min-width:0; overflow-wrap:anywhere; }
@@ -65,6 +67,7 @@
     $companyPhone = \App\Models\Setting::get('company_phone', \App\Models\Setting::get('phone', ''));
     $companyTax = \App\Models\Setting::get('company_tax_code', '');
     $companyLogo = 'https://hoanglongtnt.com/storage/media/1XrclAQJcTDneyC1SUTth1Qk976G0W20LO0e51oO.png';
+    $printTemplates = app(\App\Services\CustomerPrintTemplates::class);
 @endphp
 @if($orders->isEmpty())
 <p style="padding:24px;text-align:center">Không có đơn đã xuất kho trong bộ lọc đã chọn.</p>
@@ -85,6 +88,7 @@
     $lastContactRow = ($hideOrderNote ?? false) && !$hasDeliveryNote;
 @endphp
 <section class="sheet">
+    @if($printTemplates->usesBranding($order->customer, 'delivery'))
     <div class="company">
         <div class="company-brand">
             <div class="company-logo"><img class="logo" src="{{ $companyLogo }}" alt="Logo"></div>
@@ -102,6 +106,15 @@
     </div>
     <h1>{{ $printTitle ?? 'PHIẾU GIAO HÀNG' }}</h1>
     <div class="subtitle">Số chứng từ: <strong>PXK-{{ $order->code ?: $order->id }}</strong></div>
+    @else
+        <header class="plain-delivery-header">
+            <div>
+                <h1>{{ $printTitle ?? 'PHIẾU GIAO HÀNG' }}</h1>
+                <div class="subtitle">Số chứng từ: <strong>PXK-{{ $order->code ?: $order->id }}</strong></div>
+            </div>
+            <div class="company-meta right">Ngày phiếu: <strong>{{ date('d/m/Y', strtotime($selectedDate)) }}</strong></div>
+        </header>
+    @endif
     <div class="print-notice">
         @include('shared.print-testing-disclaimer')
     </div>

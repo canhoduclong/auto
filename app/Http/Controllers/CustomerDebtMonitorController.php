@@ -15,6 +15,7 @@ use App\Services\CustomerDebtPaymentAllocation;
 use App\Services\CustomerDebtPolicyService;
 use App\Services\CustomerDebtSheetService;
 use App\Services\CustomerDebtVouchers;
+use App\Services\CustomerPrintTemplates;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -729,8 +730,9 @@ class CustomerDebtMonitorController extends Controller
         $company = Setting::get('company_legal_name', 'CÔNG TY CỔ PHẦN THỰC PHẨM HOÀNG LONG TNT');
 
         $customer = isset($selected['customer_id'])
-            ? Customer::query()->find($selected['customer_id'], ['id', 'address', 'phone'])
+            ? Customer::query()->find($selected['customer_id'])
             : null;
+        $showBranding = app(CustomerPrintTemplates::class)->usesBranding($customer, $row['type']);
         $sourceEntries = collect($selected['entries'])->sortByDesc('date');
         $address = trim((string) $customer?->address)
             ?: trim((string) $customer?->addresses()->where('is_default', true)->value('note'))
@@ -742,7 +744,7 @@ class CustomerDebtMonitorController extends Controller
         $creator = User::query()->find($creatorId, ['name', 'short_name']);
         $creatorName = trim((string) $creator?->short_name) ?: $creator?->name;
 
-        return compact('selected', 'row', 'company', 'creatorName', 'address', 'phone', 'collectionReceipt', 'paymentConfirmation');
+        return compact('selected', 'row', 'company', 'showBranding', 'creatorName', 'address', 'phone', 'collectionReceipt', 'paymentConfirmation');
     }
 
     public function downloadVoucherDocument(Request $request, string $voucher, string $document, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers)
@@ -1049,12 +1051,14 @@ class CustomerDebtMonitorController extends Controller
         $total = $lines->sum();
         $issuedDate = now(config('app.display_timezone'))->format('d/m/Y');
         $receipt = $presentation === 'receipt';
+        $customer = !empty($selected['customer_id']) ? Customer::query()->find($selected['customer_id']) : null;
+        $showBranding = app(CustomerPrintTemplates::class)->usesBranding($customer, $receipt ? 'receipt' : 'payment-request');
         $title = $receipt ? 'Phiếu thu' : 'Phiếu đề nghị thanh toán';
         $company = \App\Models\Setting::get('company_legal_name', 'CÔNG TY CỔ PHẦN THỰC PHẨM HOÀNG LONG TNT');
         $number = $data['voucher_number'] ?? '';
         $method = ['cash' => 'Tiền mặt', 'transfer' => 'Chuyển khoản'][$data['voucher_method'] ?? ''] ?? '';
 
-        return view('customer-debt.voucher', compact('presentation', 'selected', 'deliveries', 'deliveryTotals', 'lines', 'total', 'issuedDate', 'receipt', 'title', 'company', 'number', 'method', 'reportFrom', 'reportTo'));
+        return view('customer-debt.voucher', compact('presentation', 'selected', 'deliveries', 'deliveryTotals', 'lines', 'total', 'issuedDate', 'receipt', 'title', 'company', 'showBranding', 'number', 'method', 'reportFrom', 'reportTo'));
     }
 
     private function quickCustomerSales()

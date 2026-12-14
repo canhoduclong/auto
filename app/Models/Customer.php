@@ -96,6 +96,8 @@ class Customer extends Model
         'gender',
         'dob',
         'customer_type_id',
+        'document_customer_kind',
+        'print_template_override',
         'note',
         'next_appointment',
         'delivery_time',
