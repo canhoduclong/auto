@@ -99,6 +99,28 @@ class CustomerController extends Controller
         return redirect()->route('customers.index')->with('success', "Đã gán $count khách hàng cho sale.");
     }
 
+    public function bulkUpdatePrintClassification(Request $request)
+    {
+        abort_unless($request->user()?->isAdmin(), 403);
+
+        $validated = $request->validate([
+            'customer_ids' => ['required', 'array', 'list', 'min:1'],
+            'customer_ids.*' => ['required', 'integer', 'min:1', 'distinct'],
+            'document_customer_kind' => ['required', Rule::in(array_keys(CustomerPrintTemplates::CUSTOMER_KINDS))],
+            'print_template_override' => ['present', 'nullable', Rule::in(array_keys(CustomerPrintTemplates::TEMPLATES))],
+        ], [
+            'customer_ids.required' => 'Vui lòng chọn ít nhất một khách hàng.',
+            'document_customer_kind.required' => 'Vui lòng chọn loại khách hàng.',
+        ]);
+
+        $updated = Customer::query()->whereIntegerInRaw('id', $validated['customer_ids'])->update([
+            'document_customer_kind' => $validated['document_customer_kind'],
+            'print_template_override' => $validated['print_template_override'],
+        ]);
+
+        return back()->with('success', "Đã cập nhật loại khách hàng và mẫu in cho {$updated} khách hàng.");
+    }
+
     public function bulkUpdateCommission(Request $request)
     {
         abort_unless($request->user()?->isAdmin(), 403);

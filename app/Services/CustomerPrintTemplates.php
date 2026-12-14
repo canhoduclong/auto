@@ -10,6 +10,7 @@ class CustomerPrintTemplates
     public const CUSTOMER_KINDS = ['company' => 'Công ty', 'business_household' => 'Hộ kinh doanh', 'other' => 'Khác'];
     public const DOCUMENTS = ['delivery' => 'Phiếu giao hàng', 'payment-request' => 'Phiếu đề nghị thanh toán', 'receipt' => 'Phiếu thu'];
     public const TEMPLATES = ['branded' => 'Mẫu có nhận diện công ty', 'plain' => 'Mẫu không logo và tên công ty'];
+    public const DEFAULT_TEMPLATE = 'plain';
     private const SETTING = 'customer_print_templates';
 
     private ?array $templates = null;
@@ -29,6 +30,6 @@ class CustomerPrintTemplates
     {
         $kind = $customer?->document_customer_kind ?? 'other';
 
-        return ($customer?->print_template_override ?? $this->selections()[$kind][$document] ?? 'branded') !== 'plain';
+        return ($customer?->print_template_override ?? $this->selections()[$kind][$document] ?? self::DEFAULT_TEMPLATE) === 'branded';
     }
 }

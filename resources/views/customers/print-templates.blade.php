@@ -31,7 +31,7 @@
                                 <select class="form-select form-select-sm" name="templates[{{ $kind }}][{{ $document }}]"
                                         id="print-{{ $kind }}-{{ $document }}">
                                     @foreach(CustomerPrintTemplates::TEMPLATES as $value => $name)
-                                        <option value="{{ $value }}" @selected(old("templates.$kind.$document", $selections[$kind][$document] ?? 'branded') === $value)>{{ $name }}</option>
+                                        <option value="{{ $value }}" @selected(old("templates.$kind.$document", $selections[$kind][$document] ?? CustomerPrintTemplates::DEFAULT_TEMPLATE) === $value)>{{ $name }}</option>
                                     @endforeach
                                 </select>
                             </div>

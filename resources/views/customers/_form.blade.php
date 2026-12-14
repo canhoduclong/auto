@@ -98,11 +98,16 @@
                     @error('document_customer_kind')<div class="text-danger small">{{ $message }}</div>@enderror
                 </div>
                 <div class="col-md-6">
+                    @php
+                        $selectedPrintTemplate = old('print_template_override', isset($customer) && $customer->exists
+                            ? $customer->print_template_override
+                            : \App\Services\CustomerPrintTemplates::DEFAULT_TEMPLATE);
+                    @endphp
                     <label for="customer-print-template" class="form-label">Mẫu in</label>
                     <select id="customer-print-template" name="print_template_override" class="form-select" aria-describedby="customer-print-template-help">
-                        <option value="" @selected(!old('print_template_override', $customer->print_template_override ?? null))>Theo cấu hình của nhóm</option>
+                        <option value="" @selected(!$selectedPrintTemplate)>Theo cấu hình của nhóm</option>
                         @foreach(\App\Services\CustomerPrintTemplates::TEMPLATES as $value => $label)
-                            <option value="{{ $value }}" @selected(old('print_template_override', $customer->print_template_override ?? null) === $value)>{{ $label }}</option>
+                            <option value="{{ $value }}" @selected($selectedPrintTemplate === $value)>{{ $label }}</option>
                         @endforeach
                     </select>
                     @error('print_template_override')<div class="text-danger small">{{ $message }}</div>@enderror

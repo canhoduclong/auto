@@ -285,6 +285,30 @@
                         @endif
                     </div>
                     @if($isAdmin)
+                    <form id="bulkPrintClassificationForm" action="{{ route('customers.bulk-print-classification') }}" method="POST"
+                          class="d-flex flex-wrap align-items-end gap-2">
+                        @csrf
+                        <div>
+                            <label class="form-label small mb-1" for="bulk-customer-kind">Loại khách hàng</label>
+                            <select id="bulk-customer-kind" name="document_customer_kind" class="form-select form-select-sm" required>
+                                <option value="">Chọn loại khách hàng</option>
+                                @foreach(\App\Services\CustomerPrintTemplates::CUSTOMER_KINDS as $key => $label)
+                                    <option value="{{ $key }}" @selected(old('document_customer_kind') === $key)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
+                            <label class="form-label small mb-1" for="bulk-customer-print-template">Mẫu in</label>
+                            <select id="bulk-customer-print-template" name="print_template_override" class="form-select form-select-sm">
+                                @foreach(\App\Services\CustomerPrintTemplates::TEMPLATES as $key => $label)
+                                    <option value="{{ $key }}" @selected(old('print_template_override', \App\Services\CustomerPrintTemplates::DEFAULT_TEMPLATE) === $key)>{{ $label }}</option>
+                                @endforeach
+                                <option value="" @selected(old('print_template_override', \App\Services\CustomerPrintTemplates::DEFAULT_TEMPLATE) === null)>Theo cấu hình của nhóm</option>
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-sm btn-primary">Cập nhật loại và mẫu in</button>
+                    </form>
+
                     <form id="bulkAssignSaleForm" action="{{ route('customers.bulkAssignSale') }}" method="POST" class="d-flex flex-wrap align-items-center gap-2">
                         @csrf
                         <input type="hidden" name="ids" id="bulkAssignSaleIds">
@@ -696,6 +720,23 @@ document.addEventListener('DOMContentLoaded', function () {
     checkAll && checkAll.addEventListener('change', function () {
         rowChecks.forEach(cb => cb.checked = checkAll.checked);
     });
+
+    const bulkPrintClassificationForm = document.getElementById('bulkPrintClassificationForm');
+    if (bulkPrintClassificationForm) {
+        const selectedRows = () => Array.from(rowChecks).filter(row => row.checked);
+        bulkPrintClassificationForm.addEventListener('submit', event => {
+            const count = selectedRows().length;
+            if (!count) {
+                event.preventDefault();
+                alert('Vui lòng chọn ít nhất một khách hàng.');
+            } else if (!confirm('Cập nhật loại khách hàng và mẫu in cho ' + count + ' khách đã chọn?')) {
+                event.preventDefault();
+            }
+        });
+        bulkPrintClassificationForm.addEventListener('formdata', event => {
+            selectedRows().forEach(row => event.formData.append('customer_ids[]', row.value));
+        });
+    }
 
     const bulkForm = document.getElementById('bulkDeleteForm');
     if (bulkForm) {
