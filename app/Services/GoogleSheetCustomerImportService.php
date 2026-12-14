@@ -349,10 +349,10 @@ class GoogleSheetCustomerImportService
         });
     }
 
-    public function commit(string $token, User $actor, bool $canCreate, int $limit = 25, ?string $sourceKey = null): array
+    public function commit(string $token, User $actor, bool $canCreate, int $limit = 25, ?string $sourceKey = null, ?array $linkSourceKeys = null): array
     {
-        return Cache::lock('customer-sheet-preview:'.$token, 120)->block(5, function () use ($token, $actor, $canCreate, $limit, $sourceKey) {
-            return Cache::lock('customer-debt-load', 120)->block(5, function () use ($token, $actor, $canCreate, $limit, $sourceKey) {
+        return Cache::lock('customer-sheet-preview:'.$token, 120)->block(5, function () use ($token, $actor, $canCreate, $limit, $sourceKey, $linkSourceKeys) {
+            return Cache::lock('customer-debt-load', 120)->block(5, function () use ($token, $actor, $canCreate, $limit, $sourceKey, $linkSourceKeys) {
                 $snapshot = $this->snapshot($token, $actor);
                 $counts = ['created' => 0, 'linked' => 0, 'skipped' => 0, 'errors' => 0];
                 if (($snapshot['mode'] ?? 'import') === 'sync') {
@@ -364,9 +364,18 @@ class GoogleSheetCustomerImportService
                     abort_unless(isset($rows[$sourceKey]), 422, 'Khách không có trong bản xem trước.');
                     $rows = [$sourceKey => $rows[$sourceKey]];
                 }
+                if ($linkSourceKeys !== null) {
+                    abort_if(array_diff($linkSourceKeys, array_keys($rows)), 422, 'Có khách đã chọn không nằm trong bản xem trước.');
+                    $rows = array_intersect_key($rows, array_fill_keys($linkSourceKeys, true));
+                }
                 foreach ($rows as $key => $row) {
                     if ($limit <= $counts['created'] + $counts['linked'] + $counts['errors'] + ($counts['updated'] ?? 0)) {
                         break;
+                    }
+                    if ($linkSourceKeys !== null && ($row['status'] !== 'link' || !$row['pending_link'])) {
+                        $counts['skipped']++;
+
+                        continue;
                     }
                     if (in_array($row['status'], ['imported', 'unchanged'], true)) {
                         continue;

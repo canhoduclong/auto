@@ -618,6 +618,36 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(['NEW01'], $data['rows']->pluck('code')->all());
     }
 
+    public function test_pending_google_customer_bulk_link_only_applies_selected_matches(): void
+    {
+        $importer = $this->sheetCustomerImporter($this->customerSheetValues([
+            ['CRM01', 'Chị Bình', '', '1000'],
+            ['KH02', 'Anh Hải', '', '1000'],
+            ['NEW01', 'Khách mới', '', '1000'],
+        ]));
+        $actor = $this->user('admin');
+        $token = $importer->load($actor);
+        $rows = collect($importer->plan($importer->snapshot($token, $actor)))->keyBy('code');
+        self::assertSame('link', $rows['KH02']['status']);
+        $controller = new \App\Http\Controllers\GoogleSheetCustomerImportController;
+        $params = ['preview' => $token, 'status' => 'pending_link'];
+
+        try {
+            $controller->commit($this->request($params, 'admin'), $importer);
+            self::fail('Empty selection accepted.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            self::assertArrayHasKey('link_source_keys', $exception->errors());
+        }
+
+        $request = $this->request($params + ['link_source_keys' => [$rows['CRM01']['key'], $rows['NEW01']['key']]], 'admin');
+        $request->headers->set('Accept', 'application/json');
+        $result = $controller->commit($request, $importer)->getData(true);
+        self::assertSame(['created' => 0, 'linked' => 1, 'skipped' => 1, 'errors' => 0], $result['counts']);
+        self::assertSame([$rows['CRM01']['key']], array_keys((new CustomerDebtSheetService)->mappings()));
+        self::assertSame(2, DB::table('customers')->count());
+        self::assertSame(0, $controller->commit($request, $importer)->getData(true)['counts']['linked']);
+    }
+
     public function test_google_customer_import_links_and_creates_once_without_overwriting_existing_data(): void
     {
         \Illuminate\Support\Facades\Event::fake(['eloquent.created: App\Models\Customer']);

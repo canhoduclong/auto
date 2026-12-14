@@ -47,6 +47,8 @@
     @endif
     @if($snapshot)
     @if($syncMode)<div class="alert alert-info py-2 small">Chế độ đồng bộ · Chỉ cập nhật trường đã chọn và có giá trị trên Sheet; ô trống giữ nguyên dữ liệu hiện tại. Xem thay đổi cũ → mới bên dưới trước khi áp dụng.</div>@endif
+    <div data-sheet-link-notice class="alert py-2" role="status" hidden></div>
+    <div data-sheet-import-results>
     <div class="sheet-customer-stats mb-3">
         @foreach(['all'=>['Tổng khách nguồn',$total],'pending_link'=>['Chờ ghép',$pendingCount],'link'=>['Ghép khách hiện có',$counts['link'] ?? 0],'create'=>['Khách mới',$counts['create'] ?? 0],'update'=>['Có thay đổi',$counts['update'] ?? 0],'unchanged'=>['Không thay đổi',$counts['unchanged'] ?? 0],'conflict'=>['Cần xử lý',$counts['conflict'] ?? 0],'imported'=>['Đã import',$counts['imported'] ?? 0],'skip'=>['Bỏ qua',$counts['skip'] ?? 0]] as $state=>$stat)
         <a href="{{ request()->fullUrlWithQuery(['status'=>$state,'page'=>1]) }}" class="sheet-customer-stat {{ request('status','all') === $state ? 'active' : '' }}"><strong>{{ number_format($stat[1],0,',','.') }}</strong><span>{{ $stat[0] }}</span></a>
@@ -55,11 +57,33 @@
     <div class="card"><div class="card-body d-flex flex-wrap justify-content-between gap-3 align-items-end">
         <form method="GET" class="d-flex flex-wrap gap-2 align-items-end"><input type="hidden" name="preview" value="{{ request('preview') }}"><div><label class="form-label" for="sheet-import-search">Tên / mã khách</label><input id="sheet-import-search" name="search" value="{{ request('search') }}" maxlength="150" class="form-control"></div><div><label class="form-label" for="sheet-import-status">Phân loại</label><select id="sheet-import-status" name="status" class="form-select">@foreach(['all'=>'Tất cả','pending_link'=>'Chờ ghép','link'=>'Ghép khách hiện có','create'=>'Khách mới','update'=>'Có thay đổi','unchanged'=>'Không thay đổi','conflict'=>'Cần xử lý','imported'=>'Đã import','skip'=>'Bỏ qua','error'=>'Import lỗi'] as $value=>$label)<option value="{{ $value }}" @selected(request('status','all') === $value)>{{ $label }}</option>@endforeach</select></div><button class="btn btn-primary">Lọc</button></form>
         @unless($pendingOnly)<form method="POST" action="{{ route('customers.sheet-import.commit') }}" data-sheet-import-commit>@csrf<input type="hidden" name="preview" value="{{ request('preview') }}"><button class="btn btn-primary" @disabled($readyCount === 0)>{{ $syncMode ? 'Áp dụng đồng bộ' : 'Import' }} {{ $readyCount }} khách đã sẵn sàng</button></form>@endunless
+        @if($pendingOnly)
+            <form id="sheet-selected-links" method="POST" action="{{ route('customers.sheet-import.commit') }}" data-sheet-link-ajax>
+                @csrf
+                <input type="hidden" name="preview" value="{{ request('preview') }}">
+                <input type="hidden" name="status" value="pending_link">
+                <input type="hidden" name="page" value="{{ $rows->currentPage() }}">
+                <input type="hidden" name="search" value="{{ request('search') }}">
+                <button type="submit" class="btn btn-primary" data-apply-selected disabled>Ghép các dòng đã chọn</button>
+            </form>
+        @endif
     </div>
+        @if($pendingOnly)<div class="small text-muted px-3 pb-3">Chọn các dòng đã xác định được khách hệ thống trên trang này.</div>@endif
         @unless($pendingOnly)<div class="small text-muted px-3 pb-3">Nút import xử lý toàn bộ khách đã sẵn sàng trong bản xem trước, gồm cả các trang khác. Các dòng “Cần xử lý” và “Bỏ qua” được giữ lại. @if(!$canCreate)Tài khoản chưa có quyền tạo khách mới; chỉ thực hiện ghép khách hiện có. @endif</div>@endunless
-        <div class="table-responsive sheet-customer-scroll"><table class="table table-hover mb-0"><thead><tr><th>Khách trong Sheet</th><th>NVKD nguồn</th><th>Khách hệ thống / Khách mới</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+        <div class="table-responsive sheet-customer-scroll"><table class="table table-hover mb-0"><thead><tr>
+            @if($pendingOnly)<th class="sheet-customer-select"><input type="checkbox" class="form-check-input" data-select-sheet-links aria-label="Chọn tất cả dòng sẵn sàng ghép trên trang này"></th>@endif
+            <th>Khách trong Sheet</th><th>NVKD nguồn</th><th>Khách hệ thống / Khách mới</th><th>Trạng thái</th><th></th></tr></thead><tbody>
         @forelse($rows as $row)
-        <tr><td><strong>{{ $row['name'] }}</strong><div class="small text-muted">{{ $row['code'] ?: 'Chưa có mã KH' }}</div><div class="small mt-2">Điện thoại: {{ $row['phone'] ?: 'Chưa có' }}<br>Địa chỉ: {{ $row['address'] ?: 'Chưa có' }}<br>Giờ giao: {{ $row['delivery_time'] ?: 'Chưa có' }}</div>
+        <tr>
+        @if($pendingOnly)
+            <td class="sheet-customer-select">
+                @if($row['status'] === 'link')
+                    <input type="checkbox" class="form-check-input" name="link_source_keys[]" value="{{ $row['key'] }}"
+                           form="sheet-selected-links" data-sheet-link aria-label="Chọn ghép {{ $row['name'] }}">
+                @endif
+            </td>
+        @endif
+        <td><strong>{{ $row['name'] }}</strong><div class="small text-muted">{{ $row['code'] ?: 'Chưa có mã KH' }}</div><div class="small mt-2">Điện thoại: {{ $row['phone'] ?: 'Chưa có' }}<br>Địa chỉ: {{ $row['address'] ?: 'Chưa có' }}<br>Giờ giao: {{ $row['delivery_time'] ?: 'Chưa có' }}</div>
             @if(isset($row['last_import_id']))
                 <div class="small text-muted mt-1" title="{{ $row['last_import_id'] }}">
                     {{ $row['source_change'] === 'added' ? 'Thêm ở lần nạp' : 'Cập nhật ở lần nạp' }}
@@ -76,15 +100,16 @@
             @if(!empty($row['result']) && !$row['result']['ok'])<div class="small text-danger mt-1">{{ $row['result']['message'] }}</div>@endif</td>
         <td>
         @if($row['status'] === 'link' || ($row['status'] === 'create' && $canCreate) || ($row['status'] === 'update' && $row['can_update']))
-        <form method="POST" action="{{ route('customers.sheet-import.commit') }}" data-sheet-import-loading class="mb-2">
+        <form method="POST" action="{{ route('customers.sheet-import.commit') }}" @if($pendingOnly) data-sheet-link-ajax @else data-sheet-import-loading @endif class="mb-2">
             @csrf<input type="hidden" name="preview" value="{{ request('preview') }}"><input type="hidden" name="source_key" value="{{ $row['key'] }}">
             @foreach(['page','search','status'] as $filter)<input type="hidden" name="{{ $filter }}" value="{{ request($filter) }}">@endforeach
             <button class="btn btn-sm btn-primary">{{ $syncMode ? 'Áp dụng đồng bộ' : 'Áp dụng' }}</button>
         </form>
         @endif
         @if($row['status'] !== 'imported')<button type="button" class="btn btn-sm btn-outline-primary sheet-customer-choice" data-key="{{ $row['key'] }}" data-source-name="{{ $row['name'] }}" data-name="{{ $row['new_name'] }}" data-code="{{ $row['new_code'] }}" data-sale="{{ $row['sale_id'] }}" data-customer="{{ $row['target']?->id }}" data-target="{{ $row['target']?->name }}" data-status="{{ $row['status'] }}" data-phone="{{ $row['phone'] }}" data-address="{{ $row['address'] }}" data-delivery-time="{{ $row['delivery_time'] }}" data-revision="{{ $row['target_revision'] }}" data-sync-fields="{{ json_encode($row['sync_preferences']) }}" data-can-update="{{ $row['can_update'] ? '1' : '0' }}">Chọn ghép / tạo</button>@endif</td></tr>
-        @empty<tr><td colspan="5" class="text-center text-muted py-4">{{ $pendingOnly ? 'Không có khách đang chờ ghép trong bản xem trước.' : 'Không có khách phù hợp.' }}</td></tr>@endforelse
+        @empty<tr><td colspan="{{ $pendingOnly ? 6 : 5 }}" class="text-center text-muted py-4">{{ $pendingOnly ? 'Không có khách đang chờ ghép trong bản xem trước.' : 'Không có khách phù hợp.' }}</td></tr>@endforelse
         </tbody></table></div><div class="card-body">{{ $rows->links() }}</div>
+    </div>
     </div>
     <dialog id="sheet-customer-dialog" aria-labelledby="sheet-customer-dialog-title"><form action="{{ route('customers.sheet-import.decide') }}" method="POST">@csrf<input type="hidden" name="preview" value="{{ request('preview') }}"><input type="hidden" name="source_key"><input type="hidden" name="customer_id"><input type="hidden" name="customer_revision">
         <div class="d-flex justify-content-between align-items-center mb-3"><h4 id="sheet-customer-dialog-title" class="mb-0">Ghép / tạo khách hàng</h4><button class="btn btn-sm btn-light" type="button" data-choice-close aria-label="Đóng">×</button></div>
@@ -109,6 +134,7 @@
 .sheet-customer-stat {background:#fff;border:1px solid #dbe3ee;border-radius:8px;padding:12px;color:#19324d;display:flex;flex-direction:column;gap:4px;font-size:12px;}
 .sheet-customer-stat strong {font-size:23px;}.sheet-customer-stat.active {border-color:#1688ff;background:#f0f7ff;}
 .sheet-customer-scroll th {background:#f4f7fb;font-size:12px;}.sheet-customer-scroll td {vertical-align:top;min-width:125px;font-size:13px;}
+.sheet-customer-scroll .sheet-customer-select { min-width:0; width:2.5rem; text-align:center; }
 #sheet-customer-dialog {margin:auto;width:min(640px,95vw);max-height:90vh;overflow:auto;border:1px solid #dbe3ee;border-radius:12px;padding:24px;color:#19324d;}
 #sheet-customer-dialog::backdrop {background:rgba(15,23,42,.45);}
 .sheet-customer-result {display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #e2e8f0;}
@@ -119,6 +145,76 @@
 @push('scripts')
 <script>
 (() => {
+    const resultsPanel = document.querySelector('[data-sheet-import-results]');
+    const linkNotice = document.querySelector('[data-sheet-link-notice]');
+    let applyingLinks = false;
+    const showLinkNotice = (message, failed = false) => {
+        linkNotice.className = 'alert py-2 alert-' + (failed ? 'warning' : 'success');
+        linkNotice.textContent = message;
+        linkNotice.hidden = false;
+    };
+    const syncLinkSelection = () => {
+        const checks = [...resultsPanel.querySelectorAll('[data-sheet-link]')];
+        const all = resultsPanel.querySelector('[data-select-sheet-links]');
+        const button = resultsPanel.querySelector('[data-apply-selected]');
+        if (!all || !button) return;
+        const selected = checks.filter(check => check.checked).length;
+        all.disabled = applyingLinks || checks.length === 0;
+        all.checked = checks.length > 0 && selected === checks.length;
+        all.indeterminate = selected > 0 && selected < checks.length;
+        button.disabled = applyingLinks || selected === 0;
+        button.textContent = applyingLinks ? 'Đang áp dụng…' : (selected ? 'Ghép ' + selected + ' dòng đã chọn' : 'Ghép các dòng đã chọn');
+    };
+    const refreshResults = async url => {
+        const response = await fetch(url, {headers:{Accept:'text/html','X-Requested-With':'XMLHttpRequest'}});
+        if (!response.ok) throw new Error('Không tải lại được danh sách. Vui lòng làm mới trang.');
+        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const updated = doc.querySelector('[data-sheet-import-results]');
+        if (!updated) throw new Error('Không tải lại được bản xem trước. Vui lòng làm mới trang.');
+        const selectedKeys = new Set([...resultsPanel.querySelectorAll('[data-sheet-link]:checked')].map(check => check.value));
+        resultsPanel.replaceChildren(...updated.childNodes);
+        resultsPanel.querySelectorAll('[data-sheet-link]').forEach(check => { check.checked = selectedKeys.has(check.value); });
+        if (response.url) history.replaceState(history.state, '', response.url);
+        syncLinkSelection();
+    };
+    resultsPanel?.addEventListener('change', event => {
+        if (event.target.matches('[data-select-sheet-links]')) {
+            resultsPanel.querySelectorAll('[data-sheet-link]').forEach(check => { check.checked = event.target.checked; });
+        }
+        if (event.target.matches('[data-select-sheet-links], [data-sheet-link]')) syncLinkSelection();
+    });
+    resultsPanel?.addEventListener('submit', async event => {
+        const form = event.target;
+        if (!form.matches('[data-sheet-link-ajax]')) return;
+        event.preventDefault();
+        if (applyingLinks) return;
+
+        const body = new FormData(form);
+        if (form.id === 'sheet-selected-links' && !body.has('link_source_keys[]')) return;
+        applyingLinks = true;
+        const controls = [...resultsPanel.querySelectorAll('[data-sheet-link], [data-sheet-link-ajax] button, .sheet-customer-choice')]
+            .filter(control => !control.disabled);
+        controls.forEach(control => { control.disabled = true; });
+        syncLinkSelection();
+        linkNotice.hidden = true;
+        let result;
+        try {
+            const response = await fetch(form.action, {method:'POST', body, headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
+            const payload = await response.json();
+            if (!response.ok) throw new Error(Object.values(payload.errors || {}).flat()[0] || payload.message || 'Không áp dụng được lựa chọn.');
+            result = payload;
+            await refreshResults(result.url);
+            showLinkNotice(result.message, result.counts.errors > 0 || result.counts.skipped > 0);
+        } catch (failure) {
+            showLinkNotice(result ? result.message + ' ' + failure.message : failure.message, true);
+        } finally {
+            applyingLinks = false;
+            controls.forEach(control => { control.disabled = false; });
+            syncLinkSelection();
+        }
+    });
+    if (resultsPanel) syncLinkSelection();
+
     document.querySelectorAll('[data-sheet-import-loading]').forEach(form => form.addEventListener('submit', () => { const button=form.querySelector('button'); button.disabled=true;button.textContent='Đang xử lý…'; }));
     const commitForm=document.querySelector('[data-sheet-import-commit]');
     if(commitForm)commitForm.addEventListener('submit',async event=>{
@@ -166,7 +262,9 @@
             dialog.querySelector('[data-choice-prev]').disabled=page<=1;dialog.querySelector('[data-choice-next]').disabled=page>=lastPage;
         }catch(failure){if(failure.name!=='AbortError'&&current===sequence)results.textContent=failure.message;}
     };
-    document.querySelectorAll('.sheet-customer-choice').forEach(button=>button.addEventListener('click',()=>{
+    resultsPanel.addEventListener('click', event => {
+        const button = event.target.closest('.sheet-customer-choice');
+        if (!button || applyingLinks) return;
         form.reset();error.hidden=true;form.elements.source_key.value=button.dataset.key;form.elements.customer_id.value=button.dataset.customer;form.elements.customer_revision.value=button.dataset.revision;
         dialog.querySelectorAll('[data-choice-sync] input').forEach(input=>input.checked=JSON.parse(button.dataset.syncFields||'[]').includes(input.value));
         dialog.querySelector('[data-choice-source]').textContent=button.dataset.sourceName;
@@ -174,7 +272,7 @@
         form.elements.name.value=button.dataset.name;form.elements.customer_code.value=button.dataset.code;form.elements.phone.value=button.dataset.phone;form.elements.address.value=button.dataset.address;form.elements.delivery_time.value=button.dataset.deliveryTime;form.elements.sale_id.value=button.dataset.sale;
         action.value=button.dataset.status==='update'&&button.dataset.canUpdate==='1' ? 'update' : button.dataset.status==='create'&&@json($canCreate) ? 'create' : (button.dataset.status==='skip' ? 'skip' : 'link');
         refreshFields();page=1;search.value='';dialog.showModal();lookup();
-    }));
+    });
     action.addEventListener('change',refreshFields);close.addEventListener('click',()=>dialog.close());
     dialog.addEventListener('close',()=>{if(abort)abort.abort();sequence++;});
     dialog.addEventListener('cancel',event=>{if(save.disabled)event.preventDefault();});
@@ -185,7 +283,23 @@
         event.preventDefault();if(save.disabled||!form.reportValidity())return;
         if(['link','update'].includes(action.value)&&!form.elements.customer_id.value){error.textContent='Hãy chọn một khách trong danh sách.';error.hidden=false;return;}
         save.disabled=true;close.disabled=true;error.hidden=true;
-        try {const response=await fetch(form.getAttribute('action'),{method:'POST',body:new FormData(form),headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});const result=await response.json();if(!response.ok)throw new Error(Object.values(result.errors||{}).flat()[0]||result.message||'Không lưu được lựa chọn.');window.location.reload();}
+        try {
+            const response=await fetch(form.getAttribute('action'),{method:'POST',body:new FormData(form),headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
+            const result=await response.json();
+            if(!response.ok)throw new Error(Object.values(result.errors||{}).flat()[0]||result.message||'Không lưu được lựa chọn.');
+            if (!resultsPanel.querySelector('#sheet-selected-links')) {
+                window.location.reload();
+                return;
+            }
+            try {
+                await refreshResults(window.location.href);
+                showLinkNotice(result.message);
+            } catch (failure) {
+                showLinkNotice(result.message + ' ' + failure.message, true);
+            }
+            dialog.close();
+            save.disabled=false;close.disabled=false;
+        }
         catch(failure){error.textContent=failure.message;error.hidden=false;save.disabled=false;close.disabled=false;}
     });
 })();

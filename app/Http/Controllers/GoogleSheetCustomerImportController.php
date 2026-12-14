@@ -53,6 +53,10 @@ class GoogleSheetCustomerImportController extends Controller
             return $search === '' || str_contains(Customer::normalizeName($row['name'].' '.$row['code'].' '.($row['target']?->name ?? '')), $search);
         });
         $page = (int) ($data['page'] ?? 1);
+        $lastPage = max(1, (int) ceil($visible->count() / 40));
+        if ($pendingOnly && $page > $lastPage) {
+            return redirect()->route('customers.sheet-import.index', array_replace($data, ['page' => $lastPage]));
+        }
         $rows = new \Illuminate\Pagination\LengthAwarePaginator($visible->forPage($page, 40)->values(), $visible->count(), 40, $page, ['path' => $request->url(), 'query' => $request->except('page')]);
 
         return view('customers.google-sheet-import', ['snapshot' => $snapshot, 'rows' => $rows, 'counts' => $counts, 'total' => $counts->sum(), 'sales' => $service->sales(), 'canCreate' => Gate::forUser($request->user())->allows('create', Customer::class), 'connectionEmail' => $sheets->connectionEmail(), 'readyCount' => $readyCount, 'pendingCount' => $pendingCount, 'pendingOnly' => $pendingOnly, 'importHistory' => $service->importHistory(), 'syncMode' => ($snapshot['mode'] ?? 'import') === 'sync', 'canReassign' => $request->user()->isAdmin() || $request->user()->hasPermission('customers.assign-sale')]);
@@ -115,9 +119,33 @@ class GoogleSheetCustomerImportController extends Controller
     public function commit(Request $request, GoogleSheetCustomerImportService $service)
     {
         $this->authorizeImport($request);
-        $data = $request->validate(['preview' => 'required|uuid', 'source_key' => 'nullable|string|size:64|regex:/^[a-f0-9]{64}$/', 'page' => 'nullable|integer|min:1', 'search' => 'nullable|string|max:150', 'status' => 'nullable|in:all,pending_link,link,create,update,unchanged,conflict,imported,skip,error']);
+        $data = $request->validate([
+            'preview' => 'required|uuid',
+            'source_key' => 'prohibits:link_source_keys|nullable|string|size:64|regex:/^[a-f0-9]{64}$/',
+            'link_source_keys' => [
+                Rule::requiredIf($request->input('status') === 'pending_link' && !$request->filled('source_key')),
+                'array', 'list', 'min:1', 'max:40',
+            ],
+            'link_source_keys.*' => 'required|distinct|string|size:64|regex:/^[a-f0-9]{64}$/',
+            'page' => 'nullable|integer|min:1',
+            'search' => 'nullable|string|max:150',
+            'status' => 'nullable|in:all,pending_link,link,create,update,unchanged,conflict,imported,skip,error',
+        ], ['link_source_keys.required' => 'Vui lòng chọn ít nhất một dòng sẵn sàng ghép.']);
         $canCreate = Gate::forUser($request->user())->allows('create', Customer::class);
-        $counts = $service->commit($data['preview'], $request->user(), $canCreate, 25, $data['source_key'] ?? null);
+        $selectedLinks = $data['link_source_keys'] ?? null;
+        $counts = $service->commit(
+            $data['preview'], $request->user(), $canCreate, $selectedLinks !== null ? count($selectedLinks) : 25,
+            $data['source_key'] ?? null, $selectedLinks
+        );
+        $url = route('customers.sheet-import.index', array_intersect_key($data, array_flip(['preview', 'page', 'search', 'status'])));
+        if ($selectedLinks !== null) {
+            $message = "Đã ghép {$counts['linked']} khách. Bỏ qua {$counts['skipped']} dòng chưa đủ điều kiện. Lỗi {$counts['errors']} dòng.";
+            if ($request->expectsJson()) {
+                return response()->json(compact('counts', 'message', 'url'));
+            }
+
+            return redirect()->to($url)->with($counts['errors'] > 0 ? 'error' : 'success', $message);
+        }
         $rows = collect($service->plan($service->snapshot($data['preview'], $request->user())));
         $remaining = $rows->filter(fn ($row) => $row['status'] === 'link' || ($canCreate && $row['status'] === 'create') || ($row['status'] === 'update' && Gate::forUser($request->user())->allows('update', $row['target'])))->count();
         $created = $rows->filter(fn ($row) => ($row['result']['ok'] ?? false) && $row['result']['action'] === 'create')->count();
@@ -129,14 +157,16 @@ class GoogleSheetCustomerImportController extends Controller
         }
         if (! empty($data['source_key'])) {
             $result = $service->snapshot($data['preview'], $request->user())['results'][$data['source_key']] ?? null;
-            $message = ! empty($result['ok']) ? 'Đã áp dụng đồng bộ cho khách được chọn.' : ($result['message'] ?? 'Khách này chưa sẵn sàng để áp dụng.');
+            $message = ! empty($result['ok']) ? 'Đã áp dụng cho khách được chọn.' : ($result['message'] ?? 'Khách này chưa sẵn sàng để áp dụng.');
         }
-        $request->session()->flash($counts['errors'] > 0 ? 'error' : 'success', $message);
-        $url = route('customers.sheet-import.index', array_intersect_key($data, array_flip(['preview', 'page', 'search', 'status'])));
         if ($request->expectsJson()) {
-            return response()->json(['counts' => $counts, 'remaining' => $remaining, 'url' => $url]);
+            if (($data['status'] ?? null) !== 'pending_link') {
+                $request->session()->flash($counts['errors'] > 0 ? 'error' : 'success', $message);
+            }
+
+            return response()->json(compact('counts', 'remaining', 'url', 'message'));
         }
 
-        return redirect()->to($url);
+        return redirect()->to($url)->with($counts['errors'] > 0 ? 'error' : 'success', $message);
     }
 }
