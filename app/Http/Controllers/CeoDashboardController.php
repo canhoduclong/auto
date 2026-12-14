@@ -27,6 +27,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 
 class CeoDashboardController extends Controller
 {
@@ -472,6 +473,37 @@ class CeoDashboardController extends Controller
             : $request->user()?->hasRole(['ceo', 'admin']), 403);
 
         $query = Customer::with(['type', 'addresses', 'assignedTo', 'user', 'lastOrder']);
+
+        if ($request->routeIs('ceo.customers-list')) {
+            $orderFilters = $request->validate([
+                'order_period' => ['nullable', Rule::in(['today', 'yesterday', 'last_7_days', 'last_15_days', 'custom'])],
+                'order_from_date' => ['exclude_unless:order_period,custom', 'required', 'date_format:Y-m-d'],
+                'order_to_date' => ['exclude_unless:order_period,custom', 'required', 'date_format:Y-m-d', 'after_or_equal:order_from_date'],
+            ], [
+                'order_from_date.required' => 'Vui lòng chọn ngày bắt đầu lọc đơn.',
+                'order_to_date.required' => 'Vui lòng chọn ngày kết thúc lọc đơn.',
+                'order_to_date.after_or_equal' => 'Ngày kết thúc lọc đơn phải từ ngày bắt đầu trở đi.',
+            ]);
+
+            if ($period = $orderFilters['order_period'] ?? null) {
+                $timezone = config('app.display_timezone', config('app.timezone'));
+                $today = Carbon::today($timezone)->toImmutable();
+                [$start, $end] = match ($period) {
+                    'today' => [$today, $today],
+                    'yesterday' => [$today->subDay(), $today->subDay()],
+                    'last_7_days' => [$today->subDays(6), $today],
+                    'last_15_days' => [$today->subDays(14), $today],
+                    'custom' => [
+                        $today->setDateFrom($orderFilters['order_from_date']),
+                        $today->setDateFrom($orderFilters['order_to_date']),
+                    ],
+                };
+                $storageTimezone = config('app.timezone');
+                $query->whereHas('orders', fn ($orders) => $orders->validForCustomerHistory()
+                    ->where('orders.created_at', '>=', $start->setTimezone($storageTimezone))
+                    ->where('orders.created_at', '<', $end->addDay()->setTimezone($storageTimezone)));
+            }
+        }
 
         if ($request->filled('type_id')) {
             $query->where('customer_type_id', $request->input('type_id'));

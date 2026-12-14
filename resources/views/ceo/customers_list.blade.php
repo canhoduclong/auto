@@ -118,9 +118,13 @@
 
     <div class="cust-panel">
         <div class="cust-filter-bar">
+            @if(request()->routeIs('ceo.customers-list') && $errors->hasAny(['order_period', 'order_from_date', 'order_to_date']))
+                <div class="alert alert-danger py-2" role="alert">{{ $errors->first('order_period') ?: ($errors->first('order_from_date') ?: $errors->first('order_to_date')) }}</div>
+            @endif
             <form class="row g-2 align-items-center" method="GET" action="{{ route($listRoute) }}">
                 @if(request()->filled('area'))<input type="hidden" name="area" value="{{ request('area') }}">@endif
                 @if(request()->filled('ward'))<input type="hidden" name="ward" value="{{ request('ward') }}">@endif
+                @if(request()->boolean('is_employee'))<input type="hidden" name="is_employee" value="1">@endif
                 <div class="col-auto">
                     <input type="text" name="q" value="{{ request('q') }}" class="form-control" placeholder="Tìm theo tên / số điện thoại / email" style="min-width:220px;">
                 </div>
@@ -161,6 +165,30 @@
                 <div class="col-auto">
                     <input type="date" name="to_date" value="{{ request('to_date') }}" class="form-control" placeholder="Đến ngày">
                 </div>
+                @if(request()->routeIs('ceo.customers-list'))
+                    <div class="col-12">
+                        <div class="d-flex align-items-center flex-wrap gap-2">
+                            <label for="customer-order-period" class="small fw-semibold">Khách có đơn</label>
+                            <select name="order_period" id="customer-order-period" class="form-select w-auto" aria-describedby="customer-order-period-help">
+                                <option value="">Tất cả khách hàng</option>
+                                @foreach(['today' => 'Hôm nay', 'yesterday' => 'Hôm qua', 'last_7_days' => '7 ngày qua', 'last_15_days' => '15 ngày qua', 'custom' => 'Từ ngày đến ngày'] as $value => $label)
+                                    <option value="{{ $value }}" @selected(old('order_period', request('order_period')) === $value)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                            <div id="customer-order-dates" class="d-flex flex-wrap gap-2">
+                                <label class="input-group w-auto">
+                                    <span class="input-group-text small">Từ ngày</span>
+                                    <input type="date" name="order_from_date" value="{{ old('order_from_date', request('order_from_date')) }}" class="form-control">
+                                </label>
+                                <label class="input-group w-auto">
+                                    <span class="input-group-text small">Đến ngày</span>
+                                    <input type="date" name="order_to_date" value="{{ old('order_to_date', request('order_to_date')) }}" class="form-control">
+                                </label>
+                            </div>
+                        </div>
+                        <div id="customer-order-period-help" class="form-text">Tính theo ngày tạo đơn.</div>
+                    </div>
+                @endif
                 <div class="col-12">
                     <div class="p-2 rounded" style="background: #f8faff; border: 1px solid #d8deea;">
                         <div class="small fw-semibold text-muted mb-2" style="font-size:.8rem;">LOẠI BỎ NHÂN VIÊN KHỎI THỐNG KÊ</div>
@@ -358,3 +386,23 @@
     </div>
 </div>
 @endsection
+
+@if(request()->routeIs('ceo.customers-list'))
+    @push('scripts')
+        <script>
+            const orderPeriod = document.getElementById('customer-order-period');
+            const orderDates = document.getElementById('customer-order-dates');
+            const syncOrderDates = () => {
+                const custom = orderPeriod.value === 'custom';
+                orderDates.classList.toggle('d-none', !custom);
+                orderDates.classList.toggle('d-flex', custom);
+                orderDates.querySelectorAll('input').forEach(input => {
+                    input.disabled = !custom;
+                    input.required = custom;
+                });
+            };
+            orderPeriod.addEventListener('change', syncOrderDates);
+            syncOrderDates();
+        </script>
+    @endpush
+@endif
