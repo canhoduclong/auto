@@ -2289,6 +2289,12 @@ class AccountingDashboardController extends Controller
         match ($sort) {
             'date_asc' => $orderByDateAndPriority($listQ, 'asc'),
             'date_desc' => $orderByDateAndPriority($listQ, 'desc'),
+            'customer_asc', 'customer_desc' => $orderByDateAndPriority(
+                $listQ->orderByRaw('CASE WHEN customers.name IS NULL THEN 1 ELSE 0 END')
+                    ->orderBy('customers.name', $sort === 'customer_asc' ? 'asc' : 'desc')
+                    ->orderBy('customers.id'),
+                'desc'
+            ),
             'product_asc' => $listQ->orderBy('products.name')->orderByDesc('orders.created_at'),
             'product_desc' => $listQ->orderByDesc('products.name')->orderByDesc('orders.created_at'),
             'amount_asc' => $listQ->orderBy('order_items.total')->orderByDesc('orders.created_at'),

@@ -152,6 +152,9 @@
                                 'weight_desc'  => 'Khối lượng giảm dần',
                                 'weight_asc'   => 'Khối lượng tăng dần',
                             ];
+                            if (request()->routeIs('ceo.daily-sales')) {
+                                $sortOptions += ['customer_asc' => 'Khách hàng A-Z', 'customer_desc' => 'Khách hàng Z-A'];
+                            }
                         @endphp
                         @foreach($sortOptions as $val => $label)
                             <option value="{{ $val }}" {{ $sort === $val ? 'selected' : '' }}>{{ $label }}</option>
@@ -475,7 +478,17 @@ $fmtN = fn(float $v, int $d = 3): string => rtrim(rtrim(number_format($v, $d, ',
                         </th>
                         <th>Ngày giao</th>
                         <th>Sale</th>
-                        <th>Khách hàng</th>
+                        @if(request()->routeIs('ceo.daily-sales'))
+                            <th scope="col" @if($sort === 'customer_asc') aria-sort="ascending" @elseif($sort === 'customer_desc') aria-sort="descending" @endif>
+                                <a href="{{ request()->fullUrlWithQuery(['sort' => $sort === 'customer_asc' ? 'customer_desc' : 'customer_asc', 'page' => 1]) }}"
+                                   @class(['sort-link', 'active' => in_array($sort, ['customer_asc', 'customer_desc'], true)])>
+                                    Khách hàng
+                                    <i class="bi bi-{{ $sort === 'customer_asc' ? 'sort-up' : ($sort === 'customer_desc' ? 'sort-down' : 'sort') }}" aria-hidden="true"></i>
+                                </a>
+                            </th>
+                        @else
+                            <th>Khách hàng</th>
+                        @endif
                         <th>
                             <a href="{{ request()->fullUrlWithQuery(['sort' => $sort === 'product_asc' ? 'product_desc' : 'product_asc', 'page' => 1]) }}"
                                class="sort-link {{ in_array($sort, ['product_asc','product_desc']) ? 'active' : '' }}">
