@@ -457,9 +457,17 @@ $fmtN = fn(float $v, int $d = 3): string => rtrim(rtrim(number_format($v, $d, ',
                     ({{ \Carbon\Carbon::parse($fromDate)->format('d/m/Y') }})
                 @endif
             </div>
-            <div class="small text-muted">
-                <i class="bi bi-exclamation-circle text-warning"></i>
-                <span class="ds-adj-badge">Đ/C</span> = số liệu đã được điều chỉnh duyệt
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                @if(request()->routeIs('ceo.daily-sales'))
+                    <a class="btn btn-sm btn-outline-success" href="{{ route('ceo.daily-sales.export', [
+                        'from_date' => $fromDate, 'to_date' => $toDate, 'sale_id' => $saleId,
+                        'customer_id' => $customerId, 'product_id' => $productId, 'sort' => $sort,
+                    ]) }}"><i class="bi bi-download me-1" aria-hidden="true"></i>Xuất Excel</a>
+                @endif
+                <span class="small text-muted">
+                    <i class="bi bi-exclamation-circle text-warning"></i>
+                    <span class="ds-adj-badge">Đ/C</span> = số liệu đã được điều chỉnh duyệt
+                </span>
             </div>
         </div>
 

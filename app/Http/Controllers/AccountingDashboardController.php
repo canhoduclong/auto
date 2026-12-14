@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\DailySalesExport;
 use App\Models\Account;
 use App\Models\AccountBalanceRefreshLog;
 use App\Models\AccountingReconciliation;
@@ -29,6 +30,7 @@ use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Maatwebsite\Excel\Facades\Excel;
 
 class AccountingDashboardController extends Controller
 {
@@ -2089,6 +2091,7 @@ class AccountingDashboardController extends Controller
 
     public function dailySales(Request $request, bool $printExportList = false)
     {
+        $exportExcel = $request->routeIs('ceo.daily-sales.export');
         if ($request->routeIs('ceo.*') && $request->input('tab') === 'journal') {
             return redirect()->to($request->fullUrlWithQuery(['tab' => 'overview']));
         }
@@ -2108,7 +2111,7 @@ class AccountingDashboardController extends Controller
 
         $saleId = (int) $request->input('sale_id', 0);
         $customerId = (int) $request->input('customer_id', 0);
-        $showProductFilter = $request->routeIs('ceo.daily-sales');
+        $showProductFilter = $request->routeIs('ceo.daily-sales', 'ceo.daily-sales.export');
         $productId = $showProductFilter ? max(0, $request->integer('product_id')) : 0;
         $sort = (string) $request->input('sort', 'date_desc');
 
@@ -2119,8 +2122,8 @@ class AccountingDashboardController extends Controller
             $perPage = $defaultPerPage;
         }
 
-        $sales = User::query()->orderBy('name')->select('id', 'name', 'short_name')->get();
-        $customers = Customer::query()->orderBy('name')->select('id', 'name', 'customer_code')->get();
+        $sales = $exportExcel ? collect() : User::query()->orderBy('name')->select('id', 'name', 'short_name')->get();
+        $customers = $exportExcel ? collect() : Customer::query()->orderBy('name')->select('id', 'name', 'customer_code')->get();
 
         // Hiển thị hồ sơ theo ngày nghiệp vụ của đơn, không theo ngày sale gửi
         // yêu cầu. Ví dụ yêu cầu gửi ngày 24 cho đơn ngày 23 phải nằm ở báo cáo 23.
@@ -2129,7 +2132,7 @@ class AccountingDashboardController extends Controller
                 THEN COALESCE(orders.delivery_date, orders.created_at)
             ELSE orders.created_at
         END)';
-        $completedAdjustments = OrderAdjustment::query()
+        $completedAdjustments = $exportExcel ? collect() : OrderAdjustment::query()
             ->where('status', OrderAdjustment::STATUS_COMPLETED)
             ->whereHas('order', function ($orders) use ($businessDateExpression, $fromDate, $toDate, $saleId, $customerId): void {
                 $orders->whereRaw("{$businessDateExpression} BETWEEN ? AND ?", [$fromDate, $toDate])
@@ -2282,8 +2285,7 @@ class AccountingDashboardController extends Controller
                 ->orderByRaw('CASE WHEN orders.daily_sequence IS NULL THEN 1 ELSE 0 END')
                 ->orderBy('orders.daily_sequence')
                 ->orderBy('orders.created_at')
-                ->orderBy('orders.id')
-                ->orderBy('order_items.id');
+                ->orderBy('orders.id');
         };
 
         match ($sort) {
@@ -2305,6 +2307,13 @@ class AccountingDashboardController extends Controller
             'weight_desc' => $listQ->orderByDesc('order_items.total_weight')->orderByDesc('orders.created_at'),
             default => $orderByDateAndPriority($listQ, 'desc'),
         };
+        $listQ->orderBy('order_items.id');
+
+        if ($exportExcel) {
+            $filename = 'thong-ke-ban-hang-'.$from->format('Y-m-d').'-'.$to->format('Y-m-d').'.xlsx';
+
+            return Excel::download(new DailySalesExport($listQ), $filename);
+        }
 
         if ($printExportList) {
             $rows=$listQ->get();
