@@ -386,7 +386,11 @@ class CustomerController extends Controller
             ->withSum(['orders as sales_revenue' => fn ($orders) => $orders->whereNull('trash_at')
                 ->whereIn('status', $salesStatuses)], 'total');
         $isAdmin = $request->user()->isAdmin();
-        $perPage = $request->input('per_page', 15);
+        $pageSizes = [10, 15, 25, 50, 100, 200, 300, 400, 500, 600];
+        $perPage = $request->integer('per_page', 100);
+        if (!in_array($perPage, $pageSizes, true)) {
+            $perPage = 100;
+        }
         if (Schema::hasColumn('customers', 'is_pinned')) {
             $query->orderByDesc('is_pinned');
         }
@@ -394,9 +398,10 @@ class CustomerController extends Controller
             $query->orderByRaw('CASE WHEN sort_order IS NULL OR sort_order = 0 THEN 1 ELSE 0 END')
                 ->orderBy('sort_order');
         }
-        $customers = $query->orderBy('name')
+        $customers = $query->orderBy('name')->orderBy('customers.id')
                    ->paginate($perPage)
-                   ->appends($request->query()); // giữ query string khi phân trang
+                   ->appends($request->query())
+                   ->appends(['per_page' => $perPage]);
 
         $topProducts = DB::table('order_items as items')
             ->join('orders', 'orders.id', '=', 'items.order_id')
@@ -433,7 +438,7 @@ class CustomerController extends Controller
 
         $customerFreeDays = Customer::freeCustomerDays();
 
-        return view('customers.index', compact('customers', 'types', 'users', 'creatorUsers', 'customerFreeDays', 'topProducts'));
+        return view('customers.index', compact('customers', 'types', 'users', 'creatorUsers', 'customerFreeDays', 'topProducts', 'pageSizes'));
     }
 
     public function updateSortSettings(Request $request, Customer $customer)

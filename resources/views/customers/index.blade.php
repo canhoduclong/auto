@@ -73,19 +73,22 @@
 .cust-list { min-width: 0; max-width: 100%; container: customer-list / inline-size; }
 .cust-table { width: 100%; table-layout: fixed; margin: 0; }
 .cust-col-select { width: 2.5rem; }
-.cust-col-revenue { width: 9rem; }
-.cust-col-product { width: 17%; }
-.cust-col-unit { width: 3.5rem; }
-.cust-col-volume { width: 6rem; }
-.cust-col-date { width: 8rem; }
-.cust-col-actions { width: 9.5rem; }
+.cust-col-id { width: 3.5rem; }
+.cust-col-kind { width: 7rem; }
+.cust-col-sale { width: 12%; }
+.cust-col-revenue { width: 8rem; }
+.cust-col-product { width: 12%; }
+.cust-col-unit { width: 3.25rem; }
+.cust-col-volume { width: 5rem; }
+.cust-col-date { width: 7rem; }
+.cust-col-actions { width: 8.5rem; }
 .cust-select-caption { display: none; }
 .cust-revenue, .cust-volume { text-align: right; }
 .cust-identity, .cust-metric { overflow-wrap: anywhere; }
-.cust-row-details summary { cursor: pointer; width: fit-content; }
-.cust-row-detail-panel { margin-top: .4rem; padding: .65rem; background: #f4f7fb; border-radius: 6px; }
+.cust-sale-profile { display: flex; align-items: center; justify-content: space-between; gap: .35rem; }
+.cust-sale-profile .btn { flex-shrink: 0; padding-inline: .4rem; }
 .cust-actions { white-space: normal; }
-@container customer-list (max-width: 880px) {
+@container customer-list (max-width: 1090px) {
     .cust-table, .cust-table thead, .cust-table tbody { display: block; }
     .cust-table thead tr { display: block; }
     .cust-table thead th:not(.cust-select), .cust-table colgroup { display: none; }
@@ -99,6 +102,10 @@
     .cust-table tbody tr > td { padding: .35rem .4rem; border: 0; box-shadow: none; min-width: 0; }
     .cust-table tbody .cust-select { grid-column: 1; }
     .cust-identity, .cust-actions { grid-column: 2 / -1; }
+    .cust-table tbody .cust-id { grid-area: 1 / 2; }
+    .cust-table tbody .cust-kind { grid-area: 1 / 3; }
+    .cust-table tbody .cust-sale { grid-area: 1 / 4; }
+    .cust-table tbody .cust-identity { grid-row: 2; }
     .cust-table tbody .cust-revenue, .cust-table tbody .cust-unit { grid-column: 2; }
     .cust-product { grid-column: 3 / -1; }
     .cust-metric { text-align: left; }
@@ -254,7 +261,7 @@
                             <input type="hidden" name="order_status" value="{{ request('order_status') }}">
                             <input type="hidden" name="order_from" value="{{ request('order_from') }}">
                             <input type="hidden" name="order_to" value="{{ request('order_to') }}">
-                            <input type="hidden" name="per_page" value="{{ request('per_page', 15) }}">
+                            <input type="hidden" name="per_page" value="{{ $customers->perPage() }}">
                             <input type="hidden" name="is_employee" value="{{ request('is_employee') }}">
                             <input type="hidden" name="page" value="{{ request('page', 1) }}">
                             <button type="submit" class="btn btn-sm btn-outline-primary" onclick="return confirm('{{ __('customers.index.bulk_mark_employee_confirm') }}')">
@@ -274,7 +281,7 @@
                             <input type="hidden" name="order_status" value="{{ request('order_status') }}">
                             <input type="hidden" name="order_from" value="{{ request('order_from') }}">
                             <input type="hidden" name="order_to" value="{{ request('order_to') }}">
-                            <input type="hidden" name="per_page" value="{{ request('per_page', 15) }}">
+                            <input type="hidden" name="per_page" value="{{ $customers->perPage() }}">
                             <input type="hidden" name="is_employee" value="1">
                             <input type="hidden" name="page" value="{{ request('page', 1) }}">
                             <button type="submit" class="btn btn-sm btn-outline-secondary" onclick="return confirm('{{ __('customers.index.bulk_unmark_employee_confirm') }}')">
@@ -383,6 +390,9 @@
         {{-- Filter bar --}}
         <div class="cust-filter-bar">
             <form class="row g-2 align-items-center" method="GET" action="{{ route('customers.index') }}">
+                @if(request()->boolean('is_employee'))
+                    <input type="hidden" name="is_employee" value="1">
+                @endif
                 <div class="col-auto">
                     <input type="text" name="q" value="{{ request('q') }}" class="form-control"
                         placeholder="{{ __('customers.index.search_placeholder') }}" style="min-width:200px;">
@@ -448,9 +458,9 @@
                     </label>
                 </div>
                 <div class="col-auto">
-                    <select name="per_page" class="form-select" onchange="this.form.submit()">
-                        @foreach([10,15,25,50,100] as $pp)
-                            <option value="{{ $pp }}" {{ request('per_page',15)==$pp ? 'selected' : '' }}>
+                    <select name="per_page" class="form-select" aria-label="Số khách hàng mỗi trang" onchange="this.form.submit()">
+                        @foreach($pageSizes as $pp)
+                            <option value="{{ $pp }}" @selected($customers->perPage() === $pp)>
                                 {{ $pp }} {{ __('customers.index.per_page_suffix') }}
                             </option>
                         @endforeach
@@ -475,7 +485,10 @@
             <table class="table cust-table mb-0" role="table">
                 <colgroup>
                     <col class="cust-col-select">
+                    <col class="cust-col-id">
                     <col>
+                    <col class="cust-col-kind">
+                    <col class="cust-col-sale">
                     <col class="cust-col-revenue">
                     <col class="cust-col-product">
                     <col class="cust-col-unit">
@@ -486,7 +499,10 @@
                 <thead role="rowgroup">
                     <tr role="row">
                         <th scope="col" class="cust-select"><label class="d-inline-flex gap-2 align-items-center"><input type="checkbox" id="checkAll" class="row-check" aria-label="Chọn tất cả khách trên trang này"><span class="cust-select-caption">Chọn cả trang</span></label></th>
+                        <th scope="col">ID</th>
                         <th scope="col">Khách hàng</th>
+                        <th scope="col">Phân loại</th>
+                        <th scope="col">Sale quản lý</th>
                         <th scope="col" class="text-end" title="Tổng giá trị đơn đã giao hoặc hoàn tất">Doanh thu</th>
                         <th scope="col" title="Sản phẩm có số lượng đặt cao nhất trong các đơn đã giao hoặc hoàn tất">Sản phẩm</th>
                         <th scope="col">ĐVT</th>
@@ -500,9 +516,11 @@
                     @php
                         $canViewCustomer = auth()->user()->can('view', $customer);
                         $defaultAddr = $customer->addresses->firstWhere('is_default', 1) ?? $customer->addresses->first();
+                        $isFree = $customer->isFree();
                     @endphp
                     <tr role="row">
                         <td class="cust-select"><input type="checkbox" class="row-check" value="{{ $customer->id }}" data-customer-name="{{ $customer->name }}" aria-label="Chọn {{ $customer->name }}"></td>
+                        <td class="cust-metric cust-id text-muted" data-label="ID">{{ $customer->id }}</td>
                         <td class="cust-identity">
                             <div class="cust-name">
                                 @if($canViewCustomer)
@@ -510,11 +528,7 @@
                                 @else
                                     {{ $customer->name }}
                                 @endif
-                                <span class="text-muted fw-normal small">#{{ $customer->id }}</span>
                             </div>
-                            @if(auth()->user()?->isAdmin())
-                                <div class="small text-muted">{{ \App\Services\CustomerPrintTemplates::CUSTOMER_KINDS[$customer->document_customer_kind ?? 'other'] ?? 'Khác' }}</div>
-                            @endif
                             @if($customer->is_employee)
                                 <div class="mt-1"><span class="badge-employee">{{ __('customers.index.employee_badge') }}</span></div>
                             @endif
@@ -528,105 +542,27 @@
                             </div>
                             @if($customer->phone)<div class="cust-phone mt-1">{{ $customer->phone }}</div>@endif
                             @if($customer->email)<div class="cust-email">{{ $customer->email }}</div>@endif
-                            <details class="cust-row-details mt-1">
-                                <summary class="small text-primary">Hồ sơ &amp; phân công</summary>
-                                <div class="cust-row-detail-panel d-grid gap-2">
-                                    <div class="small text-muted">Ưu tiên</div>
-                                    <div class="d-flex align-items-center gap-2">
-                                        <button type="button"
-                                            class="btn btn-sm btn-outline-warning cust-pin-btn js-customer-pin {{ $customer->is_pinned ? 'is-pinned' : '' }}"
-                                            data-url="{{ route('customers.sort-settings', $customer) }}"
-                                            data-pinned="{{ $customer->is_pinned ? '1' : '0' }}"
-                                            title="{{ $customer->is_pinned ? 'Bỏ ghim khách hàng' : 'Ghim khách hàng' }}">
-                                            <i class="ph {{ $customer->is_pinned ? 'ph-star-fill' : 'ph-star' }}"></i>
-                                        </button>
-                                        <input type="number"
-                                            class="form-control form-control-sm cust-sort-input js-customer-sort-order"
-                                            data-url="{{ route('customers.sort-settings', $customer) }}"
-                                            min="0"
-                                            max="999999"
-                                            value="{{ (int) ($customer->sort_order ?? 0) }}"
-                                            title="Thứ tự nhỏ hơn sẽ lên trước">
-                                    </div>
-                                    <div>
-                                        <div class="cust-meta-sub">Mã cũ
-                                        @if($customer->legacy_code)
-                                            <span class="badge rounded-pill" style="background:#f0fdf4;color:#166534;font-size:.72rem;font-weight:600;">
-                                                {{ $customer->legacy_code }}
-                                            </span>
-                                        @else
-                                            <span class="text-muted" style="font-size:.78rem;">—</span>
-                                        @endif
-                                        </div>
-                                        <div class="cust-meta-sub mt-1">Người tạo: {{ optional($customer->user)->name ?? '—' }}</div>
-                                        <div class="cust-meta-sub">Ngày tạo: {{ optional($customer->created_at)?->format('d/m/Y H:i') ?? '—' }}</div>
-                                    </div>
-
-                                    <div>
-                                        <div class="cust-meta-title">
-                                            @if($customer->is_employee)
-                                                Không áp dụng cho khách Nhân viên
-                                            @elseif($customer->isFree())
-                                                <span class="text-muted fst-italic" style="font-size:.8rem;">Khách tự do</span>
-                                            @else
-                                                Sale: <span class="sale-name">{{ optional($customer->assignedTo)->name ?? '—' }}</span>
-                                            @endif
-                                        </div>
-                                        <div class="mt-1">
-                                            @if($customer->is_employee)
-                                                <span class="text-muted" style="font-size:.78rem;">Không áp dụng hạn giữ</span>
-                                            @elseif($customer->isFree())
-                                                <span class="badge-free" style="font-size:.7rem;">Có thể gán</span>
-                                                @if($customer->assignedTo)
-                                                    <div class="sale-prev">Sale gần nhất: {{ $customer->assignedTo->name }}</div>
-                                                @endif
-                                            @elseif(($expiresAt = $customer->assignmentExpiresAt()))
-                                                <div class="expires-date">Hạn: {{ $expiresAt->format('d/m/Y H:i') }}</div>
-                                                <div class="expires-note">Chu kỳ {{ $customerFreeDays }} ngày</div>
-                                            @else
-                                                <span class="text-muted" style="font-size:.78rem;">Không giới hạn</span>
-                                            @endif
-                                        </div>
-                                    </div>
-
-                                    @if($isAdmin)
-                                    <div class="small">Hoa hồng Sale
-                                        <span class="badge {{ (float)$customer->commission_percent > 0 ? 'bg-success' : 'bg-secondary' }}">
-                                            {{ number_format((float)$customer->commission_percent, 2, ',', '.') }}%
-                                        </span>
-                                    </div>
-                                    <div>
-                                        @if($customer->is_employee)
-                                            <span class="text-muted" style="font-size:.78rem;">Không áp dụng</span>
-                                        @elseif($customer->isFree())
-                                            <form action="{{ route('customers.assign-sale', $customer) }}" method="POST" class="assign-form d-flex flex-wrap gap-2 align-items-center">
-                                                @csrf
-                                                <input type="hidden" name="q"               value="{{ request('q') }}">
-                                                <input type="hidden" name="type_id"         value="{{ request('type_id') }}">
-                                                <input type="hidden" name="assigned_to"     value="{{ request('assigned_to') }}">
-                                                <input type="hidden" name="user_id"         value="{{ request('user_id') }}">
-                                                <input type="hidden" name="ownership_status" value="{{ request('ownership_status') }}">
-                                                <input type="hidden" name="order_status" value="{{ request('order_status') }}">
-                                                <input type="hidden" name="order_from" value="{{ request('order_from') }}">
-                                                <input type="hidden" name="order_to" value="{{ request('order_to') }}">
-                                                <input type="hidden" name="per_page"        value="{{ request('per_page', 15) }}">
-                                                <input type="hidden" name="is_employee"     value="{{ request('is_employee') }}">
-                                                <input type="hidden" name="page"            value="{{ request('page', 1) }}">
-                                                <select name="assigned_to" class="form-select form-select-sm">
-                                                    <option value="">— Tự do —</option>
-                                                    @foreach($users as $u)
-                                                        <option value="{{ $u->id }}">{{ $u->name }}</option>
-                                                    @endforeach
-                                                </select>
-                                                <button type="submit" class="btn btn-sm btn-primary btn-assign">Lưu</button>
-                                            </form>
-                                        @else
-                                            <span class="text-muted" style="font-size:.78rem;">Chưa tới hạn tự do</span>
-                                        @endif
-                                    </div>
-                                    @endif
-                                </div>
-                            </details>
+                        </td>
+                        <td class="cust-metric cust-kind" data-label="Phân loại">
+                            {{ \App\Services\CustomerPrintTemplates::CUSTOMER_KINDS[$customer->document_customer_kind ?? 'other'] ?? 'Khác' }}
+                        </td>
+                        <td class="cust-metric cust-sale" data-label="Sale quản lý">
+                            <div class="cust-sale-profile">
+                                @if($isFree)
+                                    <span class="small text-muted">Khách tự do</span>
+                                @else
+                                    <span class="sale-name">{{ !$customer->is_employee ? ($customer->assignedTo?->name ?? '—') : '—' }}</span>
+                                @endif
+                                <button type="button" class="btn btn-sm btn-outline-primary"
+                                        data-bs-toggle="modal" data-bs-target="#customer-assignment-modal"
+                                        data-customer-name="{{ $customer->name }}" data-profile-id="customer-profile-{{ $customer->id }}"
+                                        aria-label="Xem hồ sơ và phân công của {{ $customer->name }}" title="Hồ sơ và phân công">
+                                    <i class="ph ph-eye" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                            <div id="customer-profile-{{ $customer->id }}" hidden>
+                                @include('customers.partials.assignment-profile')
+                            </div>
                         </td>
 
                         <td class="cust-metric cust-revenue" data-label="Doanh thu">{{ number_format($customer->sales_revenue ?? 0, 0, ',', '.') }} đ</td>
@@ -670,7 +606,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td class="cust-empty-cell" colspan="8">
+                        <td class="cust-empty-cell" colspan="11">
                             <div class="cust-empty">
                                 <div><i class="ph ph-users"></i></div>
                                 <div style="font-weight:600;">{{ __('customers.index.empty') }}</div>
@@ -689,15 +625,64 @@
                 / {{ number_format($customers->total()) }} khách hàng
             </div>
             <div>
-                {{ $customers->appends(request()->except('page'))->links() }}
+                {{ $customers->links() }}
             </div>
         </div>
 
     </div>
 </div>
 
+<div class="modal fade" id="customer-assignment-modal" tabindex="-1" aria-labelledby="customer-assignment-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h2 class="modal-title h5" id="customer-assignment-title">Hồ sơ và phân công</h2>
+                    <div class="small text-muted" data-profile-customer></div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+            </div>
+            <div class="modal-body"></div>
+        </div>
+    </div>
+</div>
+@if($isAdmin)
+    <template id="customer-profile-sale-options">
+        @foreach($users as $user)
+            <option value="{{ $user->id }}">{{ $user->name }}</option>
+        @endforeach
+    </template>
+@endif
+
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    const assignmentModal = document.getElementById('customer-assignment-modal');
+    const assignmentBody = assignmentModal.querySelector('.modal-body');
+    let profileSource = null;
+
+    assignmentModal.addEventListener('show.bs.modal', event => {
+        const trigger = event.relatedTarget;
+        const source = document.getElementById(trigger?.dataset.profileId);
+        if (!source) {
+            event.preventDefault();
+            return;
+        }
+        profileSource = source;
+        assignmentModal.querySelector('[data-profile-customer]').textContent = trigger.dataset.customerName;
+        assignmentBody.append(source.firstElementChild);
+        const saleSelect = assignmentBody.querySelector('.js-profile-sale-select');
+        const saleOptions = document.getElementById('customer-profile-sale-options');
+        if (saleSelect && saleSelect.options.length === 1 && saleOptions) {
+            saleSelect.append(saleOptions.content.cloneNode(true));
+        }
+    });
+    assignmentModal.addEventListener('hidden.bs.modal', () => {
+        if (profileSource && assignmentBody.firstElementChild) {
+            profileSource.append(assignmentBody.firstElementChild);
+        }
+        profileSource = null;
+    });
+
     const actionBar = document.querySelector('.cust-actions-bar');
     document.addEventListener('click', event => {
         if (!actionBar.contains(event.target)) {
