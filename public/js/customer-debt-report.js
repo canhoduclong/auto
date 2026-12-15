@@ -394,6 +394,10 @@
             url.searchParams.set('page',result.page);
             window.history.replaceState(window.history.state,'',url);
         }
+        const countFormat=new Intl.NumberFormat('vi-VN');
+        document.querySelectorAll('[data-recovery-tab-count]').forEach(badge=>{
+            badge.textContent=`${countFormat.format(result.recoveryTabCounts[badge.dataset.recoveryTabCount])} khách`;
+        });
         bulk.dataset.from=result.from;
         bulk.dataset.to=result.to;
         document.dispatchEvent(new CustomEvent('debt-report-refreshed',{detail:result.reminded}));

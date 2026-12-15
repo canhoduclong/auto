@@ -2,6 +2,7 @@
 @section('title','Báo cáo công nợ')
 @section('content')
 @php($canManageReport = auth()->user()->canManageCustomerDebt())
+@php($recoveryTabs = ['all' => 'Tất cả', 'normal' => 'Đang theo dõi', 'difficult' => 'Khó thu hồi', 'unrecoverable' => 'Không có khả năng thu hồi', 'discounted' => 'Khách hàng chiết khấu'])
 <div class="debt-page debt-collection-page">
     <header class="debt-page-header">
         <div><h1>Báo cáo công nợ</h1><div class="debt-updated">@if($reportSource === 'system')Dữ liệu trực tiếp · Đơn hệ thống đã đối soát @elseif($snapshot)Dữ liệu Google Sheet {{ \Carbon\Carbon::parse($snapshot['loaded_at'])->timezone(config('app.timezone'))->format('d/m/Y H:i') }} @else Chưa có dữ liệu Sheet @endif</div></div>
@@ -48,18 +49,20 @@
         <div class="debt-filter-field"><label class="form-label" for="collection-to">Đến ngày</label><input id="collection-to" class="form-control" type="date" name="to" value="{{ request('to') }}"></div>
         <div class="debt-filter-field debt-filter-search"><label class="form-label" for="collection-search">Tên / mã khách</label><input id="collection-search" class="form-control" name="search" value="{{ request('search') }}" maxlength="150"></div>
         <div class="debt-filter-field"><label class="form-label" for="collection-sale">sale</label><select id="collection-sale" class="form-select" name="sale"><option value="">Tất cả sale</option>@foreach($sales as $sale)<option value="{{ $sale['key'] }}" @selected(request('sale')===$sale['key'])>{{ $sale['label'] }}</option>@endforeach</select></div>
-        <div class="debt-filter-field"><label class="form-label" for="collection-balance">Công nợ</label><select id="collection-balance" class="form-select" name="balance">@foreach(['debt'=>'Đang có nợ','all'=>'Tất cả số dư','settled'=>'Đã cân đối','credit'=>'Khách trả trước'] as $value=>$label)<option value="{{ $value }}" @selected(request('balance','debt')===$value)>{{ $label }}</option>@endforeach</select></div>
+        <div class="debt-filter-field"><label class="form-label" for="collection-balance">Công nợ</label><select id="collection-balance" class="form-select" name="balance">@foreach(['debt'=>'Đang có nợ','all'=>'Tất cả số dư','settled'=>'Đã cân đối','credit'=>'Khách trả trước'] as $value=>$label)<option value="{{ $value }}" @selected(request('balance','all')===$value)>{{ $label }}</option>@endforeach</select></div>
         @include('customer-debt.min-debt-filter')
         <div class="debt-filter-field"><label class="form-label" for="collection-status">Kết quả nhắc nợ</label><select id="collection-status" class="form-select" name="status"><option value="all">Tất cả</option>@foreach(\App\Services\DebtCollectionService::STATUSES+['follow_up_due'=>'Đến lần nhắc tiếp'] as $value=>$label)<option value="{{ $value }}" @selected(request('status')===$value)>{{ $label }}</option>@endforeach</select></div>
-        <div class="debt-filter-field"><label class="form-label" for="collection-recovery">Khả năng thu hồi</label><select id="collection-recovery" class="form-select" name="recovery">@foreach(['normal'=>'Đang theo dõi','all'=>'Tất cả','difficult'=>'Khó thu hồi','unrecoverable'=>'Không có khả năng thu hồi'] as $value=>$label)<option value="{{ $value }}" @selected(request('recovery','normal')===$value)>{{ $label }}</option>@endforeach</select></div>
+        <div class="debt-filter-field"><label class="form-label" for="collection-recovery">Khả năng thu hồi</label><select id="collection-recovery" class="form-select" name="recovery">@foreach($recoveryTabs as $value => $label)<option value="{{ $value }}" @selected(request('recovery','normal')===$value)>{{ $label }}</option>@endforeach</select></div>
         <div class="debt-filter-actions"><button class="btn btn-primary">Lọc</button><a class="btn btn-light" href="{{ route('customer-debt.report',['report_source' => $reportSource, 'payment_mode' => request('payment_mode')]) }}">Xóa lọc</a></div>
     </form>
     @include('customer-debt.report-summary')
 
     <div class="collection-report-toolbar">
         <nav class="collection-recovery-tabs" aria-label="Theo dõi khả năng thu hồi công nợ">
-            @foreach(['all'=>'Tất cả','normal'=>'Đang theo dõi','difficult'=>'Khó thu hồi','unrecoverable'=>'Không có khả năng thu hồi'] as $value=>$label)
-            <a class="collection-recovery-tab {{ request('recovery','normal') === $value ? 'is-active' : '' }}" href="{{ request()->fullUrlWithQuery(['recovery'=>$value,'page'=>1]) }}" @if(request('recovery','normal') === $value) aria-current="page" @endif>{{ $label }}</a>
+            @foreach($recoveryTabs as $value => $label)
+            <a class="collection-recovery-tab {{ request('recovery','normal') === $value ? 'is-active' : '' }}" href="{{ request()->fullUrlWithQuery(['recovery'=>$value,'page'=>1]) }}" @if(request('recovery','normal') === $value) aria-current="page" @endif>
+                {{ $label }} <span class="badge rounded-pill bg-light text-dark ms-1" data-recovery-tab-count="{{ $value }}">{{ number_format($recoveryTabCounts[$value], 0, ',', '.') }} khách</span>
+            </a>
             @endforeach
         </nav>
 

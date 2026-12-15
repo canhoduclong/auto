@@ -35,7 +35,7 @@ class CustomerDebtReportController extends Controller
     public function index(Request $request, CustomerDebtSheetService $sheets, CustomerDebtReportService $report, DebtCollectionService $collections)
     {
         $this->authorizeDebtManagement($request);
-        $data = $request->validate(['report_source' => 'nullable|in:sheet,system', 'payment_mode' => 'nullable|in:all,cycle', 'scope' => 'nullable|in:all,orders', 'from' => 'nullable|required_if:scope,orders|date_format:Y-m-d', 'to' => 'nullable|required_if:scope,orders|date_format:Y-m-d|after_or_equal:from', 'search' => 'nullable|string|max:150', 'sale' => 'nullable|string|max:100', 'balance' => 'nullable|in:debt,all,settled,credit', 'recovery' => 'nullable|in:normal,difficult,unrecoverable,all', 'status' => ['nullable', Rule::in(array_merge(array_keys(DebtCollectionService::STATUSES), ['all', 'follow_up_due']))], 'min_debt' => 'nullable|integer|min:0|max:999999999999999', 'per_page' => 'nullable|in:20,30,50,100,200,300', 'page' => 'nullable|integer|min:1', 'sort' => 'nullable|in:balance,period_increase,days_without_purchase,days_without_payment', 'direction' => 'nullable|in:asc,desc',
+        $data = $request->validate(['report_source' => 'nullable|in:sheet,system', 'payment_mode' => 'nullable|in:all,cycle', 'scope' => 'nullable|in:all,orders', 'from' => 'nullable|required_if:scope,orders|date_format:Y-m-d', 'to' => 'nullable|required_if:scope,orders|date_format:Y-m-d|after_or_equal:from', 'search' => 'nullable|string|max:150', 'sale' => 'nullable|string|max:100', 'balance' => 'nullable|in:debt,all,settled,credit', 'recovery' => 'nullable|in:normal,difficult,unrecoverable,discounted,all', 'status' => ['nullable', Rule::in(array_merge(array_keys(DebtCollectionService::STATUSES), ['all', 'follow_up_due']))], 'min_debt' => 'nullable|integer|min:0|max:999999999999999', 'per_page' => 'nullable|in:20,30,50,100,200,300', 'page' => 'nullable|integer|min:1', 'sort' => 'nullable|in:balance,period_increase,days_without_purchase,days_without_payment', 'direction' => 'nullable|in:asc,desc',
             'export' => 'nullable|in:xlsx',
             'sort_order' => 'sometimes|array:balance,period_increase,days_without_purchase,days_without_payment',
             'sort_order.*' => 'required|in:asc,desc',
@@ -64,7 +64,7 @@ class CustomerDebtReportController extends Controller
                 'reminded_today' => $remindedAt !== null && Carbon::parse($remindedAt)->isToday(),
             ];
         });
-        $visible = $rows->filter(function ($row) use ($data, $sheets) {
+        $filtered = $rows->filter(function ($row) use ($data, $sheets) {
             if (($data['payment_mode'] ?? 'all') === 'cycle' && \App\Services\CustomerDebtPolicyService::currentSettlementMethod($row['policy']) !== 'cycle') {
                 return false;
             }
@@ -73,7 +73,7 @@ class CustomerDebtReportController extends Controller
             if (($data['scope'] ?? 'all') === 'orders' && ! collect($row['entries'])->contains(fn ($e) => $e['type'] === 'sale' && $e['amount'] > 0 && $e['date'] >= $data['from'] && $e['date'] <= $data['to'])) {
                 return false;
             }
-            $balance = $data['balance'] ?? 'debt';
+            $balance = $data['balance'] ?? 'all';
             if ($balance === 'debt' && (! $row['data_available'] || $row['balance'] <= ($data['min_debt'] ?? 100000))) {
                 return false;
             }
@@ -81,10 +81,6 @@ class CustomerDebtReportController extends Controller
                 return false;
             }
             if ($balance === 'credit' && (! $row['data_available'] || $row['balance'] >= 0)) {
-                return false;
-            }
-            $recovery = $data['recovery'] ?? 'normal';
-            if ($recovery !== 'all' && $row['recovery']['status'] !== $recovery) {
                 return false;
             }
             if (! empty($data['sale']) && $row['sale_key'] !== $data['sale']) {
@@ -98,16 +94,31 @@ class CustomerDebtReportController extends Controller
 
             return $search === '' || str_contains($sheets->normalize($row['search_text']), $search);
         });
+        $vouchers = app(CustomerDebtVouchers::class);
+        $periodicAlerts = $reportSource === 'sheet' ? $vouchers->duePeriodicRequests($rows) : collect();
+        $reviews = $vouchers->reviewsForCustomers($filtered->where('data_available', true));
+        $groups = [
+            'all' => $filtered,
+            'normal' => $filtered->filter(function ($row) use ($reportSource, $reviews, $vouchers) {
+                if (!$row['data_available'] || $row['recovery']['status'] !== 'normal' || $row['balance'] <= 0) {
+                    return false;
+                }
+
+                return $reportSource !== 'sheet'
+                    || $vouchers->trackingTotals($row['balance'], $reviews->get($row['identity'], []))['trackedReceivable'] > 0;
+            }),
+            'difficult' => $filtered->where('recovery.status', 'difficult'),
+            'unrecoverable' => $filtered->where('recovery.status', 'unrecoverable'),
+            'discounted' => $filtered->filter(fn ($row) => collect($reviews->get($row['identity'], []))
+                ->whereNull('released_at')->where('type', CustomerDebtVouchers::OTHER_DISCOUNT)->where('amount', '>', 0)->isNotEmpty()),
+        ];
+        $recoveryTabCounts = array_map(fn ($group) => $group->count(), $groups);
+        $visible = $groups[$data['recovery'] ?? 'normal'];
         $periodEntries = $visible->flatMap(fn ($row) => $row['entries']);
         $periodFrom = $data['from'] ?? min(now()->toDateString(), $periodEntries->min('date') ?? now()->toDateString());
         $periodTo = $data['to'] ?? now()->toDateString();
         $hasPeriodFilter = ! empty($data['from']) && ! empty($data['to']);
         $hasTrackingDateFilter = isset($data['from']) || isset($data['to']);
-        $vouchers = app(CustomerDebtVouchers::class);
-        $periodicAlerts = $reportSource === 'sheet' ? $vouchers->duePeriodicRequests($rows) : collect();
-        $reviews = $reportSource === 'sheet'
-            ? $vouchers->reviewsForCustomers($visible->where('data_available', true))
-            : collect();
         $visible = $visible->map(function ($row) use ($periodFrom, $periodTo, $reportSource, $sheets, $hasTrackingDateFilter, $vouchers, $reviews) {
             $entries = collect($row['entries'])->filter(fn ($entry) => $entry['date'] >= $periodFrom && $entry['date'] <= $periodTo);
             $row['period_increase'] = $row['data_available'] ? $entries->where('type', 'sale')->sum('amount')
@@ -125,7 +136,7 @@ class CustomerDebtReportController extends Controller
                 $balance = $hasTrackingDateFilter || $reportSource === 'sheet' ? $row['period_increase'] : $row['balance'];
                 $row['tracked_balance'] = $vouchers->trackingTotals(
                     $balance,
-                    $reviews->get($row['identity'], []),
+                    $reportSource === 'sheet' ? $reviews->get($row['identity'], []) : [],
                     $hasTrackingDateFilter ? $periodFrom : null,
                     $hasTrackingDateFilter ? $periodTo : null,
                 )['trackedReceivable'];
@@ -212,6 +223,7 @@ class CustomerDebtReportController extends Controller
                 'table' => $table,
                 'summary' => view('customer-debt.report-summary', compact('summary', 'period', 'reportSource'))->render(),
                 'reminded' => $remindedCopyRows,
+                'recoveryTabCounts' => $recoveryTabCounts,
                 'from' => $hasPeriodFilter ? Carbon::parse($period['from'])->format('d/m') : '',
                 'to' => $hasPeriodFilter ? Carbon::parse($period['to'])->format('d/m') : '',
                 'page' => $page,
@@ -222,7 +234,7 @@ class CustomerDebtReportController extends Controller
             ? $sheets->pendingGoogleRows($snapshot)
             : ['rows' => []];
 
-        return view('customer-debt.report', ['rows' => $rows, 'periodicAlerts' => $periodicAlerts, 'sales' => $sales, 'summary' => $summary, 'period' => $period, 'hasPeriodFilter' => $hasPeriodFilter, 'hasTrackingDateFilter' => $hasTrackingDateFilter, 'pendingGoogleUpdate' => $pendingGoogleUpdate, 'purchaseReviews' => $purchaseReviews, 'snapshot' => $snapshot, 'canAdjust' => $reportSource === 'sheet', 'reportSource' => $reportSource, 'remindedCopyRows' => $remindedCopyRows, 'sortColumns' => $sortColumns, 'sortOrder' => $sortOrder, 'customSort' => $customSort, 'compactDebtTable' => $compactDebtTable]);
+        return view('customer-debt.report', ['rows' => $rows, 'periodicAlerts' => $periodicAlerts, 'recoveryTabCounts' => $recoveryTabCounts, 'sales' => $sales, 'summary' => $summary, 'period' => $period, 'hasPeriodFilter' => $hasPeriodFilter, 'hasTrackingDateFilter' => $hasTrackingDateFilter, 'pendingGoogleUpdate' => $pendingGoogleUpdate, 'purchaseReviews' => $purchaseReviews, 'snapshot' => $snapshot, 'canAdjust' => $reportSource === 'sheet', 'reportSource' => $reportSource, 'remindedCopyRows' => $remindedCopyRows, 'sortColumns' => $sortColumns, 'sortOrder' => $sortOrder, 'customSort' => $customSort, 'compactDebtTable' => $compactDebtTable]);
     }
 
     public function updatePriority(Request $request, CustomerDebtSheetService $sheets, \App\Services\CustomerDebtPriorityService $priorities)

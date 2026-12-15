@@ -2498,7 +2498,7 @@ class CustomerDebtMonitorTest extends TestCase
     {
         (new \App\Services\CustomerDebtPolicyService)->save(['customer_id' => 1], ['allowed_orders' => 2, 'credit_limit' => 100000000, 'due_days' => 4], 7, true, 0);
         $controller = new \App\Http\Controllers\CustomerDebtReportController;
-        $data = $controller->index($this->request(['balance' => 'all'], 'admin'), $this->service([]), new \App\Services\CustomerDebtReportService, new \App\Services\DebtCollectionService)->getData();
+        $data = $controller->index($this->request(['recovery' => 'all'], 'admin'), $this->service([]), new \App\Services\CustomerDebtReportService, new \App\Services\DebtCollectionService)->getData();
         self::assertSame(100000000, $data['rows']->firstWhere('customer_id', 1)['policy']['credit_limit']);
         self::assertSame(4, $data['rows']->firstWhere('customer_id', 1)['policy']['due_days']);
         self::assertSame(0, $data['rows']->firstWhere('customer_id', 2)['policy']['credit_limit']);
@@ -3253,7 +3253,7 @@ class CustomerDebtMonitorTest extends TestCase
         $report = new \App\Http\Controllers\CustomerDebtReportController;
         $mine = new \App\Http\Controllers\MyCustomerDebtController;
         $monitor = new CustomerDebtMonitorController;
-        $request = $this->request(['per_page' => 200], 'admin');
+        $request = $this->request(['per_page' => 200, 'balance' => 'debt'], 'admin');
         $request->query->remove('min_debt');
         $rows = $report->index($request, $service, new \App\Services\CustomerDebtReportService, new \App\Services\DebtCollectionService)->getData()['rows'];
         self::assertSame(['Anh Hải'], $rows->pluck('name')->all());
@@ -3342,8 +3342,9 @@ class CustomerDebtMonitorTest extends TestCase
 
     public function test_debt_report_all_balance_includes_system_customers_without_sheet_data(): void
     {
-        $data = (new \App\Http\Controllers\CustomerDebtReportController)->index($this->request(['balance' => 'all'], 'admin'), $this->service([$this->entry('CRM01', 'Chị Bình')]), new \App\Services\CustomerDebtReportService, new \App\Services\DebtCollectionService)->getData();
+        $data = (new \App\Http\Controllers\CustomerDebtReportController)->index($this->request(['recovery' => 'all'], 'admin'), $this->service([$this->entry('CRM01', 'Chị Bình')]), new \App\Services\CustomerDebtReportService, new \App\Services\DebtCollectionService)->getData();
         self::assertSame(2, $data['rows']->total());
+        self::assertSame(['all' => 2, 'normal' => 1, 'difficult' => 0, 'unrecoverable' => 0, 'discounted' => 0], $data['recoveryTabCounts']);
         self::assertFalse($data['rows']->firstWhere('customer_id', 2)['data_available']);
     }
 
@@ -3972,6 +3973,15 @@ class CustomerDebtMonitorTest extends TestCase
 
         $invoke('apply', $targets);
         self::assertSame([0, 0], array_column($invoke('preview', [['identity' => 'customer_1'], ['identity' => 'customer_2']])['items'], 'amount'));
+        $report = fn (string $tab) => $controller->index($this->request(['recovery' => $tab], 'accountant'),
+            $sheets, new \App\Services\CustomerDebtReportService, new \App\Services\DebtCollectionService)->getData();
+        $discounted = $report('discounted');
+        self::assertSame(2, $discounted['recoveryTabCounts']['discounted']);
+        self::assertSame(0, $discounted['recoveryTabCounts']['normal']);
+        self::assertSame(2, $discounted['rows']->total());
+        self::assertSame(0, $report('normal')['rows']->total());
+        self::assertGreaterThanOrEqual(2, $report('all')['rows']->total());
+
         $context = (new CustomerDebtMonitorController)->debtContext($this->request([], 'accountant'), $sheets);
         self::assertSame(1100, collect($vouchers->reviews($context['customerDebts'][1]))->sole()['amount']);
         self::assertSame(2300, collect($vouchers->reviews($context['customerDebts'][2]))->sole()['amount']);
