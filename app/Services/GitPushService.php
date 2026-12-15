@@ -15,6 +15,8 @@ class GitPushService
 
     private array $environment = ['GIT_TERMINAL_PROMPT' => '0'];
 
+    private string $pushTarget = 'origin';
+
     public function publicKey(): ?string
     {
         $path = storage_path('app/private/github-push/id_ed25519.pub');
@@ -31,11 +33,17 @@ class GitPushService
         $this->logs[] = 'Repository: '.base_path();
         $this->logs[] = 'Branch: '.$this->branch;
         $remote = trim($this->git(['remote', 'get-url', '--push', 'origin']));
+        if (preg_match('~^https://github\.com/([^/\s]+)/([^/\s]+?)(?:\.git)?/?$~i', $remote, $matches)) {
+            $this->pushTarget = 'git@github.com:'.$matches[1].'/'.$matches[2].'.git';
+            $this->prepareSsh();
+        } else {
+            $this->pushTarget = 'origin';
+        }
         if (preg_match('~^(git@github\.com:|ssh://git@github\.com/)~', $remote)) {
             $this->prepareSsh();
         }
         // Check the receive endpoint and fast-forward policy without updating GitHub.
-        $this->git(['push', '--dry-run', '--porcelain', 'origin', 'HEAD:refs/heads/'.$this->branch]);
+        $this->git(['push', '--dry-run', '--porcelain', $this->pushTarget, 'HEAD:refs/heads/'.$this->branch]);
         $this->logs[] = 'Kết nối và quyền push hợp lệ (dry-run, chưa đẩy code).';
     }
 
@@ -51,7 +59,7 @@ class GitPushService
         } else {
             $this->logs[] = 'Không có thay đổi mới để commit.';
         }
-        $this->git(['push', '--porcelain', 'origin', 'HEAD:refs/heads/'.$this->branch]);
+        $this->git(['push', '--porcelain', $this->pushTarget, 'HEAD:refs/heads/'.$this->branch]);
     }
 
     private function prepareSsh(): void

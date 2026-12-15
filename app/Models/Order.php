@@ -257,18 +257,7 @@ class Order extends Model
 
     public function scopeForPackingWorklistDate($query, string $date)
     {
-        return $query->where(function ($worklist) use ($date): void {
-            $worklist->forPackingDate($date);
-            if (Carbon::parse($date)->isToday()) {
-                $worklist->orWhere(fn ($carryover) => $carryover
-                    ->whereNull($this->qualifyColumn('accounting_sales_import_batch_id'))
-                    ->whereDate($this->qualifyColumn('created_at'), Carbon::parse($date)->subDay())
-                    ->whereIn($this->qualifyColumn('status'), [
-                        self::STATUS_APPROVED, self::STATUS_READY_TO_PACK, self::STATUS_PACKING,
-                        self::STATUS_PACKED, self::STATUS_READY_TO_SHIP,
-                    ]));
-            }
-        });
+        return $query->forPackingDate($date);
     }
 
     /**

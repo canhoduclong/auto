@@ -6,6 +6,7 @@ use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Carbon;
 use PHPUnit\Framework\TestCase;
 
 class SharedPackingQueueTest extends TestCase
@@ -31,7 +32,7 @@ class SharedPackingQueueTest extends TestCase
     }
     protected function tearDown(): void
     {
-        DB::disconnect('sqlite'); $this->app->flush(); restore_error_handler(); restore_exception_handler(); parent::tearDown();
+        Carbon::setTestNow(); DB::disconnect('sqlite'); $this->app->flush(); restore_error_handler(); restore_exception_handler(); parent::tearDown();
     }
     private function queue(int $warehouse, string $date)
     {
@@ -58,5 +59,17 @@ class SharedPackingQueueTest extends TestCase
         DB::table('orders')->insert(['warehouse_id' => null, 'status' => 'approved', 'created_at' => '2026-10-01 08:00:00', 'delivery_date' => '2026-09-30', 'accounting_sales_import_batch_id' => 1]);
         self::assertSame(4, $this->queue(1, '2026-09-30')->count());
         self::assertSame(0, $this->queue(1, '2026-10-01')->count());
+    }
+
+    public function test_today_worklist_excludes_previous_day_orders_in_all_packing_statuses(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-10-01 12:00:00'));
+        foreach (['approved', 'ready_to_pack', 'packing', 'packed', 'ready_to_ship'] as $status) {
+            DB::table('orders')->insert(['status' => $status, 'created_at' => '2026-09-30 23:59:59']);
+        }
+        DB::table('orders')->insert(['status' => 'approved', 'created_at' => '2026-10-01 00:00:00']);
+
+        self::assertSame(1, Order::query()->forPackingWorklistDate('2026-10-01')->count());
+        self::assertSame(11, Order::query()->forPackingWorklistDate('2026-09-30')->count());
     }
 }
