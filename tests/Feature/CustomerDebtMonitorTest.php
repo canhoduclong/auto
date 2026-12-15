@@ -1563,7 +1563,7 @@ class CustomerDebtMonitorTest extends TestCase
     {
         $this->collectionClock('2026-11-24 12:00:00');
         $entries = collect([
-            ['ORDER-A', 2500000], ['ORDER-A', 1500000], ['ORDER-B', 12000000], ['ORDER-C', 4000000], ['ORDER-D', 1000000],
+            ['ORDER-A', 2500000], ['ORDER-A', 1500000], ['ORDER-B', 12000000], ['', 4000000], ['ORDER-D', 1000000],
         ])->map(fn ($bill, $index) => array_replace($this->entry('CRM01', 'Chị Bình', $index + 1), [
             'date' => '2026-11-20', 'order_code' => $bill[0], 'amount' => $bill[1],
         ]))->all();
@@ -1573,13 +1573,19 @@ class CustomerDebtMonitorTest extends TestCase
         $query = ['system_customer' => 1, 'debt_section' => 'vouchers', 'window' => 'all'];
         $read = fn () => $controller->index($this->request($query, 'accountant'), $sheets)->getData();
         $before = $read()['voucherRegister'];
+        $controller->saveVoucher($this->request($query + [
+            'revision' => $before['revision'], 'type' => 'payment-request', 'paid' => 0,
+            'purchase_dates' => ['2026-11-20'],
+        ], 'accountant'), $sheets, $vouchers);
+        $before = $read()['voucherRegister'];
+        self::assertSame(['2026-11-20' => 21000000], $before['latest']['purchase_days']);
         $keys = $before['orderDiscountChoices']->pluck('label')->combine($before['orderDiscountChoices']->keys());
         $controller->saveVoucherReview($this->request($query + [
             'revision' => $before['revision'], 'other_discount' => '1', 'review_note' => 'Chiết khấu ba đơn',
             'order_discounts' => [
                 ['order' => $keys['ORDER-A'], 'mode' => 'percent', 'value' => '10'],
                 ['order' => $keys['ORDER-B'], 'mode' => 'percent', 'value' => '5.00'],
-                ['order' => $keys['ORDER-C'], 'mode' => 'amount', 'value' => '2000000'],
+                ['order' => $keys['Dòng 4'], 'mode' => 'amount', 'value' => '2000000'],
             ],
         ], 'accountant'), $sheets, $vouchers);
 
@@ -1594,23 +1600,23 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(3600000, $choices['ORDER-A']['remaining']);
         self::assertSame(1000000, $choices['ORDER-D']['remaining']);
 
-        $controller->saveVoucher($this->request($query + [
-            'revision' => $register['revision'], 'type' => 'payment-request', 'paid' => 0,
-            'purchase_dates' => ['2026-11-20'],
-        ], 'accountant'), $sheets, $vouchers);
-        $register = $read()['voucherRegister'];
         $print = fn () => $controller->printVoucher($this->request($query, 'accountant'), $register['latest']['id'], $sheets, $vouchers)->getContent();
         $html = $print();
         self::assertStringContainsString('(ORDER-A · đã chiết khấu 10%)', $html);
         self::assertStringContainsString('(ORDER-B · đã chiết khấu 5%)', $html);
-        self::assertStringContainsString('(ORDER-C · đã chiết khấu 2.000.000 đ)', $html);
+        self::assertStringContainsString('(đã chiết khấu 2.000.000 đ)', $html);
+        self::assertStringNotContainsString('Dòng 4', $html);
         self::assertStringNotContainsString('ORDER-D · đã chiết khấu', $html);
-        self::assertStringContainsString('18.000.000 đ', $html);
+        self::assertStringContainsString('<td class="fw-discounted-amount">18.000.000 đ</td>', $html);
+        self::assertStringContainsString('<th scope="row">Tổng tiền</th><td>18.000.000 đ</td>', $html);
+        self::assertStringContainsString('<b>18.000.000 đ</b>', $html);
+        self::assertStringNotContainsString('21.000.000 đ', $html);
+        self::assertStringNotContainsString('Công nợ cần xác định / Chiết khấu khác', $html);
 
         try {
             $controller->saveVoucherReview($this->request($query + [
                 'revision' => $register['revision'], 'other_discount' => '1', 'review_note' => 'Vượt công nợ',
-                'order_discounts' => [['order' => $keys['ORDER-C'], 'mode' => 'percent', 'value' => '100']],
+                'order_discounts' => [['order' => $keys['Dòng 4'], 'mode' => 'percent', 'value' => '100']],
             ], 'accountant'), $sheets, $vouchers);
             self::fail('Discount larger than the remaining balance was accepted.');
         } catch (\Illuminate\Validation\ValidationException $exception) {

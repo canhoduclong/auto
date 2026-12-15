@@ -3,20 +3,18 @@
     $paymentConfirmation = $paymentConfirmation ?? false;
     $linkedReceipt = $collectionReceipt || $paymentConfirmation;
     $receipt = $row['type'] === 'receipt';
+    $purchaseAmounts = $receipt ? ($row['purchase_days'] ?? []) : $row['remaining_purchase_days'];
     $money = fn ($value) => number_format($value, 0, ',', '.').' đ';
     $printedAmount = $receipt && !$collectionReceipt ? $row['paid'] : $row['remaining'];
     $visibleAmount = fn ($amount) => (float) $amount !== 0.0;
     $purchaseDates = array_keys($row['purchase_days'] ?? []);
     $formatDate = fn ($date) => \Carbon\Carbon::parse($date)->format('d/m/Y');
-    $summaryLabels = [
-        'total' => $collectionReceipt ? 'Tổng cộng' : ($receipt ? 'Tổng phải thu' : 'Tổng tiền'),
-        'daily_allocated' => 'Thanh toán đã phân bổ',
-        'reviewed_amount' => 'Công nợ cần xác định / Chiết khấu khác',
-    ];
-    if (!$collectionReceipt && $receipt) {
-        $summaryLabels['remaining'] = 'Số tiền Thu';
-    }
-    $summaryLabels = array_filter($summaryLabels, fn ($key) => $visibleAmount($row[$key]), ARRAY_FILTER_USE_KEY);
+    $summary = $receipt ? array_filter([
+        ($collectionReceipt ? 'Tổng cộng' : 'Tổng phải thu') => $row['total'],
+        'Thanh toán đã phân bổ' => $row['daily_allocated'],
+        'Công nợ cần xác định / Chiết khấu khác' => $row['reviewed_amount'],
+        'Số tiền Thu' => $collectionReceipt ? 0 : $row['remaining'],
+    ], $visibleAmount) : ['Tổng tiền' => $printedAmount];
 @endphp
     <article class="voucher voucher-record{{ $receipt ? ' voucher-receipt' : '' }}">
         @if($showBranding ?? true)
@@ -52,12 +50,12 @@
             @if(!$receipt && !($row['by_purchase_days'] ?? !empty($row['purchase_days'])))
                 <p>Chốt công nợ đến {{ \Carbon\Carbon::parse($row['through'])->format('d/m/Y') }}</p>
             @endif
-            @if(!$paymentConfirmation && ($summaryLabels || $visibleAmount($row['new_amount'])))
+            @if(!$paymentConfirmation && ($summary || $visibleAmount($row['new_amount'])))
                 <table class="voucher-record-table">
                     <thead><tr><th scope="col">Nội dung</th><th scope="col">Số tiền</th></tr></thead>
                     <tbody>
-                        @forelse($row['purchase_days'] ?? [] as $date => $amount)
-                            @if($visibleAmount($amount))
+                        @forelse($purchaseAmounts as $date => $amount)
+                            @if($visibleAmount($amount) || (!$receipt && !empty($discountsByDate[$date])))
                                 <tr>
                                     <td>
                                         Mua hàng ngày {{ \Carbon\Carbon::parse($date)->format('d/m/Y') }}
@@ -68,14 +66,14 @@
                             @endif
                         @empty
                             @if($visibleAmount($row['new_amount']))
-                                <tr><td>Công nợ đưa vào phiếu</td><td>{{ $money($row['new_amount']) }}</td></tr>
+                                <tr><td>Công nợ đưa vào phiếu</td><td>{{ $money($receipt ? $row['new_amount'] : $printedAmount) }}</td></tr>
                             @endif
                         @endforelse
                     </tbody>
-                    @if($summaryLabels)
+                    @if($summary)
                         <tfoot>
-                            @foreach($summaryLabels as $key => $label)
-                                <tr><th scope="row">{{ $label }}</th><td>{{ $money($row[$key]) }}</td></tr>
+                            @foreach($summary as $label => $amount)
+                                <tr><th scope="row">{{ $label }}</th><td>{{ $money($amount) }}</td></tr>
                             @endforeach
                         </tfoot>
                     @endif
@@ -88,7 +86,7 @@
                 @if(!empty($row['repayment_amount']) && (!$paymentConfirmation || $row['paid'] >= $row['total']))
                     <p><strong>Thu công nợ:</strong> {{ $money($row['repayment_amount']) }}</p>
                 @endif
-                @if($collectionReceipt || $visibleAmount($printedAmount))
+                @if(!$receipt || $collectionReceipt || $visibleAmount($printedAmount))
                     <div class="voucher-total"><strong>{{ $collectionReceipt ? 'Số tiền cần thu' : ($paymentConfirmation ? 'Số tiền công ty đã nhận' : ($receipt ? 'Số tiền thực thu' : 'Số tiền đề nghị thanh toán')) }}</strong><b>{{ $money($printedAmount) }}</b></div>
                     <p class="voucher-record-words"><strong>Bằng chữ</strong> {{ \App\Support\VietnameseMoneyWords::format($printedAmount) }}</p>
                 @endif

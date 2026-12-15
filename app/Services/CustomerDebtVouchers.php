@@ -184,12 +184,15 @@ class CustomerDebtVouchers
             $total = $row['new_amount'];
             $reviewed = 0;
             $remaining = $total;
+            $remainingPurchaseDays = [];
             foreach ($row['purchase_days'] ?? [] as $date => $amount) {
+                $allocated = 0;
                 if ($day = $currentDays->get($date)) {
                     $allocated = max(0, $amount - max(0, $day['remaining']));
                     $reviewed += min($day['held'], $allocated);
                     $remaining -= $allocated;
                 }
+                $remainingPurchaseDays[$date] = max(0, $amount - $allocated);
             }
             if (empty($row['purchase_days']) && !empty($row['through'])) {
                 $cutoffDays = $currentDays->where('date', '<=', $row['through']);
@@ -201,6 +204,7 @@ class CustomerDebtVouchers
             $row['total'] = $total;
             $row['reviewed_amount'] = $reviewed;
             $row['remaining'] = $remaining;
+            $row['remaining_purchase_days'] = $remainingPurchaseDays;
             $row['daily_allocated'] = max(0, $total - $row['remaining'] - $reviewed);
             $row['status'] = $total === 0 ? 'settled'
                 : ($remaining === 0 ? ($reviewed > 0 ? 'reviewed' : 'paid') : ($remaining < $total ? 'partial' : 'unpaid'));
