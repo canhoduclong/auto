@@ -1,6 +1,6 @@
 @php
     $warehouseView = session('active_role') === 'warehouse' || !auth()->user()->canManageCustomerDebt();
-    $pageTitle = $warehouseView ? 'In Phiếu Thu' : 'Đề nghị Thanh toán, Thu';
+    $pageTitle = 'In Phiếu Thu';
     $dateQuery = $batchFilters + ['q' => $search ?: null];
     $allDatesActive = !$from && !$to;
 @endphp

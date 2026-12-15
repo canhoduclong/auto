@@ -59,6 +59,7 @@
 .collection-report-table .collection-days { width:1%; min-width:68px; max-width:90px; white-space:normal; }
 .collection-report-table .collection-days .debt-sort-link { white-space:normal; }
 .collection-report-table .collection-name { width:21%; min-width:200px; max-width:310px; white-space:normal; overflow-wrap:anywhere; }
+.collection-report-table .collection-contact { min-width:150px; max-width:220px; white-space:normal; overflow-wrap:anywhere; }
 .collection-report-table .collection-status,
 .collection-report-table .collection-warnings { font-size:11px; line-height:1.45; white-space:normal; overflow-wrap:anywhere; }
 .collection-report-table .collection-status { width:23%; min-width:245px; max-width:350px; }

@@ -1,4 +1,4 @@
-<div class="card" data-report-table><div class="table-responsive"><table class="table table-hover collection-table collection-report-table"><thead><tr><th class="collection-select-column"><input type="checkbox" data-collection-select-all @disabled(!$canManageReport) aria-label="Chọn tất cả khách trên trang này"></th><th class="collection-compact">STT</th><th class="collection-compact">Mã KH</th><th class="collection-name">Tên khách hàng</th>@unless($compactDebtTable)<th class="collection-negotiation">Chốt công nợ</th><th class="text-end">Ngưỡng cảnh báo</th><th class="text-end">Ngày cho nợ</th>@endunless<th class="collection-compact">Sale</th><th class="text-end">Doanh thu</th><th class="text-end">Tặng</th><th class="text-end">Thanh toán</th>
+<div class="card" data-report-table><div class="table-responsive"><table class="table table-hover collection-table collection-report-table"><thead><tr><th class="collection-select-column"><input type="checkbox" data-collection-select-all @disabled(!$canManageReport) aria-label="Chọn tất cả khách trên trang này"></th><th class="collection-compact">STT</th><th class="collection-compact">Mã KH</th><th class="collection-name">Tên khách hàng</th>@if($compactDebtTable)<th class="collection-contact">Liên lạc</th>@endif @unless($compactDebtTable)<th class="collection-negotiation">Chốt công nợ</th><th class="text-end">Ngưỡng cảnh báo</th><th class="text-end">Ngày cho nợ</th>@endunless<th class="collection-compact">Sale</th><th class="text-end">Doanh thu</th><th class="text-end">Tặng</th><th class="text-end">Thanh toán</th>
         @foreach($sortColumns as $column => $label)
             @php($rank = array_search($column, array_keys($sortOrder), true))
             @php($direction = $sortOrder[$column] ?? null)
@@ -24,7 +24,8 @@
         @forelse($rows as $debt)
         @php($reminderNote = \App\Services\DebtCollectionService::reminderNote((int) $debt['balance'], $debt['last_payment_date'], $debt['last_purchase_date']))
         @php($latest = $debt['collection']['latest'])
-        @php($isPeriodic = \App\Services\CustomerDebtPolicyService::currentSettlementMethod($debt['policy']) === 'cycle')
+        @php($paymentMethod = \App\Services\CustomerDebtPolicyService::currentSettlementMethod($debt['policy']))
+        @php($isPeriodic = $paymentMethod === 'cycle')
         <tr class="{{ $debt['reminded_today'] ? 'collection-reminded-today' : '' }}"><td class="collection-select-column"><input type="checkbox" data-collection-select data-recovery-version="{{ $debt['recovery']['version'] }}" data-recovery-identity="{{ $debt['identity'] }}" data-reminder-note="{{ $reminderNote }}" data-sale-key="{{ $debt['sale_key'] }}" data-sale-label="{{ $debt['sale_label'] }}" aria-label="Chọn {{ $debt['name'] }}" data-name="{{ $debt['name'] }}" data-key="{{ $debt['key'] }}" data-customer="{{ $debt['customer_id'] }}" data-balance="{{ $debt['balance'] }}" data-period-increase="{{ $debt['period_increase'] ?? '' }}" data-purchase="{{ $debt['last_purchase_date'] ? \Carbon\Carbon::parse($debt['last_purchase_date'])->format('j/n') : '' }}" data-purchase-days="{{ $debt['days_without_purchase'] }}" data-payment-days="{{ $debt['days_without_payment'] }}" data-request-id="{{ \Illuminate\Support\Str::uuid() }}" @disabled(!$canManageReport || !$debt['data_available'] || $debt['balance']<=0)></td><td class="collection-compact">{{ $rows->firstItem()+$loop->index }}</td><td class="collection-compact">{{ $debt['code'] ?: '—' }}</td><td class="collection-name">
             <strong>{{ $debt['name'] }}</strong>
             @if(!$debt['customer_id'])<div class="small text-muted">Khách nguồn · chưa ghép</div>@endif
@@ -33,6 +34,15 @@
                 <strong class="{{ $debt['balance'] > 0 ? 'text-danger' : '' }}">{{ $debt['data_available'] ? number_format($debt['balance'], 0, ',', '.').' đ' : '—' }}</strong>
             </div>
         </td>
+        @if($compactDebtTable)
+            @php($contactEntries = collect($debt['entries'])->where('type', 'sale')->sortByDesc('date'))
+            @php($contactPhone = trim((string) ($debt['system_customer']?->phone ?? '')) ?: $contactEntries->pluck('phone')->first(fn ($value) => trim((string) $value) !== ''))
+            @php($contactAddress = trim((string) ($debt['system_customer']?->address ?? '')) ?: $contactEntries->pluck('address')->first(fn ($value) => trim((string) $value) !== ''))
+            <td class="collection-contact">
+                <div class="fw-semibold">{{ $contactPhone ?: '—' }}</div>
+                <div class="small text-muted">{{ $contactAddress ?: '—' }}</div>
+            </td>
+        @endif
         @unless($compactDebtTable)
             @php($creditLimit = (int) $debt['policy']['credit_limit'])
             <td class="collection-negotiation" title="Trần công nợ và số ngày được phép nợ kể từ ngày giao hàng gần nhất"><strong>{{ number_format($creditLimit,0,',','.') }} đ</strong>, <strong>{{ $debt['policy']['due_days'] }} ngày</strong></td>
@@ -58,9 +68,13 @@
         </td>
         <td class="collection-warnings">
             <div class="collection-status-items">
-                <span class="text-muted">{{ \App\Services\CustomerDebtPolicyService::PAYMENT_FORMS[\App\Services\CustomerDebtPolicyService::currentSettlementMethod($debt['policy'])] }}</span>
+                @if(!$compactDebtTable || $paymentMethod !== 'batch')
+                    <span class="text-muted">{{ \App\Services\CustomerDebtPolicyService::PAYMENT_FORMS[$paymentMethod] }}</span>
+                @endif
                 @if($isPeriodic)<span class="badge bg-info text-dark">Định kỳ</span>@endif
-                @include('customer-debt.threshold-alert', ['alert' => $debt['alerts']])
+                @if(!$compactDebtTable || !($debt['alerts']['above_threshold'] ?? false))
+                    @include('customer-debt.threshold-alert', ['alert' => $debt['alerts']])
+                @endif
                 @if(($debt['alerts']['overdue_days'] ?? 0)>0)<span class="badge bg-danger">Trễ {{ $debt['alerts']['overdue_days'] }} ngày</span>@endif
                 <span class="badge bg-warning text-dark {{ $debt['recovery']['status'] === 'normal' ? 'd-none' : '' }}" data-recovery-badge>{{ $debt['recovery']['label'] }}</span>
             </div>
@@ -96,7 +110,7 @@
                 </div>
             </details>
         </td></tr>
-        @empty<tr><td colspan="{{ 14 + (int) $hasPeriodFilter + ($compactDebtTable ? 0 : 3) }}" class="text-center text-muted py-4">Không có khách phù hợp với bộ lọc.</td></tr>@endforelse
+        @empty<tr><td colspan="{{ 14 + (int) $hasPeriodFilter + ($compactDebtTable ? 1 : 3) }}" class="text-center text-muted py-4">Không có khách phù hợp với bộ lọc.</td></tr>@endforelse
         </tbody></table></div>
         <div class="card-body collection-pagination">
             {{ $rows->links() }}

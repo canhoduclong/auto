@@ -396,6 +396,15 @@ body.acc-sidebar-collapsed .acc-task-group>summary{justify-content:center;paddin
                     <span class="acc-nav-badge" title="Khách đến hạn lập đề nghị thanh toán" aria-label="{{ $periodicDebtMenuCount }} khách đến hạn lập đề nghị thanh toán">{{ number_format($periodicDebtMenuCount, 0, ',', '.') }}</span>
                 @endif
             </a>
+            <a href="{{ route('customer-debt.notes.index') }}" class="{{ request()->routeIs('customer-debt.notes.*') ? 'active' : '' }}" data-label="Ghi chú">
+                <i class="bi bi-journal-text"></i> Ghi chú
+                @if(($notesReminderCount ?? 0) > 0)
+                    <span class="acc-nav-badge" title="Lịch hẹn cần nhắc" aria-label="{{ $notesReminderCount }} lịch hẹn cần nhắc">{{ number_format($notesReminderCount, 0, ',', '.') }}</span>
+                @endif
+            </a>
+            <a href="{{ route('customer-debt.payment-requests') }}" class="{{ request()->routeIs('customer-debt.payment-requests') ? 'active' : '' }}" data-label="In Phiếu Thu">
+                <i class="bi bi-receipt"></i> In Phiếu Thu
+            </a>
 
             <div class="nav-section">Đơn hàng</div>
             <a href="{{ route('accounting.orders') }}" class="{{ request()->routeIs('accounting.orders*') ? 'active' : '' }}">
@@ -466,8 +475,6 @@ body.acc-sidebar-collapsed .acc-task-group>summary{justify-content:center;paddin
             </a>
 
             <div class="nav-section">Công nợ</div>
-            <a href="{{ route('customer-debt.notes.index') }}" class="{{ request()->routeIs('customer-debt.notes.*') ? 'active' : '' }}"><i class="bi bi-journal-text"></i> Ghi chú</a>
-            <a href="{{ route('customer-debt.payment-requests') }}" class="{{ request()->routeIs('customer-debt.payment-requests') ? 'active' : '' }}"><i class="bi bi-receipt"></i> Đề nghị Thanh toán, Thu</a>
             <a href="{{ route('customer-debt.index', ['tab' => 'all']) }}" class="{{ request()->routeIs('customer-debt.index') ? 'active' : '' }}"><i class="bi bi-wallet2"></i> Đối chiếu công nợ</a>
             <a href="{{ route('customer-debt.negotiation') }}" class="{{ request()->routeIs('customer-debt.negotiation') ? 'active' : '' }}"><i class="bi bi-sliders"></i> Đàm phán công nợ</a>
             <a href="{{ route('customer-debt.sheet-opening.index') }}" class="{{ request()->routeIs('customer-debt.sheet-opening.*') ? 'active' : '' }}"><i class="bi bi-arrow-repeat"></i> Đồng bộ Google Sheet</a>

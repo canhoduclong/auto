@@ -10,6 +10,7 @@ use App\Models\OrderAdjustmentItem;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\User;
+use App\Models\WarehouseNote;
 use App\Observers\CustomerObserver;
 use App\Observers\OrderAdjustmentItemObserver;
 use App\Observers\OrderAdjustmentObserver;
@@ -78,8 +79,14 @@ class AppServiceProvider extends ServiceProvider
                     ->pendingAccountingAdjustments();
             }
 
+            $notesReminderCount = 0;
+            if (auth()->user()?->canManageCustomerDebt() && Schema::hasTable('warehouse_notes')) {
+                $notesReminderCount = WarehouseNote::query()->where('user_id', auth()->id())->pendingReminder()->count();
+            }
+
             $view->with('pendingAccountingAdjustments', $pendingAdjustments)
-                ->with('pendingAccountingAdjustmentCount', $pendingAdjustments->count());
+                ->with('pendingAccountingAdjustmentCount', $pendingAdjustments->count())
+                ->with('notesReminderCount', $notesReminderCount);
         });
 
         View::composer(['layouts.accounting', 'layouts.sidebar'], function ($view): void {

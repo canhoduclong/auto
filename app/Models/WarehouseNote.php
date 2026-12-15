@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class WarehouseNote extends Model
@@ -13,4 +14,11 @@ class WarehouseNote extends Model
         'appointment_date' => 'date',
         'appointment_completed' => 'boolean',
     ];
+
+    public function scopePendingReminder(Builder $query): Builder
+    {
+        $tomorrow = today(config('app.display_timezone') ?: config('app.timezone'))->addDay()->toDateString();
+
+        return $query->where('appointment_completed', false)->where('appointment_date', '<=', $tomorrow);
+    }
 }

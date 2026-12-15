@@ -4021,6 +4021,7 @@ class CustomerDebtMonitorTest extends TestCase
 
     public function test_report_recovery_ajax_returns_the_saved_state_and_refreshes_the_filtered_table(): void
     {
+        DB::table('customers')->where('id', 1)->update(['phone' => '0901234567', 'address' => '17 Nguyễn Trãi']);
         $sheets = $this->service([$this->entry('CRM01', 'Chị Bình')]);
         $controller = new \App\Http\Controllers\CustomerDebtReportController;
         $report = new \App\Services\CustomerDebtReportService;
@@ -4047,6 +4048,12 @@ class CustomerDebtMonitorTest extends TestCase
             self::assertStringContainsString($expected, $result['table']);
             self::assertStringContainsString('Tổng hợp danh sách khách đang lọc', $result['summary']);
             self::assertSame($status === 'normal', str_contains($result['table'], 'Ngưỡng cảnh báo'));
+            if ($status === 'difficult') {
+                self::assertStringContainsString('Liên lạc', $result['table']);
+                self::assertMatchesRegularExpression('/0901234567.*17 Nguyễn Trãi/s', $result['table']);
+                self::assertStringNotContainsString('Theo Đợt', $result['table']);
+                self::assertStringNotContainsString('Vượt ngưỡng công nợ', $result['table']);
+            }
         }
 
         $download = $controller->index($this->request(['recovery' => 'difficult', 'export' => 'xlsx', 'page' => 2], 'accountant'), $sheets, $report, $collection);

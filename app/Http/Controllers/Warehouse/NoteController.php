@@ -15,8 +15,7 @@ class NoteController extends Controller
     {
         $today = today(config('app.display_timezone') ?: config('app.timezone'));
         $ownedNotes = WarehouseNote::query()->where('user_id', $request->user()->id);
-        $reminders = (clone $ownedNotes)->where('appointment_completed', false)
-            ->where('appointment_date', '<=', $today->copy()->addDay()->toDateString())
+        $reminders = (clone $ownedNotes)->pendingReminder()
             ->orderBy('appointment_date')->orderBy('id')->get();
         $notes = $ownedNotes->orderByDesc('note_date')->orderByDesc('id')->paginate(20);
 
