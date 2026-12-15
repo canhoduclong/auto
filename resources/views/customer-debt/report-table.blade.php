@@ -111,7 +111,7 @@
                 @endforeach
                 <select class="form-select form-select-sm" name="per_page" aria-label="Khách mỗi trang" onchange="this.form.submit()">
                     @foreach([20, 30, 50, 100, 200, 300] as $size)
-                        <option value="{{ $size }}" @selected((int) request('per_page', 30) === $size)>{{ $size }} khách/trang</option>
+                        <option value="{{ $size }}" @selected($rows->perPage() === $size)>{{ $size }} khách/trang</option>
                     @endforeach
                 </select>
             </form>

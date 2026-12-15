@@ -1,4 +1,11 @@
 (() => {
+    const purchaseReviews = document.getElementById('google-sheet-purchase-reviews');
+    if (purchaseReviews) {
+        document.querySelector('a[href="#google-sheet-purchase-reviews"]')?.addEventListener('click', () => {
+            purchaseReviews.open = true;
+        });
+    }
+
     const sortPanel = document.querySelector('[data-report-sort]');
     if (sortPanel) {
         const list = sortPanel.querySelector('[data-sort-list]');

@@ -152,9 +152,12 @@ class CustomerDebtReportController extends Controller
             'days_without_purchase' => 'Chưa mua',
             'days_without_payment' => 'Chưa thanh toán',
         ];
-        $customSort = array_intersect_key($data['sort_order'] ?? [], $sortColumns);
+        $requestedOrder = array_intersect_key($data['sort_order'] ?? [], $sortColumns);
         $sort = $data['sort'] ?? 'balance';
-        $sortOrder = $customSort ?: [$sort => $data['direction'] ?? 'desc'];
+        $sortOrder = $requestedOrder ?: (isset($data['sort']) || isset($data['direction'])
+            ? [$sort => $data['direction'] ?? 'desc']
+            : ['days_without_payment' => 'asc', 'days_without_purchase' => 'asc']);
+        $customSort = $requestedOrder !== [] || count($sortOrder) > 1;
         $columnFirst = $customSort || in_array($sort, ['days_without_purchase', 'days_without_payment'], true);
         $visible = $visible->sort(function ($a, $b) use ($sortOrder, $columnFirst) {
             $priority = ($b['reminded_today'] <=> $a['reminded_today']) ?: ($b['priority']['stars'] <=> $a['priority']['stars']);
@@ -196,14 +199,14 @@ class CustomerDebtReportController extends Controller
                 'purchaseDays' => $row['days_without_purchase'] ?? '',
                 'paymentDays' => $row['days_without_payment'] ?? '',
             ])->values();
-        $perPage = (int) ($data['per_page'] ?? 30);
+        $perPage = (int) ($data['per_page'] ?? 200);
         $page = min((int) ($data['page'] ?? 1), max(1, (int) ceil($visible->count() / $perPage)));
         $refresh = $request->expectsJson() && $request->header('X-Debt-Report-Refresh') === '1';
         $rows = new \Illuminate\Pagination\LengthAwarePaginator($visible->forPage($page, $perPage)->values(), $visible->count(), $perPage, $page, ['path' => $request->url(), 'query' => $request->except('page')]);
 
         if ($refresh) {
             $canManageReport = true;
-            $table = view('customer-debt.report-table', compact('rows', 'hasPeriodFilter', 'hasTrackingDateFilter', 'reportSource', 'sortColumns', 'sortOrder', 'canManageReport', 'compactDebtTable') + ['customSort' => (bool) $customSort])->render();
+            $table = view('customer-debt.report-table', compact('rows', 'hasPeriodFilter', 'hasTrackingDateFilter', 'reportSource', 'sortColumns', 'sortOrder', 'canManageReport', 'compactDebtTable') + ['customSort' => $customSort])->render();
 
             return response()->json([
                 'table' => $table,
@@ -219,7 +222,7 @@ class CustomerDebtReportController extends Controller
             ? $sheets->pendingGoogleRows($snapshot)
             : ['rows' => []];
 
-        return view('customer-debt.report', ['rows' => $rows, 'periodicAlerts' => $periodicAlerts, 'sales' => $sales, 'summary' => $summary, 'period' => $period, 'hasPeriodFilter' => $hasPeriodFilter, 'hasTrackingDateFilter' => $hasTrackingDateFilter, 'pendingGoogleUpdate' => $pendingGoogleUpdate, 'purchaseReviews' => $purchaseReviews, 'snapshot' => $snapshot, 'canAdjust' => $reportSource === 'sheet', 'reportSource' => $reportSource, 'remindedCopyRows' => $remindedCopyRows, 'sortColumns' => $sortColumns, 'sortOrder' => $sortOrder, 'customSort' => (bool) $customSort, 'compactDebtTable' => $compactDebtTable]);
+        return view('customer-debt.report', ['rows' => $rows, 'periodicAlerts' => $periodicAlerts, 'sales' => $sales, 'summary' => $summary, 'period' => $period, 'hasPeriodFilter' => $hasPeriodFilter, 'hasTrackingDateFilter' => $hasTrackingDateFilter, 'pendingGoogleUpdate' => $pendingGoogleUpdate, 'purchaseReviews' => $purchaseReviews, 'snapshot' => $snapshot, 'canAdjust' => $reportSource === 'sheet', 'reportSource' => $reportSource, 'remindedCopyRows' => $remindedCopyRows, 'sortColumns' => $sortColumns, 'sortOrder' => $sortOrder, 'customSort' => $customSort, 'compactDebtTable' => $compactDebtTable]);
     }
 
     public function updatePriority(Request $request, CustomerDebtSheetService $sheets, \App\Services\CustomerDebtPriorityService $priorities)

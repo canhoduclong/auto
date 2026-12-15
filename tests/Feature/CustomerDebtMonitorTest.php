@@ -2542,7 +2542,7 @@ class CustomerDebtMonitorTest extends TestCase
         $controller = new \App\Http\Controllers\CustomerDebtReportController;
         $collections = new \App\Services\DebtCollectionService;
         $priorities = new \App\Services\CustomerDebtPriorityService;
-        $report = fn () => $controller->index($this->request([], 'admin'), $sheets, new \App\Services\CustomerDebtReportService, $collections)->getData()['rows'];
+        $report = fn () => $controller->index($this->request(['sort' => 'balance'], 'admin'), $sheets, new \App\Services\CustomerDebtReportService, $collections)->getData()['rows'];
         $version = $report()->firstWhere('customer_id', 1)['priority']['version'];
         $controller->updatePriority($this->request(['customer_id' => 1, 'stars' => 5, 'priority_version' => $version], 'admin'), $sheets, $priorities);
         $controller->remind($this->request($this->reminderData(['customer_id' => 1, 'target_amount' => 500]), 'admin'), $sheets, $collections);
@@ -2580,6 +2580,11 @@ class CustomerDebtMonitorTest extends TestCase
             new \App\Services\CustomerDebtReportService,
             new \App\Services\DebtCollectionService,
         )->getData();
+
+        $defaults = $report([]);
+        self::assertSame(['days_without_payment' => 'asc', 'days_without_purchase' => 'asc'], $defaults['sortOrder']);
+        self::assertSame(200, $defaults['rows']->perPage());
+        self::assertSame([2, 1], $defaults['rows']->pluck('customer_id')->all());
 
         $purchaseFirst = ['days_without_purchase' => 'desc', 'balance' => 'desc', 'days_without_payment' => 'asc'];
         $result = $report($purchaseFirst);
