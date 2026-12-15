@@ -439,6 +439,9 @@ Route::middleware(['auth', 'assigned'])->group(function () {
 
     // ─── Warehouse module ───────────────────────────────────────────────────
     Route::prefix('warehouse')->name('warehouse.')->middleware('role:warehouse,admin')->group(function () {
+        Route::resource('notes', \App\Http\Controllers\Warehouse\NoteController::class)
+            ->only(['index', 'store', 'edit', 'update']);
+        Route::patch('/notes/{note}/complete', [\App\Http\Controllers\Warehouse\NoteController::class, 'complete'])->name('notes.complete');
         Route::get('/manage-assignments/review', [AssignmentReviewController::class, 'index'])->name('assignment-review.index');
         Route::get('/manage-assignments/review/print', [AssignmentReviewController::class, 'openPrintReview'])->name('assignment-review.print.open');
         Route::post('/manage-assignments/review/print', [AssignmentReviewController::class, 'print'])->name('assignment-review.print');

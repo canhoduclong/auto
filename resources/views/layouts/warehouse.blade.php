@@ -359,6 +359,9 @@
                     <span class="badge rounded-pill bg-danger ms-auto" title="Đề nghị thanh toán lập hôm nay">{{ $warehouseMenuCounts['new_payment_requests'] }}</span>
                 @endif
             </a>
+            <a href="{{ route('warehouse.notes.index') }}" class="wh-nav-link {{ request()->routeIs('warehouse.notes.*') ? 'active' : '' }}">
+                <i class="bi bi-journal-text"></i><span class="wh-nav-label">Ghi chú</span>
+            </a>
             <!--a href="{{ route('department-notifications.index', ['layout' => 'warehouse']) }}" class="wh-nav-link {{ request()->routeIs('department-notifications.*') && request('layout') === 'warehouse' ? 'active' : '' }}">
                 <i class="bi bi-megaphone"></i><span class="wh-nav-label">Tạo thông báo</span>
             </a-->
