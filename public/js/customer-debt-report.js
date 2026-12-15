@@ -396,7 +396,7 @@
         }
         const countFormat=new Intl.NumberFormat('vi-VN');
         document.querySelectorAll('[data-recovery-tab-count]').forEach(badge=>{
-            badge.textContent=`${countFormat.format(result.recoveryTabCounts[badge.dataset.recoveryTabCount])} khách`;
+            badge.textContent=countFormat.format(result.recoveryTabCounts[badge.dataset.recoveryTabCount]);
         });
         bulk.dataset.from=result.from;
         bulk.dataset.to=result.to;

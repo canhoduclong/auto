@@ -61,7 +61,7 @@
         <nav class="collection-recovery-tabs" aria-label="Theo dõi khả năng thu hồi công nợ">
             @foreach($recoveryTabs as $value => $label)
             <a class="collection-recovery-tab {{ request('recovery','normal') === $value ? 'is-active' : '' }}" href="{{ request()->fullUrlWithQuery(['recovery'=>$value,'page'=>1]) }}" @if(request('recovery','normal') === $value) aria-current="page" @endif>
-                {{ $label }} <span class="badge rounded-pill bg-light text-dark ms-1" data-recovery-tab-count="{{ $value }}">{{ number_format($recoveryTabCounts[$value], 0, ',', '.') }} khách</span>
+                {{ $label }} <span class="badge rounded-pill bg-light text-dark ms-1" data-recovery-tab-count="{{ $value }}">{{ number_format($recoveryTabCounts[$value], 0, ',', '.') }}</span>
             </a>
             @endforeach
         </nav>
