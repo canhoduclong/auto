@@ -752,8 +752,9 @@ class CustomerDebtMonitorController extends Controller
         $creatorId = $paymentConfirmation ? ($row['payment_recorded_by'] ?? $row['updated_by'] ?? $row['created_by']) : ($row['created_by'] ?? null);
         $creator = User::query()->find($creatorId, ['name', 'short_name']);
         $creatorName = trim((string) $creator?->short_name) ?: $creator?->name;
+        $discountsByDate = app(CustomerDebtVouchers::class)->voucherDiscountsByDate($selected, array_keys($row['purchase_days'] ?? []));
 
-        return compact('selected', 'row', 'company', 'showBranding', 'creatorName', 'address', 'phone', 'collectionReceipt', 'paymentConfirmation');
+        return compact('selected', 'row', 'company', 'showBranding', 'creatorName', 'address', 'phone', 'collectionReceipt', 'paymentConfirmation', 'discountsByDate');
     }
 
     public function downloadVoucherDocument(Request $request, string $voucher, string $document, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers)
@@ -1057,6 +1058,7 @@ class CustomerDebtMonitorController extends Controller
         }
 
         $lines = ! empty($data['voucher_all']) ? $deliveries : $deliveries->only($dates);
+        $discountsByDate = app(CustomerDebtVouchers::class)->voucherDiscountsByDate($selected, $lines->keys()->all());
         $total = $lines->sum();
         $issuedDate = now(config('app.display_timezone'))->format('d/m/Y');
         $receipt = $presentation === 'receipt';
@@ -1067,7 +1069,7 @@ class CustomerDebtMonitorController extends Controller
         $number = $data['voucher_number'] ?? '';
         $method = ['cash' => 'Tiền mặt', 'transfer' => 'Chuyển khoản'][$data['voucher_method'] ?? ''] ?? '';
 
-        return view('customer-debt.voucher', compact('presentation', 'selected', 'deliveries', 'deliveryTotals', 'lines', 'total', 'issuedDate', 'receipt', 'title', 'company', 'showBranding', 'number', 'method', 'reportFrom', 'reportTo'));
+        return view('customer-debt.voucher', compact('presentation', 'selected', 'deliveries', 'deliveryTotals', 'lines', 'total', 'issuedDate', 'receipt', 'title', 'company', 'showBranding', 'number', 'method', 'reportFrom', 'reportTo', 'discountsByDate'));
     }
 
     private function quickCustomerSales()

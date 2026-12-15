@@ -73,8 +73,11 @@
                     @foreach($lines as $date => $amount)
                         <tr>
                             <td>{{ $loop->iteration }}</td>
-                            <td>{{ \Carbon\Carbon::parse($date)->format('d/m/Y') }}</td>
                             <td>
+                                {{ \Carbon\Carbon::parse($date)->format('d/m/Y') }}
+                                @include('customer-debt.voucher-discount-labels', ['date' => $date])
+                            </td>
+                            <td @class(['fw-discounted-amount' => !empty($discountsByDate[$date])])>
                                 @if($deliveryTotals[$date] > $amount)
                                     <small>( Tổng đơn: {{ number_format($deliveryTotals[$date], 0, ',', '.') }} đ )</small>
                                 @endif

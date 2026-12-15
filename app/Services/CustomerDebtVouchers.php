@@ -278,6 +278,58 @@ class CustomerDebtVouchers
         return $credits;
     }
 
+    public function voucherDiscountsByDate(array $customer, array $dates): array
+    {
+        if ($dates === []) {
+            return [];
+        }
+
+        $reviews = collect($this->reviews($customer))->where('type', self::OTHER_DISCOUNT)->whereNull('released_at');
+        if ($reviews->isEmpty()) {
+            return [];
+        }
+
+        $dateKeys = array_fill_keys($dates, true);
+        $allocator = app(CustomerDebtPaymentAllocation::class);
+        $entries = collect($customer['entries'] ?? [])->where('type', 'sale')
+            ->filter(fn ($entry) => isset($dateKeys[$entry['date']]))
+            ->keyBy(fn ($entry) => $allocator->key($entry));
+        $signatures = $entries->map(fn ($entry) => $allocator->signature($entry));
+        $ordersPerDate = $entries->groupBy('date')->map(fn ($day) => $day
+            ->map(fn ($entry) => trim($entry['order_code'] ?? '') !== ''
+                ? 'code:'.mb_strtoupper(trim($entry['order_code']))
+                : 'line:'.$allocator->key($entry))
+            ->unique()->count());
+
+        $discounts = [];
+        foreach ($reviews as $review) {
+            if (empty($review['order_allocations'])) {
+                foreach (array_intersect_key($review['days'], $dateKeys) as $date => $amount) {
+                    $discounts[$date][] = ['amount' => $amount, 'percent' => null, 'order' => null];
+                }
+                continue;
+            }
+
+            foreach ($review['order_allocations'] as $order) {
+                $date = $order['date'];
+                if (!isset($dateKeys[$date])) {
+                    continue;
+                }
+                $amount = array_sum(array_column(array_filter($order['lines'],
+                    fn ($line) => $signatures->get($line['key']) === $line['signature']), 'amount'));
+                if ($amount > 0) {
+                    $discounts[$date][] = [
+                        'amount' => $amount,
+                        'percent' => $order['mode'] === 'percent' && $amount === $order['amount'] ? $order['value'] : null,
+                        'order' => $ordersPerDate->get($date, 0) > 1 ? $order['label'] : null,
+                    ];
+                }
+            }
+        }
+
+        return $discounts;
+    }
+
     private function reviewKey(array $customer): string
     {
         return 'debt_purchase_review_'.hash('sha256', $this->prefix($customer));

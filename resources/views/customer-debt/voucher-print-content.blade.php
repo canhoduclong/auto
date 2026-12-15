@@ -58,7 +58,13 @@
                     <tbody>
                         @forelse($row['purchase_days'] ?? [] as $date => $amount)
                             @if($visibleAmount($amount))
-                                <tr><td>Mua hàng ngày {{ \Carbon\Carbon::parse($date)->format('d/m/Y') }}</td><td>{{ $money($amount) }}</td></tr>
+                                <tr>
+                                    <td>
+                                        Mua hàng ngày {{ \Carbon\Carbon::parse($date)->format('d/m/Y') }}
+                                        @include('customer-debt.voucher-discount-labels', ['date' => $date])
+                                    </td>
+                                    <td @class(['fw-discounted-amount' => !empty($discountsByDate[$date])])>{{ $money($amount) }}</td>
+                                </tr>
                             @endif
                         @empty
                             @if($visibleAmount($row['new_amount']))

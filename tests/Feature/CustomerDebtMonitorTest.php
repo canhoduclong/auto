@@ -1594,6 +1594,19 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(3600000, $choices['ORDER-A']['remaining']);
         self::assertSame(1000000, $choices['ORDER-D']['remaining']);
 
+        $controller->saveVoucher($this->request($query + [
+            'revision' => $register['revision'], 'type' => 'payment-request', 'paid' => 0,
+            'purchase_dates' => ['2026-11-20'],
+        ], 'accountant'), $sheets, $vouchers);
+        $register = $read()['voucherRegister'];
+        $print = fn () => $controller->printVoucher($this->request($query, 'accountant'), $register['latest']['id'], $sheets, $vouchers)->getContent();
+        $html = $print();
+        self::assertStringContainsString('(ORDER-A · đã chiết khấu 10%)', $html);
+        self::assertStringContainsString('(ORDER-B · đã chiết khấu 5%)', $html);
+        self::assertStringContainsString('(ORDER-C · đã chiết khấu 2.000.000 đ)', $html);
+        self::assertStringNotContainsString('ORDER-D · đã chiết khấu', $html);
+        self::assertStringContainsString('18.000.000 đ', $html);
+
         try {
             $controller->saveVoucherReview($this->request($query + [
                 'revision' => $register['revision'], 'other_discount' => '1', 'review_note' => 'Vượt công nợ',
@@ -1609,6 +1622,7 @@ class CustomerDebtMonitorTest extends TestCase
             'review_id' => array_key_first($register['otherDiscounts']),
         ], 'accountant'), $sheets, $vouchers);
         self::assertSame(21000000, $read()['voucherRegister']['purchaseTotals']['remaining']);
+        self::assertStringNotContainsString('class="voucher-discount-label"', $print());
     }
 
     public function test_debt_vouchers_can_include_all_delivery_dates_beyond_the_manual_limit(): void
