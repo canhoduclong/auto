@@ -1227,9 +1227,9 @@ class CustomerDebtMonitorController extends Controller
         return $entries->isEmpty() ? null : ['loaded_at' => $snapshot['loaded_at'] ?? null, 'entries' => $entries];
     }
 
-    public function debtContext(Request $request, CustomerDebtSheetService $service, bool $voucherRead = false): array
+    public function debtContext(Request $request, CustomerDebtSheetService $service, bool $voucherRead = false, ?array $snapshot = null): array
     {
-        ['canLoad' => $canLoad, 'customers' => $customers, 'allowedIds' => $allowedIds, 'snapshot' => $snapshot, 'groups' => $groups] = $this->resolveGroups($request, $service, $voucherRead);
+        ['canLoad' => $canLoad, 'customers' => $customers, 'allowedIds' => $allowedIds, 'snapshot' => $snapshot, 'groups' => $groups] = $this->resolveGroups($request, $service, $voucherRead, $snapshot);
         $byId = $customers->keyBy('id');
         $balanceService = app(CustomerDebtBalanceService::class);
         $groups = $balanceService->apply($groups, $customers, $allowedIds, $canLoad);

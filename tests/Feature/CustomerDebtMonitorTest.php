@@ -1154,9 +1154,12 @@ class CustomerDebtMonitorTest extends TestCase
         $this->collectionClock('2026-11-26 12:00:00');
         self::assertTrue($alerts()->sole()['overdue']);
 
+        $menuCacheKey = $vouchers::periodicMenuCacheKey();
+        \Illuminate\Support\Facades\Cache::put($menuCacheKey, 1, 60);
         $monitor->closePeriodicVouchers($this->request([
             'cycle_close' => '2026-11-25', 'targets' => ['customer_1'],
         ], 'accountant'), $sheets, $vouchers, $policies);
+        self::assertNull(\Illuminate\Support\Facades\Cache::get($menuCacheKey));
         $row = $monitor->paymentRequests($this->request([], 'accountant'), $sheets, $vouchers)->getData()['rows']->first();
         self::assertSame('2026-11-25', $row['cycle_due']);
         self::assertSame(['2026-11-12' => 1000, '2026-11-18' => 1000], $row['purchase_days']);

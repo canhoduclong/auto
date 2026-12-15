@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Http\Controllers\CustomerDebtMonitorController;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderAdjustment;
@@ -15,10 +16,13 @@ use App\Observers\OrderAdjustmentObserver;
 use App\Observers\OrderItemObserver;
 use App\Observers\OrderObserver;
 use App\Observers\ProductObserver;
+use App\Services\CustomerDebtSheetService;
+use App\Services\CustomerDebtVouchers;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Request;
@@ -76,6 +80,35 @@ class AppServiceProvider extends ServiceProvider
 
             $view->with('pendingAccountingAdjustments', $pendingAdjustments)
                 ->with('pendingAccountingAdjustmentCount', $pendingAdjustments->count());
+        });
+
+        View::composer(['layouts.accounting', 'layouts.sidebar'], function ($view): void {
+            $request = request();
+            if (!$request->user()?->canManageCustomerDebt()) {
+                return;
+            }
+
+            $data = $view->getData();
+            $count = isset($data['periodicAlerts']) && ($data['reportSource'] ?? 'sheet') === 'sheet'
+                ? $data['periodicAlerts']->count()
+                : rescue(fn () => Cache::remember(CustomerDebtVouchers::periodicMenuCacheKey(), 60, function () use ($request) {
+                    $sheets = app(CustomerDebtSheetService::class);
+                    $snapshot = $sheets->snapshot();
+                    if (empty($snapshot['entries'])) {
+                        return 0;
+                    }
+
+                    $reportRequest = clone $request;
+                    $reportRequest->attributes->remove('own_customer_debt');
+                    $context = app(CustomerDebtMonitorController::class)->debtContext($reportRequest, $sheets, snapshot: $snapshot);
+                    $customers = collect($context['customerDebts'])->concat(
+                        collect($context['groups'])->whereNull('customer_id')
+                    );
+
+                    return app(CustomerDebtVouchers::class)->duePeriodicRequests($customers)->count();
+                }), 0);
+
+            $view->with('periodicDebtMenuCount', $count);
         });
 
         View::composer('layouts.warehouse', function ($view): void {

@@ -134,7 +134,16 @@
                             <a href="#" class="nav-link"><i class="ph-wallet"></i><span>Công nợ</span></a>
                             <ul class="nav-group-sub collapse{{ request()->routeIs('customer-debt.*') ? ' show' : '' }}">
                                 <li class="nav-item"><a href="{{ route('customer-debt.index') }}" class="nav-link{{ request()->routeIs('customer-debt.index') ? ' active' : '' }}">Công nợ & cảnh báo đơn</a></li>
-                                @if(auth()->user()->isAdmin())<li class="nav-item"><a href="{{ route('customer-debt.report') }}" class="nav-link{{ request()->routeIs('customer-debt.report*') ? ' active' : '' }}">Báo cáo công nợ</a></li>@endif
+                                @if(auth()->user()->isAdmin())
+                                    <li class="nav-item">
+                                        <a href="{{ route('customer-debt.report') }}" class="nav-link{{ request()->routeIs('customer-debt.report*') ? ' active' : '' }}">
+                                            Báo cáo công nợ
+                                            @if(($periodicDebtMenuCount ?? 0) > 0)
+                                                <span class="badge rounded-pill bg-danger ms-auto flex-shrink-0" title="Khách đến hạn lập đề nghị thanh toán" aria-label="{{ $periodicDebtMenuCount }} khách đến hạn lập đề nghị thanh toán">{{ number_format($periodicDebtMenuCount, 0, ',', '.') }}</span>
+                                            @endif
+                                        </a>
+                                    </li>
+                                @endif
                                 @if(auth()->user()->hasRole(['admin','account','accountant','accounting','director','ceo']))<li class="nav-item"><a href="{{ route('customer-debt.negotiation') }}" class="nav-link{{ request()->routeIs('customer-debt.negotiation') ? ' active' : '' }}">Đàm phán công nợ</a></li>@endif
                                 @if(auth()->user()->hasRole(['admin','account','accountant','accounting','director','ceo']))
                                     <li class="nav-item"><a href="{{ route('customer-debt.suppliers.index') }}" class="nav-link{{ request()->routeIs('customer-debt.suppliers.*') ? ' active' : '' }}">Nhà cung cấp</a></li>

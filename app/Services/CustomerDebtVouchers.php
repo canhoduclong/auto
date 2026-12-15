@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Setting;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -555,6 +556,11 @@ class CustomerDebtVouchers
             });
     }
 
+    public static function periodicMenuCacheKey(): string
+    {
+        return 'customer-debt-periodic-menu:'.today(config('app.display_timezone') ?: config('app.timezone'))->toDateString();
+    }
+
     public function duePeriodicRequests(Collection $customers): Collection
     {
         $today = \Carbon\CarbonImmutable::today(config('app.display_timezone') ?: config('app.timezone'));
@@ -741,6 +747,10 @@ class CustomerDebtVouchers
             throw $exception;
         }
 
+        if ($type === 'payment-request') {
+            Cache::forget(self::periodicMenuCacheKey());
+        }
+
         return $voucher;
     }
 
@@ -757,6 +767,10 @@ class CustomerDebtVouchers
         $voucher['voided_at'] = now()->toIso8601String();
         $voucher['voided_by'] = $actor;
         Setting::set($this->prefix($customer).$id, json_encode($voucher, JSON_THROW_ON_ERROR));
+
+        if ($voucher['type'] === 'payment-request') {
+            Cache::forget(self::periodicMenuCacheKey());
+        }
 
         return $voucher;
     }
