@@ -17,7 +17,7 @@ class NoteController extends Controller
             ->orderBy('appointment_date')->orderBy('id')->get();
         $notes = $ownedNotes->orderByDesc('note_date')->orderByDesc('id')->paginate(20);
 
-        return view('warehouse.notes.index', compact('today', 'reminders', 'notes'));
+        return view('warehouse.notes.index', compact('today', 'reminders', 'notes') + $this->navigation($request));
     }
 
     public function store(Request $request)
@@ -26,14 +26,14 @@ class NoteController extends Controller
         $note->user_id = $request->user()->id;
         $note->save();
 
-        return redirect()->route('warehouse.notes.index')->with('success', 'Đã lưu ghi chú.');
+        return redirect()->route($this->navigation($request)['notesRoute'].'.index')->with('success', 'Đã lưu ghi chú.');
     }
 
     public function edit(Request $request, WarehouseNote $note)
     {
         $this->ensureOwner($request, $note);
 
-        return view('warehouse.notes.edit', compact('note'));
+        return view('warehouse.notes.edit', compact('note') + $this->navigation($request));
     }
 
     public function update(Request $request, WarehouseNote $note)
@@ -45,7 +45,7 @@ class NoteController extends Controller
         }
         $note->save();
 
-        return redirect()->route('warehouse.notes.index')->with('success', 'Đã cập nhật ghi chú.');
+        return redirect()->route($this->navigation($request)['notesRoute'].'.index')->with('success', 'Đã cập nhật ghi chú.');
     }
 
     public function complete(Request $request, WarehouseNote $note)
@@ -57,6 +57,19 @@ class NoteController extends Controller
         $note->save();
 
         return back()->with('success', 'Đã đánh dấu lịch hẹn hoàn thành.');
+    }
+
+    private function navigation(Request $request): array
+    {
+        if ($request->routeIs('customer-debt.notes.*')) {
+            return [
+                'notesRoute' => 'customer-debt.notes',
+                'notesLayout' => $request->user()->isAdmin() && !in_array($request->session()->get('active_role'), ['account', 'accountant', 'accounting'], true)
+                    ? 'layouts.admin' : 'layouts.accounting',
+            ];
+        }
+
+        return ['notesRoute' => 'warehouse.notes', 'notesLayout' => 'layouts.warehouse'];
     }
 
     private function ensureOwner(Request $request, WarehouseNote $note): void

@@ -1469,6 +1469,12 @@ Route::middleware(['auth', 'role:admin,account,accountant,accounting,warehouse']
     });
 });
 
+Route::middleware(['auth', 'role:admin,account,accountant,accounting'])->prefix('customer-debt')->name('customer-debt.')->group(function () {
+    Route::resource('notes', \App\Http\Controllers\Warehouse\NoteController::class)
+        ->only(['index', 'store', 'edit', 'update']);
+    Route::patch('/notes/{note}/complete', [\App\Http\Controllers\Warehouse\NoteController::class, 'complete'])->name('notes.complete');
+});
+
 // Sales debt monitoring: sheet-derived balances are separate from order accounting.
 Route::middleware(['auth', 'role:admin,sale,leader,leader_sale,sale_manager,manager,manager_sale,account,accountant,accounting,director,ceo'])->group(function () {
     Route::middleware('role:admin,account,accountant,accounting,director,ceo')->prefix('customer-debt/suppliers')->name('customer-debt.suppliers.')->group(function () {

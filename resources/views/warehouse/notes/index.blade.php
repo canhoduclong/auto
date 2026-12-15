@@ -1,4 +1,4 @@
-@extends('layouts.warehouse')
+@extends($notesLayout)
 @section('title', 'Ghi chú')
 
 @section('content')
@@ -34,7 +34,7 @@
                             <div class="mt-1" style="white-space: pre-wrap">{{ $reminder->content }}</div>
                         @endif
                     </div>
-                    <form method="POST" action="{{ route('warehouse.notes.complete', $reminder) }}">
+                    <form method="POST" action="{{ route($notesRoute.'.complete', $reminder) }}">
                         @csrf
                         @method('PATCH')
                         <button class="btn btn-sm btn-outline-success" type="submit"><i class="bi bi-check-lg" aria-hidden="true"></i> Hoàn thành</button>
@@ -71,7 +71,7 @@
                                         </div>
                                     @endif
                                 </div>
-                                <a class="btn btn-sm btn-outline-secondary text-nowrap" href="{{ route('warehouse.notes.edit', $note) }}">
+                                <a class="btn btn-sm btn-outline-secondary text-nowrap" href="{{ route($notesRoute.'.edit', $note) }}">
                                     <i class="bi bi-pencil" aria-hidden="true"></i> Sửa
                                 </a>
                             </li>
@@ -89,7 +89,7 @@
             <div class="card-header">
                 <h2 id="warehouse-note-create" class="h6 mb-0">Thêm ghi chú</h2>
             </div>
-            <form class="card-body" method="POST" action="{{ route('warehouse.notes.store') }}">
+            <form class="card-body" method="POST" action="{{ route($notesRoute.'.store') }}">
                 @csrf
                 @include('warehouse.notes.fields', ['note' => null])
                 <button class="btn btn-primary mt-3" type="submit">Lưu ghi chú</button>
