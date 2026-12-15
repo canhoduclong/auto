@@ -69,6 +69,30 @@
                 <a class="btn btn-outline-success btn-sm" href="{{ request()->fullUrlWithQuery(['export' => 'xlsx', 'page' => null]) }}">Xuất Excel</a>
             @endif
             <span data-selection-count>Đã chọn 0 khách</span>
+            <button type="button" class="btn btn-outline-primary btn-sm" data-bulk-recovery disabled>Cập nhật khả năng thu hồi</button>
+            <dialog class="debt-balance-dialog" data-bulk-recovery-dialog aria-labelledby="bulk-recovery-title">
+                <form method="POST" action="{{ route('customer-debt.report.recovery.bulk') }}">
+                    @csrf
+                    @method('PATCH')
+                    <h2 class="h6 mb-3" id="bulk-recovery-title">Cập nhật khả năng thu hồi</h2>
+                    <p class="small text-muted" data-bulk-recovery-count></p>
+                    <input type="hidden" name="report_source" value="{{ $reportSource }}">
+                    <div data-bulk-recovery-targets></div>
+                    <label for="bulk-recovery-status" class="form-label">Chuyển sang nhóm</label>
+                    <select id="bulk-recovery-status" class="form-select mb-3" name="recovery_status" required>
+                        <option value="">Chọn trạng thái</option>
+                        @foreach(\Illuminate\Support\Arr::only(\App\Services\CustomerDebtRecoveryService::LABELS, ['difficult', 'unrecoverable']) as $value => $label)
+                            <option value="{{ $value }}">{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    <label for="bulk-recovery-note" class="form-label">Ghi chú chung</label>
+                    <textarea id="bulk-recovery-note" class="form-control" name="recovery_note" rows="2" maxlength="1000" placeholder="Để trống để giữ ghi chú hiện có"></textarea>
+                    <div class="d-flex justify-content-end gap-2 mt-3">
+                        <button type="button" class="btn btn-light" data-bulk-recovery-cancel>Hủy</button>
+                        <button type="submit" class="btn btn-primary">Cập nhật</button>
+                    </div>
+                </form>
+            </dialog>
             @if($reportSource === 'sheet' && request('payment_mode') === 'cycle')
                 <button type="button" class="btn btn-outline-primary btn-sm" data-bulk-close-periodic disabled>Chốt và xuất phiếu định kỳ</button>
                 <dialog class="border rounded p-3" data-periodic-close-dialog aria-labelledby="periodic-close-title">
@@ -96,6 +120,9 @@
         </div>
         @endif
     </div>
+    @if($reportSource === 'sheet')
+        @include('customer-debt.periodic-alerts')
+    @endif
     <form method="GET" class="collection-sort-bar" data-report-sort aria-labelledby="collection-sort-title">
         @foreach(request()->except(['page', 'sort', 'direction', 'sort_order']) as $key => $value)
             @if(is_scalar($value))<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endif

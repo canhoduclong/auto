@@ -218,7 +218,26 @@ class CustomerDebtCycleStatementService
 
         $periodStart = $period['from'] ? CarbonImmutable::parse($period['from']) : null;
         $periodEnd = $period['to'] ? CarbonImmutable::parse($period['to']) : null;
-        if ($nextStart) {
+        if ($policy['cycle_type'] === 'latest_order') {
+            $sales = collect($customer['entries'])->where('type', 'sale')->where('amount', '>', 0)
+                ->where('date', '<=', $today->toDateString());
+            $latestSale = $sales->max('date');
+            if (!$latestSale && !$requestedDate) {
+                return null;
+            }
+            $close = $requestedDate ? CarbonImmutable::parse($requestedDate)
+                : $rules->cycleDates($policy, CarbonImmutable::parse($latestSale))[0];
+            $from = $nextStart ?? CarbonImmutable::parse($requestedFrom ?? $sales->min('date') ?? $close->toDateString());
+            if ($periodStart && $periodStart->gt($from)) {
+                $from = $periodStart;
+            }
+            if ($requestedFrom !== null && $requestedFrom !== $from->toDateString()) {
+                throw ValidationException::withMessages(['cycle_date' => 'Ngày bắt đầu kỳ mới phải nối tiếp kỳ trước và thuộc giai đoạn thanh toán theo chu kỳ.']);
+            }
+            if (!$requestedDate && $from->gt($close)) {
+                return null;
+            }
+        } elseif ($nextStart) {
             $from = $periodStart && $periodStart->gt($nextStart) ? $periodStart : $nextStart;
             if ($requestedFrom !== null && $requestedFrom !== $from->toDateString()) {
                 throw ValidationException::withMessages(['cycle_date' => 'Kỳ mới phải bắt đầu ngay sau kỳ trước hoặc từ ngày bắt đầu giai đoạn theo chu kỳ mới.']);

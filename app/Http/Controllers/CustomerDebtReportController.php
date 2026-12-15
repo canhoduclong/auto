@@ -104,6 +104,7 @@ class CustomerDebtReportController extends Controller
         $hasPeriodFilter = ! empty($data['from']) && ! empty($data['to']);
         $hasTrackingDateFilter = isset($data['from']) || isset($data['to']);
         $vouchers = app(CustomerDebtVouchers::class);
+        $periodicAlerts = $reportSource === 'sheet' ? $vouchers->duePeriodicRequests($rows) : collect();
         $reviews = $reportSource === 'sheet'
             ? $vouchers->reviewsForCustomers($visible->where('data_available', true))
             : collect();
@@ -196,11 +197,8 @@ class CustomerDebtReportController extends Controller
                 'paymentDays' => $row['days_without_payment'] ?? '',
             ])->values();
         $perPage = (int) ($data['per_page'] ?? 30);
-        $page = (int) ($data['page'] ?? 1);
+        $page = min((int) ($data['page'] ?? 1), max(1, (int) ceil($visible->count() / $perPage)));
         $refresh = $request->expectsJson() && $request->header('X-Debt-Report-Refresh') === '1';
-        if ($refresh) {
-            $page = min($page, max(1, (int) ceil($visible->count() / $perPage)));
-        }
         $rows = new \Illuminate\Pagination\LengthAwarePaginator($visible->forPage($page, $perPage)->values(), $visible->count(), $perPage, $page, ['path' => $request->url(), 'query' => $request->except('page')]);
 
         if ($refresh) {
@@ -221,7 +219,7 @@ class CustomerDebtReportController extends Controller
             ? $sheets->pendingGoogleRows($snapshot)
             : ['rows' => []];
 
-        return view('customer-debt.report', ['rows' => $rows, 'sales' => $sales, 'summary' => $summary, 'period' => $period, 'hasPeriodFilter' => $hasPeriodFilter, 'hasTrackingDateFilter' => $hasTrackingDateFilter, 'pendingGoogleUpdate' => $pendingGoogleUpdate, 'purchaseReviews' => $purchaseReviews, 'snapshot' => $snapshot, 'canAdjust' => $reportSource === 'sheet', 'reportSource' => $reportSource, 'remindedCopyRows' => $remindedCopyRows, 'sortColumns' => $sortColumns, 'sortOrder' => $sortOrder, 'customSort' => (bool) $customSort, 'compactDebtTable' => $compactDebtTable]);
+        return view('customer-debt.report', ['rows' => $rows, 'periodicAlerts' => $periodicAlerts, 'sales' => $sales, 'summary' => $summary, 'period' => $period, 'hasPeriodFilter' => $hasPeriodFilter, 'hasTrackingDateFilter' => $hasTrackingDateFilter, 'pendingGoogleUpdate' => $pendingGoogleUpdate, 'purchaseReviews' => $purchaseReviews, 'snapshot' => $snapshot, 'canAdjust' => $reportSource === 'sheet', 'reportSource' => $reportSource, 'remindedCopyRows' => $remindedCopyRows, 'sortColumns' => $sortColumns, 'sortOrder' => $sortOrder, 'customSort' => (bool) $customSort, 'compactDebtTable' => $compactDebtTable]);
     }
 
     public function updatePriority(Request $request, CustomerDebtSheetService $sheets, \App\Services\CustomerDebtPriorityService $priorities)
@@ -312,6 +310,36 @@ class CustomerDebtReportController extends Controller
         return $request->expectsJson()
             ? response()->json(['message' => $message, 'recovery' => $updated])
             : back()->with('success', $message);
+    }
+
+    public function updateRecoveryBulk(Request $request, CustomerDebtSheetService $sheets, \App\Services\CustomerDebtRecoveryService $recovery)
+    {
+        $this->authorizeDebtManagement($request);
+        $data = $request->validate([
+            'report_source' => 'required|in:sheet,system',
+            'recovery_status' => 'required|in:difficult,unrecoverable',
+            'recovery_note' => 'nullable|string|max:1000',
+            'targets' => 'required|array|list|min:1|max:300',
+            'targets.*' => 'required|array:identity,version',
+            'targets.*.identity' => ['required', 'string', 'distinct', 'regex:/^(customer_[1-9][0-9]*|source_[a-f0-9]{64})$/'],
+            'targets.*.version' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/'],
+        ]);
+
+        Cache::lock('customer-debt-load', 60)->block(5, function () use ($request, $sheets, $recovery, $data) {
+            [$rows] = $this->sourceData($request, $sheets);
+            $customers = $rows->keyBy(fn ($row) => $recovery->identity($row));
+            $targets = [];
+            foreach ($data['targets'] as $target) {
+                $row = $customers->get($target['identity']);
+                if (!$row || !$row['data_available'] || $row['balance'] <= 0) {
+                    throw ValidationException::withMessages(['targets' => 'Danh sách khách có công nợ đã thay đổi. Vui lòng tải lại báo cáo.']);
+                }
+                $targets[] = ['row' => $row, 'version' => $target['version']];
+            }
+            $recovery->saveBatch($targets, $data['recovery_status'], $data['recovery_note'] ?? null, $request->user());
+        });
+
+        return back()->with('success', 'Đã cập nhật khả năng thu hồi cho '.count($data['targets']).' khách hàng.');
     }
 
     public function respond(Request $request, CustomerDebtSheetService $sheets, DebtCollectionService $collections)

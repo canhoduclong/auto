@@ -3,12 +3,15 @@
 namespace App\Http\Controllers\Warehouse;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\CustomerDebtMonitorController;
 use App\Models\WarehouseNote;
+use App\Services\CustomerDebtSheetService;
+use App\Services\CustomerDebtVouchers;
 use Illuminate\Http\Request;
 
 class NoteController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers)
     {
         $today = today(config('app.display_timezone') ?: config('app.timezone'));
         $ownedNotes = WarehouseNote::query()->where('user_id', $request->user()->id);
@@ -17,7 +20,13 @@ class NoteController extends Controller
             ->orderBy('appointment_date')->orderBy('id')->get();
         $notes = $ownedNotes->orderByDesc('note_date')->orderByDesc('id')->paginate(20);
 
-        return view('warehouse.notes.index', compact('today', 'reminders', 'notes') + $this->navigation($request));
+        $context = app(CustomerDebtMonitorController::class)->debtContext($request, $sheets, voucherRead: true);
+        $customers = collect($context['customerDebts'])->concat(
+            collect($context['groups'])->whereNull('customer_id')
+        );
+        $periodicAlerts = $vouchers->duePeriodicRequests($customers);
+
+        return view('warehouse.notes.index', compact('today', 'reminders', 'notes', 'periodicAlerts') + $this->navigation($request));
     }
 
     public function store(Request $request)

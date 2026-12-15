@@ -5,10 +5,14 @@
     const cycle = form.querySelector('[data-policy-cycle]');
     const weekly = form.querySelector('[data-policy-weekly]');
     const monthly = form.querySelector('[data-policy-monthly]');
+    const latestOrder = form.querySelector('[data-policy-latest-order]');
+    const calendarHelp = form.querySelector('[data-policy-calendar-help]');
     const updateSchedule = () => {
         cycle.hidden = cycle.disabled = form.elements.payment_mode.value !== 'cycle';
         weekly.hidden = weekly.disabled = form.elements.cycle_type.value !== 'weekly';
         monthly.hidden = monthly.disabled = form.elements.cycle_type.value !== 'monthly';
+        latestOrder.hidden = latestOrder.disabled = form.elements.cycle_type.value !== 'latest_order';
+        calendarHelp.hidden = !latestOrder.hidden;
     };
     form.elements.payment_mode.addEventListener('change', updateSchedule);
     form.elements.cycle_type.addEventListener('change', updateSchedule);
@@ -28,6 +32,7 @@
         form.elements.allowed_orders.value = button.dataset.allowedOrders ?? '';
         form.elements.due_days.value = button.dataset.dueDays ?? '';
         form.elements.cycle_type.value = button.dataset.cycleType;
+        form.elements.cycle_days.value = button.dataset.cycleDays ?? 7;
         form.elements.cycle_close_weekday.value = button.dataset.closeWeekday;
         form.elements.cycle_weekday.value = button.dataset.payWeekday;
         form.elements.cycle_close_monthday.value = button.dataset.closeMonthday;

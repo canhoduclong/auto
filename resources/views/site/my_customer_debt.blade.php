@@ -115,7 +115,7 @@
                     @if($debt['priority']['stars'] > 0)<button type="submit" name="stars" value="0" class="sale-debt-unpin" title="Bỏ ghim" aria-label="Bỏ ghim">×</button>@endif
                     <span class="small text-danger" role="status"></span>
                 </form>
-                    <div class="small mt-1">{{ $debt['policy']['payment_mode'] === 'cycle' ? 'Thanh toán theo chu kỳ '.($debt['policy']['cycle_type'] === 'weekly' ? 'hằng tuần' : 'hằng tháng') : 'Mặc định — gối đầu 1 đơn' }}</div>
+                    <div class="small mt-1">{{ $debt['policy']['payment_mode'] === 'cycle' ? 'Thanh toán theo chu kỳ '.match ($debt['policy']['cycle_type']) { 'latest_order' => 'từ đơn mới nhất', 'weekly' => 'hằng tuần', default => 'hằng tháng' } : 'Mặc định — gối đầu 1 đơn' }}</div>
                     @include('customer-debt.alerts', ['alert'=>$debt['alerts'], 'compact'=>true])
                 @else
                     <div class="accounting-customer-meta" title="{{ $debt['code'] }} · {{ $debt['phone'] }} · {{ $debt['sale_label'] ?? '' }}">
@@ -155,7 +155,14 @@
                     <button type="button" class="btn btn-sm btn-light" popovertarget="debt-alert-{{ $loop->index }}" data-debt-actions-toggle aria-label="Chi tiết cảnh báo của {{ $debt['name'] }}">Xem</button>
                     <div id="debt-alert-{{ $loop->index }}" class="debt-alert-popover" popover>
                         <strong>{{ $debt['name'] }}</strong>
-                    <div class="small mt-1">{{ ($debt['policy']['payment_mode'] ?? 'default') === 'cycle' ? (($debt['policy']['cycle_type'] ?? 'weekly') === 'monthly' ? 'Chốt ngày '.($debt['policy']['cycle_close_monthday'] ?? $debt['policy']['cycle_monthday']).', trả ngày '.$debt['policy']['cycle_monthday'].' hằng tháng' : 'Chốt thứ '.(($debt['policy']['cycle_close_weekday'] ?? $debt['policy']['cycle_weekday']) === 7 ? 'CN' : ($debt['policy']['cycle_close_weekday'] ?? $debt['policy']['cycle_weekday'])+1).', trả '.([1=>'thứ hai',2=>'thứ ba',3=>'thứ tư',4=>'thứ năm',5=>'thứ sáu',6=>'thứ bảy',7=>'chủ nhật'][$debt['policy']['cycle_weekday']]).' hằng tuần') : 'Mặc định — gối đầu 1 đơn' }} · Trần {{ number_format($debt['policy']['credit_limit'],0,',','.') }} đ</div>
+                        <div class="small mt-1">
+                            @if($debt['policy']['payment_mode'] === 'cycle')
+                                @include('customer-debt.cycle-status', ['policy' => $debt['policy'], 'alerts' => [], 'showCycleBadge' => false])
+                            @else
+                                <div>Mặc định — gối đầu 1 đơn</div>
+                            @endif
+                            <div>Trần {{ number_format($debt['policy']['credit_limit'], 0, ',', '.') }} đ</div>
+                        </div>
                         <div class="small mt-2">{{ $debt['alerts']['unpaid_orders'] }} Bill còn nợ · Tuổi nợ {{ $debt['alerts']['age_days'] }} ngày</div>
                         @if($debt['alerts']['due_date'])<div class="small text-muted">Hạn: {{ \Carbon\Carbon::parse($debt['alerts']['due_date'])->format('d/m/Y') }}</div>@endif
                         <div class="small text-muted">Thanh toán gần nhất: {{ $debt['last_payment_date'] ? \Carbon\Carbon::parse($debt['last_payment_date'])->format('d/m/Y').' ('.$debt['days_without_payment'].' ngày trước)' : 'Chưa ghi nhận thanh toán' }}</div>

@@ -1126,6 +1126,45 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertStringNotContainsString('Anh Hải', $print);
     }
 
+    public function test_latest_order_cycle_alert_uses_the_newest_sale_and_clears_after_creating_a_request(): void
+    {
+        $this->collectionClock('2026-11-24 12:00:00');
+        $sheets = $this->service([
+            array_replace($this->entry('CRM01', 'Chị Bình', 1), ['date' => '2026-11-12']),
+            array_replace($this->entry('CRM01', 'Chị Bình', 2), ['date' => '2026-11-18']),
+        ]);
+        $monitor = new CustomerDebtMonitorController;
+        $policies = app(\App\Services\CustomerDebtPolicyService::class);
+        $vouchers = app(\App\Services\CustomerDebtVouchers::class);
+        $monitor->updatePolicy($this->request([
+            'source_key' => hash('sha256', 'code:CRM01'), 'payment_mode' => 'cycle',
+            'cycle_type' => 'latest_order', 'cycle_days' => 7,
+        ], 'admin'), $sheets);
+
+        $alerts = function () use ($monitor, $sheets, $vouchers) {
+            $context = $monitor->debtContext($this->request([], 'accountant'), $sheets);
+            return $vouchers->duePeriodicRequests(collect($context['customerDebts']));
+        };
+        self::assertCount(0, $alerts());
+        $this->collectionClock('2026-11-25 12:00:00');
+        $alert = $alerts()->sole();
+        self::assertSame('customer_1', $alert['identity']);
+        self::assertSame('2026-11-25', $alert['closes_on']->toDateString());
+        self::assertFalse($alert['overdue']);
+        $this->collectionClock('2026-11-26 12:00:00');
+        self::assertTrue($alerts()->sole()['overdue']);
+
+        $monitor->closePeriodicVouchers($this->request([
+            'cycle_close' => '2026-11-25', 'targets' => ['customer_1'],
+        ], 'accountant'), $sheets, $vouchers, $policies);
+        $row = $monitor->paymentRequests($this->request([], 'accountant'), $sheets, $vouchers)->getData()['rows']->first();
+        self::assertSame('2026-11-25', $row['cycle_due']);
+        self::assertSame(['2026-11-12' => 1000, '2026-11-18' => 1000], $row['purchase_days']);
+
+        $this->collectionClock('2026-11-27 12:00:00');
+        self::assertCount(0, $alerts());
+    }
+
     public function test_warehouse_can_list_and_filter_payment_requests_from_the_voucher_register(): void
     {
         $migration = require database_path('migrations/2026_12_14_120000_add_document_customer_kind_to_customers.php');
@@ -3894,6 +3933,38 @@ class CustomerDebtMonitorTest extends TestCase
         $row = (new \App\Services\SystemCustomerDebtReportService)->rows()->firstWhere('customer_id', 1);
         (new \App\Http\Controllers\CustomerDebtReportController)->updateRecovery($this->request(['report_source' => 'system', 'customer_id' => 1, 'source_key' => $row['key'], 'recovery_status' => 'difficult', 'recovery_note' => 'Cần nhắc nhiều lần', 'recovery_version' => $row['recovery']['version']], 'accountant'), $this->service([]), new \App\Services\CustomerDebtRecoveryService);
         self::assertSame('difficult', (new \App\Services\SystemCustomerDebtReportService)->rows()->firstWhere('customer_id', 1)['recovery']['status']);
+    }
+
+    public function test_report_bulk_recovery_updates_selected_customers_and_rolls_back_if_a_version_is_stale(): void
+    {
+        $sheets = $this->service([
+            $this->entry('CRM01', 'Chị Bình', 1),
+            $this->entry('KH02', 'Anh Hải', 2),
+            $this->entry('CRM03', 'Khách nguồn', 3),
+        ]);
+        $controller = new \App\Http\Controllers\CustomerDebtReportController;
+        $report = new \App\Services\CustomerDebtReportService;
+        $collection = new \App\Services\DebtCollectionService;
+        $recovery = new \App\Services\CustomerDebtRecoveryService;
+        $rows = fn ($status) => $controller->index($this->request(['recovery' => $status, 'min_debt' => 0], 'accountant'), $sheets, $report, $collection)->getData()['rows'];
+        $targets = $rows('all')->filter(fn ($row) => in_array($row['customer_id'], [1, 2], true))
+            ->map(fn ($row) => ['identity' => $row['identity'], 'version' => $row['recovery']['version']])->values()->all();
+        self::assertCount(2, $targets);
+
+        $payload = ['report_source' => 'sheet', 'recovery_status' => 'difficult', 'targets' => $targets];
+        $stale = $payload;
+        $stale['targets'][1]['version'] = str_repeat('0', 64);
+        try {
+            $controller->updateRecoveryBulk($this->request($stale, 'accountant'), $sheets, $recovery);
+            self::fail('A stale selection should be rejected.');
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            self::assertArrayHasKey('recovery_version', $error->errors());
+        }
+        self::assertSame(0, $rows('difficult')->total());
+
+        $controller->updateRecoveryBulk($this->request($payload, 'accountant'), $sheets, $recovery);
+        self::assertSame(2, $rows('difficult')->total());
+        self::assertSame(1, $rows('normal')->total());
     }
 
     public function test_report_recovery_ajax_returns_the_saved_state_and_refreshes_the_filtered_table(): void

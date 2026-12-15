@@ -688,28 +688,35 @@ class CustomerDebtMonitorController extends Controller
     public function closePeriodicVouchers(Request $request, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers, CustomerDebtPolicyService $policies)
     {
         abort_unless($request->user()->canManageCustomerDebt(), 403);
+        $today = today(config('app.display_timezone') ?: config('app.timezone'))->toDateString();
         $data = $request->validate([
-            'cycle_close' => 'required|date_format:Y-m-d|before_or_equal:today',
+            'cycle_close' => 'required|date_format:Y-m-d|before_or_equal:'.$today,
             'targets' => 'required|array|list|min:1|max:300',
             'targets.*' => ['required', 'distinct', 'regex:/^(customer_[1-9][0-9]*|source_[a-f0-9]{64})$/'],
         ]);
         $close = \Carbon\CarbonImmutable::parse($data['cycle_close'])->startOfDay();
         $targets = array_fill_keys($data['targets'], true);
-        $ids = Cache::lock('customer-debt-load', 180)->block(5, function () use ($request, $sheets, $vouchers, $policies, $close, $targets) {
+        $ids = Cache::lock('customer-debt-load', 180)->block(5, function () use ($request, $sheets, $vouchers, $policies, $close, $targets, $today) {
             $context = $this->debtContext($request, $sheets);
             $customers = collect($context['customerDebts'])->concat(
                 collect($context['groups'])->filter(fn ($group) => !$group['customer_id'])
             );
             $ids = [];
-            foreach ($customers->where('policy.payment_mode', 'cycle') as $customer) {
+            foreach ($customers as $customer) {
                 if (!isset($targets[$policies->identity($customer)])) {
                     continue;
                 }
-                $result = $policies->withWriteLock($customer, function () use ($request, $customer, $policies, $vouchers, $close) {
+                $result = $policies->withWriteLock($customer, function () use ($request, $customer, $policies, $vouchers, $close, $today) {
                     $customer['policy'] = $policies->effective($customer, $policies->policies());
-                    if ($customer['policy']['payment_mode'] !== 'cycle') {
+                    if (CustomerDebtPolicyService::currentSettlementMethod($customer['policy'], $today) !== 'cycle') {
                         return null;
                     }
+                    if ($customer['policy']['cycle_type'] === 'latest_order') {
+                        $alerts = $policies->evaluate($customer['entries'], $customer['policy'], $today);
+                        return $vouchers->closePeriodic($customer, $close->toDateString(), $close->toDateString(),
+                            $request->user()->id, $alerts['cycle_close_date'] === $close->toDateString());
+                    }
+
                     [$scheduled, $due] = $policies->cycleDates($customer['policy'], $close);
                     return $vouchers->closePeriodic($customer, $close->toDateString(), $due->toDateString(), $request->user()->id, $scheduled->isSameDay($close));
                 });

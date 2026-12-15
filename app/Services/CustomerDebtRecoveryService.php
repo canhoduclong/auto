@@ -61,14 +61,25 @@ class CustomerDebtRecoveryService
     /** Caller holds the shared Sheet/mapping lock while resolving the customer. */
     public function save(array $group, array $data, User $actor): void
     {
-        DB::transaction(function () use ($group, $data, $actor) {
-            $before = $this->effective($group, $this->records());
-            if (! hash_equals($before['version'], $data['recovery_version'])) {
-                throw ValidationException::withMessages(['recovery_version' => 'Trạng thái đã thay đổi. Vui lòng tải lại trang trước khi lưu.']);
+        $this->saveBatch([['row' => $group, 'version' => $data['recovery_version']]], $data['recovery_status'], $data['recovery_note'] ?? '', $actor);
+    }
+
+    /** Caller holds the shared Sheet/mapping lock while resolving the customers. */
+    public function saveBatch(array $targets, string $status, ?string $note, User $actor): void
+    {
+        DB::transaction(function () use ($targets, $status, $note, $actor) {
+            $records = $this->records();
+            foreach ($targets as $target) {
+                $group = $target['row'];
+                $before = $this->effective($group, $records);
+                if (! hash_equals($before['version'], $target['version'])) {
+                    throw ValidationException::withMessages(['recovery_version' => 'Trạng thái đã thay đổi. Vui lòng tải lại trang trước khi lưu.']);
+                }
+                $identity = $this->identity($group);
+                $record = ['status' => $status, 'note' => $note ?? $before['note'], 'updated_by' => $actor->id, 'actor_name' => $actor->name, 'updated_at' => now()->toIso8601String(), 'revision' => (string) Str::uuid()];
+                Setting::set($this->prefix().$identity, json_encode($record, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+                Setting::set('customer_debt_recovery_audit_'.Str::uuid(), json_encode(['identity' => $identity, 'before' => $before, 'after' => $record], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
             }
-            $record = ['status' => $data['recovery_status'], 'note' => $data['recovery_note'] ?? '', 'updated_by' => $actor->id, 'actor_name' => $actor->name, 'updated_at' => now()->toIso8601String(), 'revision' => (string) Str::uuid()];
-            Setting::set($this->prefix().$this->identity($group), json_encode($record, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
-            Setting::set('customer_debt_recovery_audit_'.Str::uuid(), json_encode(['identity' => $this->identity($group), 'before' => $before, 'after' => $record], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
         });
     }
 }

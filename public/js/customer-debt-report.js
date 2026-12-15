@@ -121,6 +121,8 @@
         let boxes=getBoxes();
         const all=document.querySelector('[data-collection-select-all]'),copy=bulk.querySelector('[data-bulk-copy]'),remindSelected=bulk.querySelector('[data-bulk-remind]'),status=bulk.querySelector('[data-bulk-status]');
         const copyReminded=bulk.querySelector('[data-copy-reminded]');
+        const changeRecovery=bulk.querySelector('[data-bulk-recovery]');
+        const recoveryDialog=bulk.querySelector('[data-bulk-recovery-dialog]');
         const closePeriodic=bulk.querySelector('[data-bulk-close-periodic]');
         const periodicDialog=bulk.querySelector('[data-periodic-close-dialog]');
         const reminded=new Map(JSON.parse(bulk.querySelector('[data-reminded-copy-rows]')?.textContent||'[]').map(row=>[row.key,row]));
@@ -135,6 +137,7 @@
             bulk.querySelector('[data-selection-count]').textContent=`Đã chọn ${count} khách`;
             copy.disabled=busy||!count;remindSelected.disabled=busy||!count;
             if(closePeriodic)closePeriodic.disabled=busy||!count;
+            if(changeRecovery)changeRecovery.disabled=busy||!count;
             if(copyReminded)copyReminded.disabled=busy||!reminded.size;
             all.checked=boxes.length>0&&count===boxes.length;all.indeterminate=count>0&&count<boxes.length;all.disabled=busy||!boxes.length;
             boxes.forEach(box=>box.disabled=busy);
@@ -149,6 +152,29 @@
             reminded.clear();
             for(const row of event.detail)reminded.set(row.key,row);
             update();
+        });
+        changeRecovery?.addEventListener('click',()=>{
+            const targets=selected();
+            if(!targets.length)return;
+            const form=recoveryDialog.querySelector('form');
+            form.reset();
+            const fields=recoveryDialog.querySelector('[data-bulk-recovery-targets]');
+            fields.replaceChildren();
+            targets.forEach((box,index)=>{
+                for(const [name,value] of Object.entries({identity:box.dataset.recoveryIdentity,version:box.dataset.recoveryVersion})){
+                    const field=document.createElement('input');
+                    field.type='hidden';
+                    field.name=`targets[${index}][${name}]`;
+                    field.value=value;
+                    fields.append(field);
+                }
+            });
+            recoveryDialog.querySelector('[data-bulk-recovery-count]').textContent=`Áp dụng cho ${targets.length} khách đã chọn.`;
+            recoveryDialog.showModal();
+        });
+        recoveryDialog?.querySelector('[data-bulk-recovery-cancel]').addEventListener('click',()=>recoveryDialog.close());
+        recoveryDialog?.querySelector('form').addEventListener('submit',event=>{
+            event.currentTarget.querySelector('[type="submit"]').disabled=true;
         });
         closePeriodic?.addEventListener('click',()=>{
             const targets=selected();

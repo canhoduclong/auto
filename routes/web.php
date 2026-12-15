@@ -1493,6 +1493,7 @@ Route::middleware(['auth', 'role:admin,sale,leader,leader_sale,sale_manager,mana
     Route::get('/customer-debt/payments', [\App\Http\Controllers\CustomerPaymentController::class, 'index'])->name('customer-debt.payments');
     Route::post('/customer-debt/payments/refresh', [\App\Http\Controllers\CustomerPaymentController::class, 'refresh'])->middleware('throttle:6,1')->name('customer-debt.payments.refresh');
     Route::get('/customer-debt/payments/updates', [\App\Http\Controllers\CustomerPaymentController::class, 'updates'])->name('customer-debt.payments.updates');
+    Route::patch('/customer-debt/report/recovery/bulk', [\App\Http\Controllers\CustomerDebtReportController::class, 'updateRecoveryBulk'])->middleware('role:admin,account,accountant,accounting')->name('customer-debt.report.recovery.bulk');
     Route::patch('/customer-debt/report/recovery', [\App\Http\Controllers\CustomerDebtReportController::class, 'updateRecovery'])->middleware('role:admin,account,accountant,accounting')->name('customer-debt.report.recovery');
     Route::post('/customer-debt/report/priority', [\App\Http\Controllers\CustomerDebtReportController::class, 'updatePriority'])->middleware('role:admin,account,accountant,accounting')->name('customer-debt.report.priority');
     Route::post('/customer-debt/report/google-sheet/apply', [\App\Http\Controllers\CustomerDebtMonitorController::class, 'applyGoogleRow'])->middleware('role:admin,account,accountant,accounting')->name('customer-debt.report.google-sheet.apply');

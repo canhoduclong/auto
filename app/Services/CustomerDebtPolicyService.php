@@ -41,7 +41,8 @@ class CustomerDebtPolicyService
         return [
             'payment_mode' => 'nullable|in:default,cycle',
             'settlement_method' => 'nullable|in:batch,bill,mixed',
-            'cycle_type' => 'nullable|required_if:payment_mode,cycle|in:weekly,monthly',
+            'cycle_type' => 'nullable|required_if:payment_mode,cycle|in:weekly,monthly,latest_order',
+            'cycle_days' => 'nullable|required_if:cycle_type,latest_order|integer|min:1|max:3650',
             'cycle_close_weekday' => 'nullable|required_if:cycle_type,weekly|integer|min:1|max:7',
             'cycle_weekday' => 'nullable|required_if:cycle_type,weekly|integer|min:1|max:7',
             'cycle_close_monthday' => 'nullable|required_if:cycle_type,monthly|integer|min:1|max:31',
@@ -86,7 +87,7 @@ class CustomerDebtPolicyService
 
     public function defaults(): array
     {
-        return ['allowed_orders' => 1, 'credit_limit' => 0, 'fixed_debt' => null, 'threshold_days' => 0, 'due_days' => 1, 'settlement_method' => 'batch', 'payment_mode' => 'default', 'cycle_type' => 'weekly', 'cycle_weekday' => 5, 'cycle_monthday' => 15];
+        return ['allowed_orders' => 1, 'credit_limit' => 0, 'fixed_debt' => null, 'threshold_days' => 0, 'due_days' => 1, 'settlement_method' => 'batch', 'payment_mode' => 'default', 'cycle_type' => 'weekly', 'cycle_days' => 7, 'cycle_weekday' => 5, 'cycle_monthday' => 15];
     }
 
     public function isLocked(array $policy): bool
@@ -178,6 +179,7 @@ class CustomerDebtPolicyService
                 'cycle_close_weekday' => isset($data['cycle_close_weekday']) ? (int) $data['cycle_close_weekday'] : ($current['cycle_close_weekday'] ?? null),
                 'cycle_close_monthday' => isset($data['cycle_close_monthday']) ? (int) $data['cycle_close_monthday'] : ($current['cycle_close_monthday'] ?? null),
                 'cycle_type' => $data['cycle_type'] ?? $current['cycle_type'] ?? 'weekly',
+                'cycle_days' => (int) ($data['cycle_days'] ?? $current['cycle_days'] ?? 7),
                 'cycle_weekday' => (int) ($data['cycle_weekday'] ?? $current['cycle_weekday'] ?? 5),
                 'cycle_monthday' => (int) ($data['cycle_monthday'] ?? $current['cycle_monthday'] ?? 15),
                 'updated_by' => $userId, 'updated_at' => now()->toIso8601String(), 'staff_edit_locked' => true,
@@ -251,6 +253,11 @@ class CustomerDebtPolicyService
     /** Return the first scheduled close on or after the anchor, and its payment due date. */
     public function cycleDates(array $policy, CarbonImmutable $anchor): array
     {
+        if ($policy['cycle_type'] === 'latest_order') {
+            $close = $anchor->addDays((int) ($policy['cycle_days'] ?? 7));
+
+            return [$close, $close];
+        }
         if ($policy['cycle_type'] === 'monthly') {
             $closeDay = (int) ($policy['cycle_close_monthday'] ?? $policy['cycle_monthday']);
             $month = $anchor->startOfMonth();
@@ -269,6 +276,9 @@ class CustomerDebtPolicyService
 
     public function cycleDueDate(array $policy, CarbonImmutable $close): CarbonImmutable
     {
+        if ($policy['cycle_type'] === 'latest_order') {
+            return $close;
+        }
         if ($policy['cycle_type'] === 'monthly') {
             $day = (int) $policy['cycle_monthday'];
             $month = $close->startOfMonth();
@@ -353,10 +363,10 @@ class CustomerDebtPolicyService
         $cycleCloseDate = null;
         $usesCycle = self::currentSettlementMethod($policy, $today->toDateString()) === 'cycle';
         if ($usesCycle) {
-            // A new delivery must not postpone an existing unpaid cycle.
             $dueDate = null;
-            if ($balance > 0 && $oldest) {
-                [$close, $due] = $this->cycleDates($policy, CarbonImmutable::parse($oldest));
+            $anchor = $policy['cycle_type'] === 'latest_order' ? $latestDelivery : $oldest;
+            if ($balance > 0 && $anchor) {
+                [$close, $due] = $this->cycleDates($policy, CarbonImmutable::parse($anchor));
                 $cycleCloseDate = $close->toDateString();
                 $dueDate = $due->toDateString();
             }

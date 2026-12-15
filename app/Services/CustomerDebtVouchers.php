@@ -555,6 +555,54 @@ class CustomerDebtVouchers
             });
     }
 
+    public function duePeriodicRequests(Collection $customers): Collection
+    {
+        $today = \Carbon\CarbonImmutable::today(config('app.display_timezone') ?: config('app.timezone'));
+        $todayDate = $today->toDateString();
+        $policies = app(CustomerDebtPolicyService::class);
+
+        return $customers->filter(fn ($customer) => ($customer['balance'] ?? 0) > 0
+            && CustomerDebtPolicyService::currentSettlementMethod($customer['policy'], $todayDate) === 'cycle'
+            && ($customer['alerts']['cycle_close_date'] ?? '9999-12-31') <= $todayDate)
+            ->map(function (array $customer) use ($today, $todayDate, $policies) {
+                $requests = $this->storedRows($customer)->whereNull('voided_at')->where('type', 'payment-request');
+                if ($requests->contains(fn ($row) => Carbon::parse($row['created_at'])->timezone($today->timezone)->toDateString() === $todayDate)) {
+                    return null;
+                }
+
+                $uncovered = $this->purchaseDays($customer, $requests)->where('selectable', true)->where('covered', false);
+                if ($uncovered->isEmpty()) {
+                    return null;
+                }
+                $policy = $customer['policy'];
+                if ($policy['cycle_type'] === 'latest_order') {
+                    $close = \Carbon\CarbonImmutable::parse($customer['alerts']['cycle_close_date']);
+                    $due = $close;
+                } else {
+                    $anchor = \Carbon\CarbonImmutable::parse($uncovered->min('date'));
+                    while (true) {
+                        [$close, $due] = $policies->cycleDates($policy, $anchor);
+                        if (!$requests->contains('cycle_close', $close->toDateString())) {
+                            break;
+                        }
+                        $anchor = $close->addDay();
+                    }
+                }
+                if ($close->toDateString() > $todayDate || $requests->contains('cycle_close', $close->toDateString())
+                    || $uncovered->where('date', '<=', $close->toDateString())->isEmpty()) {
+                    return null;
+                }
+
+                return [
+                    'name' => $customer['name'],
+                    'identity' => $policies->identity($customer),
+                    'closes_on' => $close,
+                    'due_on' => $due,
+                    'overdue' => $close->toDateString() < $todayDate,
+                ];
+            })->filter()->sortBy(fn ($row) => [$row['closes_on']->toDateString(), $row['name']])->values();
+    }
+
     /** The caller holds the customer debt write lock. */
     public function closePeriodic(array $customer, string $close, string $due, int $actor, bool $scheduled = true): ?array
     {

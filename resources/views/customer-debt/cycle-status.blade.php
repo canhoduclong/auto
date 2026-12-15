@@ -3,7 +3,9 @@
     @if($showCycleBadge ?? true)
         <span class="badge bg-info text-dark">Thanh toán định kỳ</span>
     @endif
-    @if($policy['cycle_type'] === 'monthly')
+    @if($policy['cycle_type'] === 'latest_order')
+        <div>Chốt và thanh toán sau {{ $policy['cycle_days'] ?? 7 }} ngày tính từ đơn mới nhất</div>
+    @elseif($policy['cycle_type'] === 'monthly')
         <div>Chốt gửi ngày {{ $policy['cycle_close_monthday'] ?? $policy['cycle_monthday'] }} · Thanh toán ngày {{ $policy['cycle_monthday'] }} hằng tháng</div>
     @else
         <div>Chốt gửi {{ $weekdays[$policy['cycle_close_weekday'] ?? $policy['cycle_weekday']] }} · Thanh toán {{ $weekdays[$policy['cycle_weekday']] }} hằng tuần</div>

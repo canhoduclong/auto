@@ -32,6 +32,7 @@
             <select id="debt-policy-cycle-type" class="form-select mb-3" name="cycle_type">
                 <option value="weekly">Hằng tuần</option>
                 <option value="monthly">Hằng tháng</option>
+                <option value="latest_order">Tính từ đơn mới nhất</option>
             </select>
             <fieldset data-policy-weekly>
                 @foreach(['cycle_close_weekday' => 'Thứ chốt gửi công nợ', 'cycle_weekday' => 'Thứ thanh toán'] as $field => $label)
@@ -49,7 +50,12 @@
                     <input id="debt-policy-{{ $field }}" class="form-control mb-3" name="{{ $field }}" type="number" min="1" max="31" required>
                 @endforeach
             </fieldset>
-            <p class="small text-muted">Nếu ngày thanh toán đứng trước ngày chốt, hạn thanh toán chuyển sang tuần hoặc tháng kế tiếp.</p>
+            <fieldset data-policy-latest-order hidden disabled>
+                <label for="debt-policy-cycle-days" class="form-label">Số ngày từ đơn mới nhất đến ngày chốt</label>
+                <input id="debt-policy-cycle-days" class="form-control mb-2" name="cycle_days" type="number" min="1" max="3650" required>
+                <p class="small text-muted">Ngày chốt và hạn thanh toán được tính lại khi có đơn mới.</p>
+            </fieldset>
+            <p data-policy-calendar-help class="small text-muted">Nếu ngày thanh toán đứng trước ngày chốt, hạn thanh toán chuyển sang tuần hoặc tháng kế tiếp.</p>
         </fieldset>
         <p class="small text-muted">Ngưỡng cảnh báo bằng công nợ cố định cộng trần công nợ. Nhập 0 nếu công nợ cố định bằng 0 đ. Để trống nếu khách chưa có mức công nợ cố định. Nhân viên lưu một lần rồi khóa; chỉ admin được mở khóa.</p>
         <button type="submit" class="btn btn-primary">Lưu & cập nhật cảnh báo</button>
