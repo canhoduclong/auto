@@ -103,7 +103,8 @@ class CustomerDebtManualAllocationService
         $entries = collect($customer['entries'])->where('date', '<=', $today)->values();
         $policy = $customer['policy'];
         $changes = array_filter($policy['settlement_changes'], fn ($date) => $date <= $today, ARRAY_FILTER_USE_KEY);
-        $reconcile = fn ($saved) => $allocation->reconcile($entries->all(), $policy['settlement_method'], $customer['customer_id'], $changes, $saved);
+        $discounts = app(CustomerDebtVouchers::class)->orderDiscountCredits($customer);
+        $reconcile = fn ($saved) => $allocation->reconcile($entries->all(), $policy['settlement_method'], $customer['customer_id'], $changes, $saved, orderDiscounts: $discounts);
         $before = $reconcile($records);
         $source = collect($before['lines'])->where('date', $data['paid_date']);
         $target = collect($before['lines'])->where('date', $data['open_date']);
@@ -193,7 +194,8 @@ class CustomerDebtManualAllocationService
             $entries = array_values(array_filter($customer['entries'], fn ($entry) => $entry['date'] <= $today));
             $policy = $customer['policy'];
             $changes = array_filter($policy['settlement_changes'], fn ($date) => $date <= $today, ARRAY_FILTER_USE_KEY);
-            $reconcile = fn ($saved) => $allocation->reconcile($entries, $policy['settlement_method'], $customer['customer_id'], $changes, $saved);
+            $discounts = app(CustomerDebtVouchers::class)->orderDiscountCredits($customer);
+            $reconcile = fn ($saved) => $allocation->reconcile($entries, $policy['settlement_method'], $customer['customer_id'], $changes, $saved, orderDiscounts: $discounts);
             $baseline = $reconcile($records);
             $period = $bills->periods($entries, $policy, $baseline, $records)[$data['period_from']] ?? null;
             abort_unless($period, 422, 'Giai đoạn Bill đã thay đổi.');
@@ -308,7 +310,8 @@ class CustomerDebtManualAllocationService
             $receipt = collect($entries)->first(fn ($entry) => $entry['type'] === 'payment' && $allocation->key($entry) === $key);
             $policy = $customer['policy'];
             $changes = array_filter($policy['settlement_changes'], fn ($date) => $date <= today()->toDateString(), ARRAY_FILTER_USE_KEY);
-            $baseline = $allocation->reconcile($entries, $policy['settlement_method'], $customer['customer_id'], $changes, $records);
+            $discounts = app(CustomerDebtVouchers::class)->orderDiscountCredits($customer);
+            $baseline = $allocation->reconcile($entries, $policy['settlement_method'], $customer['customer_id'], $changes, $records, orderDiscounts: $discounts);
             if (! $receipt || ($baseline['unmatched'][$key]['amount'] ?? 0) <= 0) {
                 throw ValidationException::withMessages(['allocation' => 'Khoản thu này hiện không có tiền chờ ghép.']);
             }
@@ -324,7 +327,7 @@ class CustomerDebtManualAllocationService
             }
             $after = ['signature' => $allocation->signature($receipt), 'date' => $receipt['date'], 'items' => $items, 'updated_by' => $actor->id, 'updated_at' => now()->toIso8601String()];
             $records[$key] = $after;
-            $result = $allocation->reconcile($entries, $policy['settlement_method'], $customer['customer_id'], $changes, $records);
+            $result = $allocation->reconcile($entries, $policy['settlement_method'], $customer['customer_id'], $changes, $records, orderDiscounts: $discounts);
             if (isset($result['invalidManual'][$key])) {
                 throw ValidationException::withMessages(['allocation' => 'Số tiền ghép vượt khoản thu chờ ghép hoặc số còn phải thu của mục đã chọn.']);
             }

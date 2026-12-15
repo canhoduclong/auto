@@ -249,9 +249,28 @@ class CustomerDebtVouchers
     {
         $credits = [];
         foreach ($this->reviews($customer) as $review) {
-            if (!isset($review['released_at'])) {
+            if (!isset($review['released_at']) && empty($review['order_allocations'])) {
                 foreach ($review['days'] as $date => $amount) {
                     $credits[$date] = ($credits[$date] ?? 0) + $amount;
+                }
+            }
+        }
+
+        return $credits;
+    }
+
+    public function orderDiscountCredits(array $customer): array
+    {
+        $credits = [];
+        foreach ($this->reviews($customer) as $review) {
+            if (isset($review['released_at'])) {
+                continue;
+            }
+            foreach ($review['order_allocations'] ?? [] as $order) {
+                foreach ($order['lines'] as $line) {
+                    $key = $line['key'];
+                    $signature = $line['signature'];
+                    $credits[$key][$signature] = ($credits[$key][$signature] ?? 0) + $line['amount'];
                 }
             }
         }
@@ -277,6 +296,8 @@ class CustomerDebtVouchers
             abort_unless(($reviews[$id]['type'] === self::OTHER_DISCOUNT) === !empty($data['other_discount']), 404);
             $reviews[$id]['released_at'] = now()->toIso8601String();
             $reviews[$id]['released_by'] = $actor;
+        } elseif (isset($data['order_discounts'])) {
+            $reviews[(string) Str::uuid()] = $this->orderDiscountReview($customer, $data, $actor);
         } elseif (isset($data['review_date'])) {
             $date = $data['review_date'];
             $day = $this->purchaseDays($customer, $rows)->get($date);
@@ -319,6 +340,95 @@ class CustomerDebtVouchers
         Setting::set($this->reviewKey($customer), json_encode($reviews, JSON_THROW_ON_ERROR));
     }
 
+    public function orderDiscountChoices(array $customer): Collection
+    {
+        $today = today()->toDateString();
+        $entries = collect($customer['entries'] ?? [])->where('date', '<=', $today);
+        $allocator = app(CustomerDebtPaymentAllocation::class);
+        $lines = $this->purchaseAllocation($customer, $entries, $today)['lines'];
+
+        return $entries->where('type', 'sale')->sortByDesc('date')->groupBy(function ($entry) use ($allocator) {
+            $code = trim($entry['order_code'] ?? '');
+
+            return hash('sha256', $entry['date'].'|'.($code !== '' ? 'code:'.mb_strtoupper($code) : 'line:'.$allocator->key($entry)));
+        })->map(function (Collection $entries) use ($allocator, $lines) {
+            $first = $entries->first();
+            $orderLines = $entries->mapWithKeys(fn ($entry) => [$allocator->key($entry) => $lines[$allocator->key($entry)]]);
+            $code = trim($first['order_code'] ?? '');
+
+            return [
+                'date' => $first['date'],
+                'label' => $code !== '' ? $code : 'Dòng '.$first['row'],
+                'base' => (int) $orderLines->sum('amount'),
+                'remaining' => (int) $orderLines->sum(fn ($line) => max(0, $line['remaining'])),
+                'lines' => $orderLines,
+            ];
+        })->filter(fn ($choice) => $choice['base'] > 0 && $choice['remaining'] > 0);
+    }
+
+    private function orderDiscountReview(array $customer, array $data, int $actor): array
+    {
+        $choices = $this->orderDiscountChoices($customer);
+        $days = $allocations = [];
+        foreach ($data['order_discounts'] as $index => $input) {
+            $choice = $choices->get($input['order']);
+            if (!$choice) {
+                throw ValidationException::withMessages(["order_discounts.$index.order" => 'Đơn đã thay đổi hoặc không còn phải thu. Vui lòng tải lại danh sách.']);
+            }
+            $value = $input['value'];
+            if ($input['mode'] === 'percent') {
+                if ((float) $value > 100) {
+                    throw ValidationException::withMessages(["order_discounts.$index.value" => 'Tỷ lệ chiết khấu không được vượt 100%.']);
+                }
+                $basisPoints = (int) round((float) $value * 100);
+                $base = $choice['base'];
+                $amount = intdiv($base, 10000) * $basisPoints + intdiv(($base % 10000) * $basisPoints + 5000, 10000);
+            } else {
+                $amount = (int) $value;
+                if ((float) $value !== (float) $amount) {
+                    throw ValidationException::withMessages(["order_discounts.$index.value" => 'Số tiền chiết khấu phải là số nguyên đồng.']);
+                }
+            }
+            if ($amount < 1 || $amount > $choice['remaining']) {
+                throw ValidationException::withMessages(["order_discounts.$index.value" => 'Chiết khấu phải từ 1 đ và không vượt số còn phải thu của '.$choice['label'].'.']);
+            }
+
+            $left = $amount;
+            $applied = [];
+            foreach ($choice['lines'] as $key => $line) {
+                $part = min($left, max(0, $line['remaining']));
+                if ($part > 0) {
+                    $applied[] = ['key' => $key, 'signature' => $line['signature'], 'amount' => $part];
+                    $left -= $part;
+                }
+            }
+            $date = $choice['date'];
+            $days[$date] = ($days[$date] ?? 0) + $amount;
+            $allocations[] = [
+                'date' => $date, 'label' => $choice['label'], 'base' => $choice['base'],
+                'mode' => $input['mode'], 'value' => $value, 'amount' => $amount, 'lines' => $applied,
+            ];
+        }
+
+        return [
+            'amount' => array_sum($days), 'days' => $days, 'order_allocations' => $allocations, 'type' => self::OTHER_DISCOUNT,
+            'note' => $data['review_note'], 'created_at' => now()->toIso8601String(), 'created_by' => $actor,
+        ];
+    }
+
+    private function purchaseAllocation(array $customer, Collection $entries, string $today, bool $applyReviews = true, ?array $heldByDate = null): array
+    {
+        $policy = $customer['policy'];
+
+        return app(CustomerDebtPaymentAllocation::class)->reconcile(
+            $entries->values()->all(), $policy['settlement_method'], $customer['customer_id'],
+            array_filter($policy['settlement_changes'], fn ($date) => $date <= $today, ARRAY_FILTER_USE_KEY),
+            app(CustomerDebtManualAllocationService::class)->records($customer),
+            reviewCredits: $applyReviews ? ($heldByDate ?? $this->reviewCredits($customer)) : [],
+            orderDiscounts: $applyReviews ? $this->orderDiscountCredits($customer) : [],
+        );
+    }
+
     public function purchaseDays(array $customer, Collection $rows, bool $applyReviews = true): Collection
     {
         $today = today()->toDateString();
@@ -326,20 +436,17 @@ class CustomerDebtVouchers
         if ($entries->isEmpty()) {
             return collect();
         }
-        $policy = $customer['policy'];
         $allocator = app(CustomerDebtPaymentAllocation::class);
         $heldByDate = $applyReviews ? $this->reviewCredits($customer) : [];
         $discountByDate = [];
         foreach ($applyReviews ? $this->reviews($customer) : [] as $review) {
-            if ($review['type'] === self::OTHER_DISCOUNT && !isset($review['released_at'])) {
+            if ($review['type'] === self::OTHER_DISCOUNT && !isset($review['released_at']) && empty($review['order_allocations'])) {
                 foreach ($review['days'] as $date => $amount) {
                     $discountByDate[$date] = ($discountByDate[$date] ?? 0) + $amount;
                 }
             }
         }
-        $allocations = $allocator->reconcile($entries->values()->all(), $policy['settlement_method'], $customer['customer_id'],
-            array_filter($policy['settlement_changes'], fn ($date) => $date <= $today, ARRAY_FILTER_USE_KEY),
-            app(CustomerDebtManualAllocationService::class)->records($customer), reviewCredits: $heldByDate);
+        $allocations = $this->purchaseAllocation($customer, $entries, $today, $applyReviews, $heldByDate);
 
         return $entries->where('type', 'sale')->groupBy('date')->sortKeysDesc()
             ->map(function ($sales, $date) use ($allocator, $allocations, $rows, $heldByDate, $discountByDate) {

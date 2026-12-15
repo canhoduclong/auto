@@ -106,7 +106,10 @@ class CustomerDebtMonitorController extends Controller
             ->mapWithKeys(fn ($record, $key) => [($record['payment_key'] ?? $key) => true]);
         $vouchers = app(CustomerDebtVouchers::class);
         $reviewCredits = $selected ? $vouchers->reviewCredits($selected) : [];
-        $allocation = $selected ? $allocationService->reconcile($reportHistory, $settlementMethod, $selected['customer_id'], $changesInReport, $manualRecords, reviewCredits: $reviewCredits) : null;
+        $allocation = $selected ? $allocationService->reconcile(
+            $reportHistory, $settlementMethod, $selected['customer_id'], $changesInReport, $manualRecords,
+            reviewCredits: $reviewCredits, orderDiscounts: $vouchers->orderDiscountCredits($selected)
+        ) : null;
         if (in_array($data['presentation'] ?? null, ['payment-request', 'receipt'], true)) {
             abort_unless($selected, 404);
             $sales = $saleEntries->map(fn ($entry) => $allocation['lines'][$allocationService->key($entry)]);
@@ -171,6 +174,7 @@ class CustomerDebtMonitorController extends Controller
                 'reviewTotal' => $debtTracking['reviewTotal'],
                 'debtReviews' => $activeDebtReviews->all(),
                 'otherDiscounts' => $otherDiscounts->all(),
+                'orderDiscountChoices' => $vouchers->orderDiscountChoices($selected),
                 'discountTotal' => $otherDiscounts->sum('amount'),
                 'cutoffAmounts' => $editing ? [] : $purchaseDays->where('selectable', true)->pluck('remaining', 'date'),
                 'purchases' => new \Illuminate\Pagination\LengthAwarePaginator(
@@ -558,14 +562,19 @@ class CustomerDebtMonitorController extends Controller
     {
         abort_unless($request->user()->canManageCustomerDebt(), 403);
         $data = $request->validate($this->detailCustomerRules() + [
-            'review_id' => 'nullable|uuid',
-            'other_discount' => 'nullable|in:1',
-            'review_date' => 'nullable|date_format:Y-m-d|before_or_equal:today',
+            'review_id' => 'nullable|uuid|prohibits:order_discounts',
+            'other_discount' => 'required_with:order_discounts|nullable|in:1',
+            'review_date' => 'nullable|date_format:Y-m-d|before_or_equal:today|prohibits:order_discounts',
             'review_dates' => 'required_without_all:review_id,review_date,other_discount|array|list|min:1|max:100',
             'review_dates.*' => 'required|date_format:Y-m-d|distinct',
-            'review_amount' => 'required_without_all:review_id,review_date|integer|min:1|max:999999999999999',
+            'review_amount' => 'required_without_all:review_id,review_date,order_discounts|integer|min:1|max:999999999999999|prohibits:order_discounts',
             'review_type' => 'required_without_all:review_id,review_date,other_discount|in:review,discount,recover',
             'review_note' => 'required_without_all:review_id,review_date|string|max:1000',
+            'order_discounts' => 'sometimes|required|array|list|min:1|max:100',
+            'order_discounts.*' => 'required|array:order,mode,value',
+            'order_discounts.*.order' => 'required|distinct|string|size:64',
+            'order_discounts.*.mode' => 'required|in:percent,amount',
+            'order_discounts.*.value' => 'required|numeric|decimal:0,2|gt:0|max:999999999999999',
         ]);
         Cache::lock('customer-debt-load', 60)->block(5, function () use ($request, $sheets, $vouchers, $data) {
             $customer = $this->detailCustomer($this->debtContext($request, $sheets), $data);

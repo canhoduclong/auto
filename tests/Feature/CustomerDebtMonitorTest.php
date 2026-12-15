@@ -1559,6 +1559,58 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(0, $line['remaining']);
     }
 
+    public function test_order_discounts_use_each_bills_value_and_leave_other_bills_on_the_same_day_intact(): void
+    {
+        $this->collectionClock('2026-11-24 12:00:00');
+        $entries = collect([
+            ['ORDER-A', 2500000], ['ORDER-A', 1500000], ['ORDER-B', 12000000], ['ORDER-C', 4000000], ['ORDER-D', 1000000],
+        ])->map(fn ($bill, $index) => array_replace($this->entry('CRM01', 'Chị Bình', $index + 1), [
+            'date' => '2026-11-20', 'order_code' => $bill[0], 'amount' => $bill[1],
+        ]))->all();
+        $sheets = $this->service($entries);
+        $controller = new CustomerDebtMonitorController;
+        $vouchers = app(CustomerDebtVouchers::class);
+        $query = ['system_customer' => 1, 'debt_section' => 'vouchers', 'window' => 'all'];
+        $read = fn () => $controller->index($this->request($query, 'accountant'), $sheets)->getData();
+        $before = $read()['voucherRegister'];
+        $keys = $before['orderDiscountChoices']->pluck('label')->combine($before['orderDiscountChoices']->keys());
+        $controller->saveVoucherReview($this->request($query + [
+            'revision' => $before['revision'], 'other_discount' => '1', 'review_note' => 'Chiết khấu ba đơn',
+            'order_discounts' => [
+                ['order' => $keys['ORDER-A'], 'mode' => 'percent', 'value' => '10'],
+                ['order' => $keys['ORDER-B'], 'mode' => 'percent', 'value' => '5.00'],
+                ['order' => $keys['ORDER-C'], 'mode' => 'amount', 'value' => '2000000'],
+            ],
+        ], 'accountant'), $sheets, $vouchers);
+
+        $after = $read();
+        $register = $after['voucherRegister'];
+        $discount = reset($register['otherDiscounts']);
+        self::assertSame([400000, 600000, 2000000], array_column($discount['order_allocations'], 'amount'));
+        self::assertSame(3000000, $register['discountTotal']);
+        self::assertSame(18000000, $register['purchaseTotals']['remaining']);
+        self::assertSame(3000000, $register['purchases']->getCollection()->first()['discount']);
+        $choices = $register['orderDiscountChoices']->keyBy('label');
+        self::assertSame(3600000, $choices['ORDER-A']['remaining']);
+        self::assertSame(1000000, $choices['ORDER-D']['remaining']);
+
+        try {
+            $controller->saveVoucherReview($this->request($query + [
+                'revision' => $register['revision'], 'other_discount' => '1', 'review_note' => 'Vượt công nợ',
+                'order_discounts' => [['order' => $keys['ORDER-C'], 'mode' => 'percent', 'value' => '100']],
+            ], 'accountant'), $sheets, $vouchers);
+            self::fail('Discount larger than the remaining balance was accepted.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            self::assertArrayHasKey('order_discounts.0.value', $exception->errors());
+        }
+
+        $controller->saveVoucherReview($this->request($query + [
+            'revision' => $register['revision'], 'other_discount' => '1',
+            'review_id' => array_key_first($register['otherDiscounts']),
+        ], 'accountant'), $sheets, $vouchers);
+        self::assertSame(21000000, $read()['voucherRegister']['purchaseTotals']['remaining']);
+    }
+
     public function test_debt_vouchers_can_include_all_delivery_dates_beyond_the_manual_limit(): void
     {
         $this->collectionClock('2026-11-19 10:00:00');
