@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Setting;
+use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -153,6 +154,28 @@ class CustomerDebtVouchers
                     'customer_query' => $customer['customer_id'] ? ['system_customer' => $customer['customer_id']] : ['customer' => $customer['key']],
                 ])->values();
             });
+    }
+
+    public function newPaymentRequestCount(string $timezone): int
+    {
+        $today = today($timezone);
+        $nearbyDates = [$today->copy()->subDay()->toDateString(), $today->toDateString(), $today->copy()->addDay()->toDateString()];
+
+        return Setting::query()->where('key', 'like', 'debt_voucher_%')
+            ->where('value', 'like', '%"type":"payment-request"%')
+            ->where(function ($query) use ($nearbyDates) {
+                foreach ($nearbyDates as $date) {
+                    $query->orWhere('value', 'like', '%"created_at":"'.$date.'%');
+                }
+            })
+            ->cursor()
+            ->filter(function (Setting $setting) use ($today, $timezone) {
+                $voucher = json_decode($setting->value, true);
+
+                return ($voucher['type'] ?? null) === 'payment-request' && empty($voucher['voided_at'])
+                    && !empty($voucher['created_at'])
+                    && Carbon::parse($voucher['created_at'])->timezone($timezone)->isSameDay($today);
+            })->count();
     }
 
     private function storedRows(array $customer): Collection

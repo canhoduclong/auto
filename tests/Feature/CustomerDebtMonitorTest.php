@@ -1132,7 +1132,7 @@ class CustomerDebtMonitorTest extends TestCase
         $migration->up();
         $overrideMigration = require database_path('migrations/2026_12_14_120100_add_print_template_override_to_customers.php');
         $overrideMigration->up();
-        DB::table('customers')->where('id', 1)->update(['document_customer_kind' => 'company']);
+        DB::table('customers')->where('id', 1)->update(['document_customer_kind' => 'company', 'company_name' => 'Công ty Bình Minh']);
         app(\App\Services\CustomerPrintTemplates::class)->save([
             'company' => ['payment-request' => 'branded', 'receipt' => 'plain'],
         ]);
@@ -1163,6 +1163,14 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(['DN-03'], $list(['period' => 'last3', 'q' => 'chi binh'])->pluck('number')->all());
         self::assertSame(0, $list(['from' => '2026-11-17', 'to' => '2026-11-18'])->total());
         self::assertSame(0, $list(['q' => 'Khách khác'])->total());
+        $save('2026-11-20', 'payment-request', 'DN-04');
+        $save('2026-11-20', 'receipt', 'PT-05');
+        self::assertSame(['DN-04', 'DN-03', 'DN-01'], $list(['q' => 'cong ty binh minh'])->pluck('number')->all());
+        self::assertSame(1, $vouchers->newPaymentRequestCount(config('app.display_timezone') ?: config('app.timezone')));
+        $todayView = $controller->paymentRequests($this->request(['period' => 'today'], 'warehouse'), $sheets, $vouchers)->getData();
+        self::assertSame(['DN-04'], $todayView['rows']->pluck('number')->all());
+        self::assertSame([1, 1, 0, 0, 1, 0, 0], $todayView['quickDates']->pluck('count')->all());
+
         $print = $controller->printVoucher($this->request(['system_customer' => 1], 'warehouse'), $newest['id'], $sheets, $vouchers);
         self::assertSame('DN-03', $print->original->getData()['row']['number']);
         self::assertStringContainsString('Tổng tiền', $print->getContent());

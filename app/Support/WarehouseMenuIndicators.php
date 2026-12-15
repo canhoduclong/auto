@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\ProcessRun;
 use App\Models\TaskAssignee;
 use App\Models\User;
+use App\Services\CustomerDebtVouchers;
 
 class WarehouseMenuIndicators
 {
@@ -33,6 +34,12 @@ class WarehouseMenuIndicators
             }
         }
 
-        return ['unread' => $unread, 'Cần xử lý' => $pending, 'Nhận việc / Chưa tiếp nhận' => $receipt, 'coordination' => (clone $assigned)->where('activity', 'shipping_expense')->whereRaw('LOWER(assignee_role) = ?', ['manager_shipper'])->count()];
+        return [
+            'unread' => $unread,
+            'Cần xử lý' => $pending,
+            'Nhận việc / Chưa tiếp nhận' => $receipt,
+            'coordination' => (clone $assigned)->where('activity', 'shipping_expense')->whereRaw('LOWER(assignee_role) = ?', ['manager_shipper'])->count(),
+            'new_payment_requests' => app(CustomerDebtVouchers::class)->newPaymentRequestCount(config('app.display_timezone') ?: config('app.timezone')),
+        ];
     }
 }

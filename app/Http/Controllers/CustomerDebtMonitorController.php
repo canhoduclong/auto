@@ -609,7 +609,7 @@ class CustomerDebtMonitorController extends Controller
     public function paymentRequests(Request $request, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers)
     {
         $filters = $request->validate([
-            'period' => 'nullable|in:all,yesterday,last3',
+            'period' => 'nullable|in:all,today,yesterday,last3',
             'from' => 'nullable|date_format:Y-m-d',
             'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), 'after_or_equal:from')],
             'q' => 'nullable|string|max:150',
@@ -619,8 +619,10 @@ class CustomerDebtMonitorController extends Controller
         ]);
         $timezone = config('app.display_timezone') ?: config('app.timezone');
         $today = today($timezone);
+        $todayDate = $today->toDateString();
         $period = $filters['period'] ?? 'all';
         [$from, $to] = match ($period) {
+            'today' => [$todayDate, $todayDate],
             'yesterday' => array_fill(0, 2, $today->copy()->subDay()->toDateString()),
             'last3' => [$today->copy()->subDays(2)->toDateString(), $today->toDateString()],
             default => [$filters['from'] ?? null, $filters['to'] ?? null],
@@ -636,14 +638,19 @@ class CustomerDebtMonitorController extends Controller
         $customers = $context['customers']->map(fn ($customer) => $context['customerDebts'][$customer->id]
             ?? ['customer_id' => $customer->id, 'name' => $customer->name, 'entries' => []])
             ->concat(collect($context['groups'])->map(fn ($group) => array_replace($group, ['customer_id' => null])));
+        $companyNames = $context['customers']->pluck('company_name', 'id');
         $matches = $vouchers->paymentRequests($customers)->map(fn ($row) => $row + [
             'issued_date' => \Carbon\Carbon::parse($row['created_at'])->timezone($timezone)->toDateString(),
+            'company_name' => $companyNames->get($row['customer_query']['system_customer'] ?? 0),
             'batch_outcome' => $batch['ids'][$row['id']] ?? null,
-        ])->filter(fn ($row) => (! $from || $row['issued_date'] >= $from)
-            && (! $to || $row['issued_date'] <= $to)
-            && ($batch !== null || empty($filters['cycle_close']) || ($row['cycle_close'] ?? null) === $filters['cycle_close'])
+        ])->filter(fn ($row) => ($batch !== null || empty($filters['cycle_close']) || ($row['cycle_close'] ?? null) === $filters['cycle_close'])
             && ($batch === null || isset($batch['ids'][$row['id']]))
-            && ($searchTerm === '' || str_contains(\Illuminate\Support\Str::ascii($sheets->customerName($row['customer_name'])), $searchTerm)))
+            && ($searchTerm === ''
+                || str_contains(\Illuminate\Support\Str::ascii($sheets->customerName($row['customer_name'])), $searchTerm)
+                || str_contains(\Illuminate\Support\Str::ascii($sheets->customerName($row['company_name'] ?? '')), $searchTerm)));
+        $dayCounts = $matches->countBy('issued_date');
+        $matches = $matches->filter(fn ($row) => (! $from || $row['issued_date'] >= $from)
+            && (! $to || $row['issued_date'] <= $to))
             ->sortByDesc(fn ($row) => [$row['issued_date'], $row['created_at'], $row['id']])->values();
         if (!empty($filters['print_batch'])) {
             abort_unless($request->user()->canManageCustomerDebt(), 403);
@@ -664,7 +671,18 @@ class CustomerDebtMonitorController extends Controller
             $matches->forPage($page, 25), $matches->count(), 25, $page, ['path' => $request->url(), 'query' => $filters]
         );
 
-        return view('customer-debt.payment-requests', compact('rows', 'period', 'from', 'to', 'search'));
+        $quickDates = collect(range(0, 6))->map(function (int $offset) use ($today, $dayCounts) {
+            $day = $today->copy()->subDays($offset);
+
+            return [
+                'date' => $day->toDateString(),
+                'label' => $offset === 0 ? 'Hôm nay' : $day->format('d/m'),
+                'count' => $dayCounts->get($day->toDateString(), 0),
+            ];
+        });
+        $batchFilters = array_intersect_key($filters, array_flip(['cycle_close', 'close_batch']));
+
+        return view('customer-debt.payment-requests', compact('rows', 'from', 'to', 'search', 'todayDate', 'quickDates', 'batchFilters'));
     }
 
     public function closePeriodicVouchers(Request $request, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers, CustomerDebtPolicyService $policies)

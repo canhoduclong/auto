@@ -353,6 +353,12 @@
             <a href="{{ route('warehouse.production-dashboard') }}" class="wh-nav-link {{ request()->routeIs('warehouse.production-dashboard') ? 'active' : '' }}">
                 <i class="bi bi-bar-chart-line-fill"></i><span class="wh-nav-label">Bảng điều khiển</span>
             </a>
+            <a href="{{ route('customer-debt.payment-requests') }}" class="wh-nav-link {{ request()->routeIs('customer-debt.payment-requests') ? 'active' : '' }}">
+                <i class="bi bi-receipt"></i><span class="wh-nav-label">In Phiếu Thu</span>
+                @if(($warehouseMenuCounts['new_payment_requests'] ?? 0) > 0)
+                    <span class="badge rounded-pill bg-danger ms-auto" title="Đề nghị thanh toán lập hôm nay">{{ $warehouseMenuCounts['new_payment_requests'] }}</span>
+                @endif
+            </a>
             <!--a href="{{ route('department-notifications.index', ['layout' => 'warehouse']) }}" class="wh-nav-link {{ request()->routeIs('department-notifications.*') && request('layout') === 'warehouse' ? 'active' : '' }}">
                 <i class="bi bi-megaphone"></i><span class="wh-nav-label">Tạo thông báo</span>
             </a-->
@@ -416,9 +422,6 @@
             </a-->
 
             <div class="wh-nav-section">Tài chính</div>
-            <a href="{{ route('customer-debt.payment-requests') }}" class="wh-nav-link {{ request()->routeIs('customer-debt.payment-requests') ? 'active' : '' }}">
-                <i class="bi bi-receipt"></i><span class="wh-nav-label">Đề nghị Thanh toán, Thu</span>
-            </a>
             <a href="{{ route('warehouse.finance-requests.index') }}" class="wh-nav-link {{ request()->routeIs('warehouse.finance-requests.*') ? 'active' : '' }}">
                 <i class="bi bi-file-earmark-text"></i><span class="wh-nav-label">Phiếu yêu cầu</span>@if(($warehouseMenuCounts['unread']['warehouse.finance-requests.index']??0)>0)<span class="badge bg-danger" title="Có cập nhật chưa xem">Mới {{ $warehouseMenuCounts['unread']['warehouse.finance-requests.index'] }}</span>@endif
             </a>
