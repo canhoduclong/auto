@@ -129,6 +129,8 @@
         const all=document.querySelector('[data-collection-select-all]'),copy=bulk.querySelector('[data-bulk-copy]'),remindSelected=bulk.querySelector('[data-bulk-remind]'),status=bulk.querySelector('[data-bulk-status]');
         const copyReminded=bulk.querySelector('[data-copy-reminded]');
         const changeRecovery=bulk.querySelector('[data-bulk-recovery]');
+        const discount=bulk.querySelector('[data-bulk-discount]');
+        const discountDialog=bulk.querySelector('[data-bulk-discount-dialog]');
         const recoveryDialog=bulk.querySelector('[data-bulk-recovery-dialog]');
         const closePeriodic=bulk.querySelector('[data-bulk-close-periodic]');
         const periodicDialog=bulk.querySelector('[data-periodic-close-dialog]');
@@ -145,6 +147,7 @@
             copy.disabled=busy||!count;remindSelected.disabled=busy||!count;
             if(closePeriodic)closePeriodic.disabled=busy||!count;
             if(changeRecovery)changeRecovery.disabled=busy||!count;
+            if(discount)discount.disabled=busy||!count;
             if(copyReminded)copyReminded.disabled=busy||!reminded.size;
             all.checked=boxes.length>0&&count===boxes.length;all.indeterminate=count>0&&count<boxes.length;all.disabled=busy||!boxes.length;
             boxes.forEach(box=>box.disabled=busy);
@@ -160,6 +163,79 @@
             for(const row of event.detail)reminded.set(row.key,row);
             update();
         });
+        if(discountDialog){
+            const form=discountDialog.querySelector('form');
+            const submit=form.querySelector('[type="submit"]');
+            const cancel=form.querySelector('[data-bulk-discount-cancel]');
+            const rows=form.querySelector('[data-bulk-discount-rows]');
+            const total=form.querySelector('[data-bulk-discount-total]');
+            const feedback=form.querySelector('[data-bulk-discount-status]');
+            const money=new Intl.NumberFormat('vi-VN');
+            let preview=[];
+            let saving=false;
+
+            async function requestDiscount(payload){
+                const response=await fetch(form.action,{
+                    method:'POST',
+                    headers:{'Accept':'application/json','Content-Type':'application/json','X-CSRF-TOKEN':form.elements._token.value},
+                    body:JSON.stringify({report_source:bulk.dataset.source,...payload}),
+                });
+                const data=await response.json();
+                if(!response.ok) throw new Error(data.message || 'Không thể cập nhật chiết khấu.');
+                return data;
+            }
+
+            discount.addEventListener('click',async()=>{
+                const targets=selected().map(box=>({identity:box.dataset.recoveryIdentity}));
+                if(!targets.length)return;
+                preview=[];
+                form.reset();
+                rows.replaceChildren();
+                total.textContent='';
+                feedback.textContent='Đang lấy số công nợ còn phải thu…';
+                submit.disabled=cancel.disabled=true;
+                discountDialog.showModal();
+                try{
+                    const data=await requestDiscount({mode:'preview',targets});
+                    preview=data.items;
+                    let amount=0n;
+                    for(const item of preview){
+                        const row=rows.insertRow();
+                        row.insertCell().textContent=item.name;
+                        const value=row.insertCell();
+                        value.className='text-end text-nowrap';
+                        value.textContent=`${money.format(item.amount)} đ`;
+                        amount+=BigInt(item.amount);
+                    }
+                    total.textContent=`Tổng chiết khấu ${money.format(amount)} đ`;
+                    feedback.textContent=amount>0n?'':'Các khách đã chọn không còn số tiền đủ điều kiện chiết khấu.';
+                    submit.disabled=amount<=0n;
+                }catch(error){
+                    feedback.textContent=error.message;
+                }finally{
+                    cancel.disabled=false;
+                }
+            });
+            cancel.addEventListener('click',()=>discountDialog.close());
+            discountDialog.addEventListener('cancel',event=>{
+                if(cancel.disabled)event.preventDefault();
+            });
+            form.addEventListener('submit',async event=>{
+                event.preventDefault();
+                if(saving||submit.disabled)return;
+                saving=true;
+                submit.disabled=cancel.disabled=true;
+                const targets=preview.map(({identity,revision,amount})=>({identity,revision,amount}));
+                try{
+                    await requestDiscount({mode:'apply',targets,note:form.elements.note.value});
+                    window.location.reload();
+                }catch(error){
+                    feedback.textContent=error.message;
+                    cancel.disabled=false;
+                    saving=false;
+                }
+            });
+        }
         changeRecovery?.addEventListener('click',()=>{
             const targets=selected();
             if(!targets.length)return;

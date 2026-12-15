@@ -259,18 +259,20 @@ class CustomerDebtVouchers
 
     public function trackingTotals(int $balance, array $reviews, ?string $from = null, ?string $to = null): array
     {
-        $reviewTotal = collect($reviews)->whereNull('released_at')->where('type', '!=', self::OTHER_DISCOUNT)
-            ->sum(function ($review) use ($from, $to) {
-                if ($from === null && $to === null) {
-                    return $review['amount'];
-                }
+        $active = collect($reviews)->whereNull('released_at');
+        $amountInPeriod = function ($review) use ($from, $to) {
+            if ($from === null && $to === null) {
+                return $review['amount'];
+            }
 
-                return collect($review['days'] ?? [])->filter(
-                    fn ($amount, $date) => ($from === null || $date >= $from) && ($to === null || $date <= $to)
-                )->sum();
-            });
+            return collect($review['days'] ?? [])->filter(
+                fn ($amount, $date) => ($from === null || $date >= $from) && ($to === null || $date <= $to)
+            )->sum();
+        };
+        $reviewTotal = $active->where('type', '!=', self::OTHER_DISCOUNT)->sum($amountInPeriod);
+        $discountTotal = $active->where('type', self::OTHER_DISCOUNT)->sum($amountInPeriod);
 
-        return ['reviewTotal' => $reviewTotal, 'trackedReceivable' => max(0, $balance - $reviewTotal)];
+        return ['reviewTotal' => $reviewTotal, 'trackedReceivable' => max(0, $balance - $reviewTotal - $discountTotal)];
     }
 
     public function reviewCredits(array $customer): array

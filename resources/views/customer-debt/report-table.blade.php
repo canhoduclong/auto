@@ -11,7 +11,7 @@
                     @if($column === 'balance')
                         title="{{ $reportSource === 'system'
                             ? ($hasTrackingDateFilter ? 'Nợ phát sinh còn lại trong khoảng lọc' : 'Số dư phải thu từ đơn hệ thống')
-                            : ($hasTrackingDateFilter ? 'Nợ phát sinh còn lại sau khi trừ các khoản khoanh có ngày mua trong khoảng lọc' : 'Số dư đến hôm nay sau khi trừ nợ đang khoanh') }}"
+                            : ($hasTrackingDateFilter ? 'Nợ phát sinh còn lại sau khi trừ các khoản khoanh và chiết khấu có ngày mua trong khoảng lọc' : 'Số dư đến hôm nay sau khi trừ nợ đang khoanh và chiết khấu') }}"
                     @elseif($column === 'period_increase')
                         title="{{ $reportSource === 'sheet' ? 'Nợ mới còn lại sau khi trừ thanh toán trong kỳ và tiền trả dư đầu kỳ' : 'Doanh thu − Tặng − Thanh toán + Điều chỉnh trong khoảng ngày đang lọc; số âm là giảm nợ' }}"
                     @endif

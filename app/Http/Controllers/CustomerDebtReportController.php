@@ -315,6 +315,70 @@ class CustomerDebtReportController extends Controller
             : back()->with('success', $message);
     }
 
+    public function discountBulk(Request $request, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers)
+    {
+        $this->authorizeDebtManagement($request);
+        $data = $request->validate([
+            'report_source' => 'required|in:sheet',
+            'mode' => 'required|in:preview,apply',
+            'note' => 'required_if:mode,apply|nullable|string|max:1000',
+            'targets' => 'required|array|list|min:1|max:300',
+            'targets.*' => 'required|array:identity,revision,amount',
+            'targets.*.identity' => ['required', 'string', 'distinct', 'regex:/^(customer_[1-9][0-9]*|source_[a-f0-9]{64})$/'],
+            'targets.*.revision' => ['required_if:mode,apply', 'string', 'regex:/^[a-f0-9]{64}$/'],
+            'targets.*.amount' => 'required_if:mode,apply|integer|min:0|max:999999999999999',
+        ]);
+
+        $applied = $data['mode'] === 'apply';
+        $items = Cache::lock('customer-debt-load', 180)->block(5, function () use ($request, $sheets, $vouchers, $data, $applied) {
+            [$rows] = $this->sourceData($request, $sheets);
+            $customers = $rows->keyBy('identity');
+            $policies = app(\App\Services\CustomerDebtPolicyService::class);
+
+            return DB::transaction(function () use ($request, $vouchers, $data, $applied, $customers, $policies) {
+                $items = [];
+                foreach ($data['targets'] as $target) {
+                    $row = $customers->get($target['identity']);
+                    if (!$row || !$row['data_available']) {
+                        throw ValidationException::withMessages(['targets' => 'Dữ liệu khách hàng đã thay đổi. Vui lòng tải lại báo cáo.']);
+                    }
+                    $items[] = $policies->withWriteLock($row, function () use ($request, $vouchers, $data, $applied, $row, $target) {
+                        $rows = $vouchers->rows($row);
+                        $revision = $vouchers->revision($row, $rows);
+                        $remaining = (int) $vouchers->purchaseDays($row, $rows)->sum('remaining');
+                        $tracked = $vouchers->trackingTotals((int) $row['balance'], $vouchers->reviews($row))['trackedReceivable'];
+                        $amount = min($remaining, $tracked);
+                        if ($applied) {
+                            if (!hash_equals($revision, $target['revision']) || $amount !== (int) $target['amount']) {
+                                throw ValidationException::withMessages(['targets' => 'Công nợ của '.$row['name'].' đã thay đổi. Vui lòng mở lại bản xem trước.']);
+                            }
+                            if ($amount > 0) {
+                                $vouchers->saveReview($row, [
+                                    'revision' => $revision, 'other_discount' => '1',
+                                    'review_amount' => $amount, 'review_note' => $data['note'],
+                                ], $request->user()->id);
+                            }
+                        }
+
+                        return ['identity' => $row['identity'], 'name' => $row['name'], 'revision' => $revision, 'amount' => $amount];
+                    });
+                }
+
+                return collect($items);
+            });
+        });
+
+        if (!$applied) {
+            return response()->json(['items' => $items]);
+        }
+
+        Cache::forget(CustomerDebtVouchers::periodicMenuCacheKey());
+        $message = 'Đã ghi nhận chiết khấu cho '.$items->where('amount', '>', 0)->count().' khách hàng, tổng '.number_format($items->sum('amount'), 0, ',', '.').' đ.';
+        $request->session()->flash('success', $message);
+
+        return response()->json(['message' => $message]);
+    }
+
     public function updateRecoveryBulk(Request $request, CustomerDebtSheetService $sheets, \App\Services\CustomerDebtRecoveryService $recovery)
     {
         $this->authorizeDebtManagement($request);

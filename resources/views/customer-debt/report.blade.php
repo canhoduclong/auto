@@ -93,6 +93,30 @@
                     </div>
                 </form>
             </dialog>
+            @if($reportSource === 'sheet')
+                <button type="button" class="btn btn-outline-primary btn-sm" data-bulk-discount disabled>Chiết khấu hàng loạt</button>
+                <dialog class="debt-balance-dialog" data-bulk-discount-dialog aria-labelledby="bulk-discount-title">
+                    <form method="POST" action="{{ route('customer-debt.report.discount.bulk') }}">
+                        @csrf
+                        <h2 class="h6 mb-2" id="bulk-discount-title">Chiết khấu toàn bộ số còn phải thu</h2>
+                        <p class="small text-muted">Số tiền lấy từ công nợ hiện tại trong đối chiếu, tính trên toàn bộ lịch sử mua hàng.</p>
+                        <div class="table-responsive mb-2" style="max-height: 35vh">
+                            <table class="table table-sm mb-0">
+                                <thead><tr><th scope="col">Khách hàng</th><th scope="col" class="text-end">Chiết khấu</th></tr></thead>
+                                <tbody data-bulk-discount-rows></tbody>
+                            </table>
+                        </div>
+                        <p class="small fw-semibold text-end" data-bulk-discount-total></p>
+                        <label for="bulk-discount-note" class="form-label">Lý do chiết khấu</label>
+                        <textarea id="bulk-discount-note" class="form-control" name="note" rows="2" maxlength="1000" required></textarea>
+                        <p class="small mt-2 mb-0" role="status" data-bulk-discount-status></p>
+                        <div class="d-flex justify-content-end gap-2 mt-3">
+                            <button type="button" class="btn btn-light" data-bulk-discount-cancel>Đóng</button>
+                            <button type="submit" class="btn btn-primary" disabled>Xác nhận chiết khấu</button>
+                        </div>
+                    </form>
+                </dialog>
+            @endif
             @if($reportSource === 'sheet' && request('payment_mode') === 'cycle')
                 <button type="button" class="btn btn-outline-primary btn-sm" data-bulk-close-periodic disabled>Chốt và xuất phiếu định kỳ</button>
                 <dialog class="border rounded p-3" data-periodic-close-dialog aria-labelledby="periodic-close-title">

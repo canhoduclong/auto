@@ -3943,6 +3943,40 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame('difficult', (new \App\Services\SystemCustomerDebtReportService)->rows()->firstWhere('customer_id', 1)['recovery']['status']);
     }
 
+    public function test_report_bulk_discount_records_each_selected_balance_and_rejects_stale_retries(): void
+    {
+        $this->collectionClock('2026-11-20 12:00:00');
+        $sheets = $this->service([
+            array_replace($this->entry('CRM01', 'Chị Bình', 1), ['date' => '2026-11-19', 'amount' => 1500]),
+            array_replace($this->entry('CRM01', 'Chị Bình', 2), ['date' => '2026-11-20', 'type' => 'payment', 'amount' => 400]),
+            array_replace($this->entry('KH02', 'Anh Hải', 3), ['date' => '2026-11-20', 'amount' => 2300]),
+        ]);
+        $controller = new \App\Http\Controllers\CustomerDebtReportController;
+        $vouchers = new \App\Services\CustomerDebtVouchers;
+        $invoke = fn ($mode, $targets) => $controller->discountBulk($this->request([
+            'report_source' => 'sheet', 'mode' => $mode, 'targets' => $targets, 'note' => 'Chiết khấu theo đối chiếu',
+        ], 'accountant'), $sheets, $vouchers)->getData(true);
+
+        $preview = $invoke('preview', [['identity' => 'customer_1'], ['identity' => 'customer_2']]);
+        self::assertSame([1100, 2300], array_column($preview['items'], 'amount'));
+        $targets = array_map(fn ($item) => array_intersect_key($item, array_flip(['identity', 'revision', 'amount'])), $preview['items']);
+        $stale = $targets;
+        $stale[1]['revision'] = str_repeat('0', 64);
+        try {
+            $invoke('apply', $stale);
+            self::fail('The stale batch must be rejected.');
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            self::assertArrayHasKey('targets', $error->errors());
+        }
+        self::assertSame([1100, 2300], array_column($invoke('preview', [['identity' => 'customer_1'], ['identity' => 'customer_2']])['items'], 'amount'));
+
+        $invoke('apply', $targets);
+        self::assertSame([0, 0], array_column($invoke('preview', [['identity' => 'customer_1'], ['identity' => 'customer_2']])['items'], 'amount'));
+        $context = (new CustomerDebtMonitorController)->debtContext($this->request([], 'accountant'), $sheets);
+        self::assertSame(1100, collect($vouchers->reviews($context['customerDebts'][1]))->sole()['amount']);
+        self::assertSame(2300, collect($vouchers->reviews($context['customerDebts'][2]))->sole()['amount']);
+    }
+
     public function test_report_bulk_recovery_updates_selected_customers_and_rolls_back_if_a_version_is_stale(): void
     {
         $sheets = $this->service([
