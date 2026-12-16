@@ -1442,6 +1442,49 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(350, $history->sum('repayment_amount'));
     }
 
+    public function test_payment_request_can_be_created_for_a_fixed_part_of_the_outstanding_debt(): void
+    {
+        $this->collectionClock('2026-11-20 12:00:00');
+        $entries = [
+            array_replace($this->entry('CRM01', 'Chị Bình', 1), ['date' => '2026-11-18', 'amount' => 1000]),
+            array_replace($this->entry('CRM01', 'Chị Bình', 2), ['date' => '2026-11-19', 'amount' => 1000]),
+        ];
+        $sheets = $this->service($entries);
+        $controller = new CustomerDebtMonitorController;
+        $vouchers = app(\App\Services\CustomerDebtVouchers::class);
+        $query = ['system_customer' => 1, 'debt_section' => 'vouchers', 'window' => 'all'];
+        $register = fn () => $controller->index($this->request($query, 'accountant'), $sheets)->getData()['voucherRegister'];
+        $save = fn ($amount) => $controller->saveVoucher($this->request($query + [
+            'revision' => $register()['revision'], 'type' => 'payment-request',
+            'through' => '2026-11-20', 'paid' => 0, 'fixed_amount' => $amount,
+        ], 'accountant'), $sheets, $vouchers);
+
+        try {
+            $save('2.001');
+            self::fail('Expected validation for a request above outstanding debt.');
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            self::assertArrayHasKey('fixed_amount', $error->errors());
+        }
+
+        $save('1.200');
+        $voucher = $register()['latest'];
+        self::assertSame(1200, $voucher['total']);
+        self::assertSame(2000, $voucher['total_debt_at_issue']);
+        self::assertSame(1200, $voucher['remaining']);
+        self::assertSame(['2026-11-18' => 1000, '2026-11-19' => 200], $voucher['purchase_days']);
+        self::assertSame(2000, $register()['purchaseTotals']['remaining']);
+        $print = $controller->printVoucher($this->request($query, 'accountant'), $voucher['id'], $sheets, $vouchers)->getContent();
+        self::assertStringContainsString('1.200 đ', $print);
+        self::assertStringContainsString('Tổng công nợ khi lập phiếu</strong> 2.000 đ', $print);
+        self::assertStringContainsString('Công nợ còn lại ngoài đề nghị</strong> 800 đ', $print);
+
+        $entries[] = array_replace($this->entry('CRM01', 'Chị Bình', 3), ['date' => '2026-11-20', 'type' => 'payment', 'amount' => 1100]);
+        $paidSheets = $this->service($entries);
+        $updated = $controller->index($this->request($query + ['edit_voucher' => $voucher['id']], 'accountant'), $paidSheets)->getData()['voucherRegister'];
+        self::assertSame(100, $updated['editing']['remaining']);
+        self::assertFalse($updated['editPurchases']);
+    }
+
     public function test_voucher_can_select_purchase_days_and_preserves_unselected_older_debt(): void
     {
         $this->collectionClock('2026-11-20 12:00:00');

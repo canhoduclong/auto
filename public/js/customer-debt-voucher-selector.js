@@ -20,6 +20,28 @@ document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
     const amountInput = form?.querySelector('[data-voucher-amount]');
     const cutoff = form?.querySelector('[data-voucher-cutoff]');
     const dateInput = cutoff?.querySelector('input');
+    const fixedAmount = form?.querySelector('[data-voucher-fixed-amount]');
+    const fixedInput = fixedAmount?.querySelector('input');
+    const voucherType = form?.elements.type;
+    const debtSummary = form?.querySelector('[data-voucher-debt-summary]');
+    function renderDebtAfterRequest() {
+        if (!fixedInput || !debtSummary) return;
+        const visible = voucherType.value === 'payment-request';
+        fixedAmount.hidden = fixedInput.disabled = !visible;
+        const raw = fixedInput.value.trim();
+        debtSummary.hidden = !visible || raw === '';
+        const amount = /^(?:\d{1,15}|\d{1,3}(?:\.\d{3}){1,4})$/.test(raw) ? Number(raw.replaceAll('.', '')) : 0;
+        const total = Number(debtSummary.dataset.voucherDebtSummary);
+        debtSummary.querySelector('[data-voucher-debt-after]').textContent =
+            amount > 0 && amount <= Number(amountInput.value) ? `${money.format(Math.max(0, total - amount))} đ` : '—';
+    }
+    voucherType?.addEventListener('change', renderDebtAfterRequest);
+    fixedInput?.addEventListener('input', renderDebtAfterRequest);
+    fixedInput?.addEventListener('blur', () => {
+        const value = fixedInput.value.trim().replaceAll('.', '');
+        if (/^\d{1,15}$/.test(value)) fixedInput.value = money.format(Number(value));
+        renderDebtAfterRequest();
+    });
     const picker = workspace.querySelector('[data-voucher-picker]');
     const choices = JSON.parse(workspace.querySelector('[data-voucher-picker-data]')?.textContent || '[]');
     const search = picker?.querySelector('[data-voucher-picker-search]');
@@ -116,6 +138,7 @@ document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
         amountInput.value = !cutoff || days.size ? total : cutoffAmounts.reduce(
             (sum, [date, amount]) => date <= dateInput.value ? sum + Number(amount) : sum, 0
         );
+        renderDebtAfterRequest();
         totalLabel.textContent = days.size ? `${days.size} ngày · Phải thu ${money.format(total)} đ` : 'Chưa chọn ngày mua.';
         for (const button of findButtons()) {
             const date = button.dataset.voucherDate;

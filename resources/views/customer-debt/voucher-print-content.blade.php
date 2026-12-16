@@ -83,6 +83,10 @@
                 @endif
             @endif
             <div class="voucher-at-end">
+                @if(!$receipt && isset($row['total_debt_at_issue'], $row['fixed_amount']))
+                    <p><strong>Tổng công nợ khi lập phiếu</strong> {{ $money($row['total_debt_at_issue']) }}</p>
+                    <p><strong>Công nợ còn lại ngoài đề nghị</strong> {{ $money(max(0, $row['total_debt_at_issue'] - $row['fixed_amount'])) }}</p>
+                @endif
                 @if(!empty($row['repayment_amount']) && (!$paymentConfirmation || $row['paid'] >= $row['total']))
                     <p><strong>Thu công nợ:</strong> {{ $money($row['repayment_amount']) }}</p>
                 @endif

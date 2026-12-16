@@ -147,7 +147,7 @@ class CustomerDebtMonitorController extends Controller
             $editing = isset($data['edit_voucher']) ? $rows->get($data['edit_voucher']) : null;
             abort_if(isset($data['edit_voucher']) && ! $editing, 404);
             $latest = $rows->last();
-            $editPurchases = $editing && ($editing['by_purchase_days'] ?? !empty($editing['purchase_days']));
+            $editPurchases = $editing && !isset($editing['fixed_amount']) && ($editing['by_purchase_days'] ?? !empty($editing['purchase_days']));
             $purchaseDays = $vouchers->purchaseDays($selected, $editPurchases ? $rows->except($editing['id']) : $rows);
             $heldAmount = $purchaseDays->sum('held');
             $purchaseSize = (int) ($data['voucher_purchases_size'] ?? 20);
@@ -527,6 +527,10 @@ class CustomerDebtMonitorController extends Controller
     public function saveVoucher(Request $request, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers)
     {
         abort_unless($request->user()->canManageCustomerDebt(), 403);
+        $fixedAmount = $request->input('fixed_amount');
+        if (is_string($fixedAmount) && preg_match('/^\d{1,3}(?:\.\d{3})+$/D', trim($fixedAmount))) {
+            $request->merge(['fixed_amount' => str_replace('.', '', trim($fixedAmount))]);
+        }
         $data = $request->validate($this->detailCustomerRules() + [
             'voucher_id' => 'nullable|uuid',
             'type' => 'required_without:voucher_id|in:receipt,payment-request',
@@ -539,6 +543,10 @@ class CustomerDebtMonitorController extends Controller
             'edit_purchase_days' => 'nullable|boolean',
             'purchase_dates' => ['nullable', 'array', 'list', 'max:100', Rule::prohibitedIf($request->filled('voucher_id') && ! $request->boolean('edit_purchase_days'))],
             'purchase_dates.*' => 'required|date_format:Y-m-d|distinct',
+            'fixed_amount' => [
+                'nullable', 'integer', 'min:1', 'max:999999999999999',
+                Rule::prohibitedIf($request->filled('voucher_id') || $request->input('type') !== 'payment-request'),
+            ],
             'repayment_amount' => 'nullable|integer|min:0|max:999999999999999',
             'paid' => 'required|integer|min:0|max:999999999999999',
             'method' => 'nullable|in:cash,transfer',

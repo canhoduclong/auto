@@ -126,9 +126,36 @@
                 <input name="number" class="form-control" maxlength="50" value="{{ old('number', $editing['number'] ?? '') }}" placeholder="Tự cấp nếu để trống">
             </label>
             <label class="col-sm-6">
-                <span class="form-label">Phải thu theo ngày mua đã chọn (đ)</span>
+                <span class="form-label">{{ isset($editing['fixed_amount']) ? 'Số tiền đề nghị (đ)' : 'Phải thu theo ngày mua đã chọn (đ)' }}</span>
                 <input type="number" class="form-control" value="{{ $editing['new_amount'] ?? '' }}" readonly data-voucher-amount>
             </label>
+            @if(!$editing)
+                @php($paymentRequest = old('type', request('new_voucher', 'receipt')) === 'payment-request')
+                @php($oldFixedAmount = old('fixed_amount'))
+                <label class="col-sm-6" data-voucher-fixed-amount @unless($paymentRequest) hidden @endunless>
+                    <span class="form-label">Số tiền đề nghị (đ)</span>
+                    <input name="fixed_amount" type="text" inputmode="numeric" class="form-control" maxlength="19"
+                           value="{{ is_numeric($oldFixedAmount) ? number_format((int) $oldFixedAmount, 0, ',', '.') : (is_string($oldFixedAmount) ? $oldFixedAmount : '') }}"
+                           placeholder="Để trống để lấy toàn bộ số phải thu" @disabled(!$paymentRequest)>
+                    <span class="form-text">Hệ thống phân bổ số tiền từ ngày mua cũ nhất trong phạm vi đã chọn.</span>
+                    @error('fixed_amount')<span class="text-danger small d-block">{{ $message }}</span>@enderror
+                </label>
+            @endif
+            @if(!$editing || isset($editing['total_debt_at_issue']))
+                @php($totalDebt = $editing['total_debt_at_issue'] ?? (int) $voucherRegister['purchaseTotals']['remaining'])
+                <div class="col-12" data-voucher-debt-summary="{{ $totalDebt }}" @unless($editing) hidden @endunless aria-live="polite">
+                    <dl class="d-flex flex-wrap gap-3 rounded bg-light p-2 mb-0 small">
+                        <div>
+                            <dt>Tổng công nợ{{ $editing ? ' khi lập phiếu' : '' }}</dt>
+                            <dd class="mb-0">{{ $currency($totalDebt) }}</dd>
+                        </div>
+                        <div>
+                            <dt>Công nợ còn lại ngoài đề nghị</dt>
+                            <dd class="mb-0" data-voucher-debt-after>{{ $editing ? $currency(max(0, $totalDebt - $editing['fixed_amount'])) : '—' }}</dd>
+                        </div>
+                    </dl>
+                </div>
+            @endif
             @if($voucherRegister['repaymentPlan'] || !empty($editing['repayment_amount']))
                 <label class="col-sm-6">
                     <span class="form-label">Thu công nợ:</span>
