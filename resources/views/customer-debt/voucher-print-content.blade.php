@@ -7,6 +7,7 @@
     $money = fn ($value) => number_format($value, 0, ',', '.').' đ';
     $printedAmount = $receipt && !$collectionReceipt ? $row['paid'] : $row['remaining'];
     $visibleAmount = fn ($amount) => (float) $amount !== 0.0;
+    $issuedDate = \Carbon\Carbon::parse($row['created_at'])->timezone(config('app.display_timezone'))->format('d/m/Y');
     $purchaseDates = array_keys($row['purchase_days'] ?? []);
     $formatDate = fn ($date) => \Carbon\Carbon::parse($date)->format('d/m/Y');
     $summary = $receipt ? array_filter([
@@ -36,7 +37,7 @@
                     @endif
                 @endif
                 @unless($paymentConfirmation)
-                    <span><strong>Ngày lập</strong> {{ \Carbon\Carbon::parse($row['created_at'])->timezone(config('app.display_timezone'))->format('d/m/Y') }}</span>
+                    <span><strong>Ngày lập</strong> {{ $issuedDate }}</span>
                     @if(!empty($row['cycle_due']))<span><strong>Hạn thanh toán</strong> {{ $formatDate($row['cycle_due']) }}</span>@endif
                 @endunless
             </div>
@@ -84,8 +85,8 @@
             @endif
             <div class="voucher-at-end">
                 @if(!$receipt && isset($row['total_debt_at_issue'], $row['fixed_amount']))
-                    <p><strong>Tổng công nợ khi lập phiếu</strong> {{ $money($row['total_debt_at_issue']) }}</p>
-                    <p><strong>Công nợ còn lại ngoài đề nghị</strong> {{ $money(max(0, $row['total_debt_at_issue'] - $row['fixed_amount'])) }}</p>
+                    <p><strong>Tổng công nợ tính đến ngày {{ $issuedDate }}:</strong> {{ $money($row['total_debt_at_issue']) }}</p>
+                    <p><strong>Công nợ dự kiến còn lại sau khi thanh toán:</strong> {{ $money(max(0, $row['total_debt_at_issue'] - $row['fixed_amount'])) }}</p>
                 @endif
                 @if(!empty($row['repayment_amount']) && (!$paymentConfirmation || $row['paid'] >= $row['total']))
                     <p><strong>Thu công nợ:</strong> {{ $money($row['repayment_amount']) }}</p>

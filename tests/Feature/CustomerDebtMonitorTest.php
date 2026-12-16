@@ -1518,8 +1518,8 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(2000, $register()['purchaseTotals']['remaining']);
         $print = $controller->printVoucher($this->request($query, 'accountant'), $voucher['id'], $sheets, $vouchers)->getContent();
         self::assertStringContainsString('1.200 đ', $print);
-        self::assertStringContainsString('Tổng công nợ khi lập phiếu</strong> 2.000 đ', $print);
-        self::assertStringContainsString('Công nợ còn lại ngoài đề nghị</strong> 800 đ', $print);
+        self::assertStringContainsString('Tổng công nợ tính đến ngày 20/11/2026:</strong> 2.000 đ', $print);
+        self::assertStringContainsString('Công nợ dự kiến còn lại sau khi thanh toán:</strong> 800 đ', $print);
 
         $entries[] = array_replace($this->entry('CRM01', 'Chị Bình', 3), ['date' => '2026-11-20', 'type' => 'payment', 'amount' => 1100]);
         $paidSheets = $this->service($entries);
