@@ -20,9 +20,21 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withSchedule(function (Schedule $schedule): void {
+        $replicaRole = app(\App\Services\Backup\ReplicaControl::class)->role();
+        if ($replicaRole === 'pull') {
+            $schedule->command('backup-replica:run pull database')->everyThirtySeconds()->runInBackground();
+            $schedule->command('backup-replica:run pull full')->everyFiveMinutes()->runInBackground();
+            $schedule->command('backup-replica:run pull full --requested')->everyThirtySeconds()->runInBackground();
+            return;
+        }
         $schedule->command('products:apply-tax-rates')->everyMinute()->withoutOverlapping();
         $schedule->command('system-backup:run')->everyMinute()->withoutOverlapping(120)->runInBackground();
         $schedule->command('system-backup:run --monthly')->monthlyOn(1, '02:00')->withoutOverlapping(120)->runInBackground();
+        if ($replicaRole === 'publish') {
+            $schedule->command('backup-replica:run publish database')->everyMinute()->runInBackground();
+            $schedule->command('backup-replica:run publish full')->dailyAt('02:30')->runInBackground();
+            $schedule->command('backup-replica:run publish full --requested')->everyThirtySeconds()->runInBackground();
+        }
         $schedule->command('orders:auto-cancel-overdue')->dailyAt('00:05');
         $schedule->command('inventory:reconcile-reservations')->dailyAt('00:10');
         $schedule->command('order-drafts:process-automation')->dailyAt('00:13');

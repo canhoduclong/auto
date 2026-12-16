@@ -24,6 +24,7 @@ class OrderItem extends Model
         'is_priced_by_kg',
         'total_weight',
         'packed_quantity',
+        'package_count',
         'actual_weight',
         'delivered_weight',
         'packed_weight',
@@ -32,6 +33,7 @@ class OrderItem extends Model
     ];
 
     protected $casts = [
+        'package_count' => 'integer',
         'company_price_at_order' => 'decimal:2',
         'actual_weight'  => 'decimal:3',
         'delivered_weight' => 'decimal:3',

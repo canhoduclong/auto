@@ -653,11 +653,20 @@
                                         @csrf
                                         <input type="hidden" name="packing_details" value="1">
                                         <div class="row g-2 align-items-end">
-                                            <div class="col-md-3">
-                                                <label class="form-label small mb-1">Số bọc</label>
-                                                <input type="number" name="package_count" class="form-control form-control-sm"
-                                                       min="1" max="10000" step="1" inputmode="numeric"
-                                                       value="{{ $order->package_count }}" placeholder="VD: 3">
+                                            <div class="col-12">
+                                                <div class="row g-2">
+                                                    @foreach($order->items as $packingItem)
+                                                        <div class="col-sm-6 col-lg-4">
+                                                            <label class="form-label small mb-1" for="package-count-{{ $packingItem->id }}">
+                                                                {{ $packingItem->variant?->sku ?? $packingItem->product?->name ?? $packingItem->imported_name ?? 'Dòng '.$loop->iteration }} · Số bọc
+                                                            </label>
+                                                            <input id="package-count-{{ $packingItem->id }}" type="number"
+                                                                   name="item_package_counts[{{ $packingItem->id }}]" class="form-control form-control-sm"
+                                                                   min="1" max="10000" step="1" inputmode="numeric"
+                                                                   value="{{ $packingItem->package_count ?? ($loop->count === 1 ? $order->package_count : null) }}">
+                                                        </div>
+                                                    @endforeach
+                                                </div>
                                             </div>
                                             <div class="col-md-7">
                                                 <label class="form-label small mb-1">Quy cách bọc</label>
@@ -668,7 +677,10 @@
                                                 <button class="btn btn-sm {{ $order->package_count || $order->packing_specification ? 'btn-secondary' : 'wh-warning-action-btn' }} js-logistics-submit-btn" type="submit">Lưu</button>
                                             </div>
                                         </div>
-                                        <div class="small text-muted mt-1">Nhập số bọc; nếu chưa xác định số bọc thì bắt buộc ghi quy cách bọc để thể hiện đúng trên phiếu xuất kho.</div>
+                                        @if($order->items->count() > 1 && $order->package_count && !$order->items->contains(fn ($item) => $item->package_count !== null))
+                                            <div class="small text-muted mt-1">Số bọc chung đã lưu {{ number_format($order->package_count, 0, ',', '.') }}. Nhập số thực đóng theo từng mã để thay thế.</div>
+                                        @endif
+                                        <div class="small text-muted mt-1">Nhập số bọc đã đóng cho từng mã hàng. Các dòng chưa nhập sẽ để trống trên phiếu giao hàng.</div>
                                     </form>
                                 </div>
                             @elseif($isPackedReadonly)
@@ -676,6 +688,11 @@
                                     <div class="wh-logistics-title">Đóng gói</div>
                                     <div class="small">
                                         <strong>Số bọc:</strong> {{ $order->package_count ? number_format($order->package_count).' bọc' : 'Chưa cập nhật' }}
+                                        @foreach($order->items as $packingItem)
+                                            @if($packingItem->package_count !== null)
+                                                <span class="d-block mt-1">{{ $packingItem->variant?->sku ?? $packingItem->product?->name ?? $packingItem->imported_name ?? 'Dòng '.$loop->iteration }} · {{ number_format($packingItem->package_count, 0, ',', '.') }} bọc</span>
+                                            @endif
+                                        @endforeach
                                         @if($order->packing_specification)
                                             <span class="d-block mt-1"><strong>Quy cách:</strong> {{ $order->packing_specification }}</span>
                                         @endif

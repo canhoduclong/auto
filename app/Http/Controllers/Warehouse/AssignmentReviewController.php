@@ -186,7 +186,7 @@ class AssignmentReviewController extends Controller
     private function printableOrders(array $orderIds, string $date): Collection
     {
         return Order::query()
-            ->with(['customer', 'shipper:id,name,phone', 'user:id,name', 'warehouse:id,name', 'items.product', 'items.variant.product'])
+            ->with(['customer', 'shipper:id,name,phone', 'user:id,name', 'warehouse:id,name,short_name', 'items.product', 'items.variant.product'])
             ->where(function ($query) use ($orderIds, $date) {
                 $query->where(function ($dateQuery) use ($date): void {
                     $dateQuery->whereDate('created_at', $date)

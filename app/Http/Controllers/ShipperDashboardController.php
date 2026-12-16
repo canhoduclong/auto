@@ -2890,7 +2890,7 @@ class ShipperDashboardController extends Controller
         abort_if($requestedIds->diff($publishedIds)->isNotEmpty(), 422, 'Có phiếu không thuộc lộ trình đã phát hành của ngày đã chọn.');
 
         $ordersById = Order::query()
-            ->with(['customer', 'shipper:id,name,phone', 'user:id,name', 'warehouse:id,name', 'items.product', 'items.variant.product'])
+            ->with(['customer', 'shipper:id,name,phone', 'user:id,name', 'warehouse:id,name,short_name', 'items.product', 'items.variant.product'])
             ->whereIn('id', $requestedIds)
             ->get()
             ->keyBy('id');

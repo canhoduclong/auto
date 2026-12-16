@@ -11,6 +11,7 @@
             <tr>
                 <th>ID</th>
                 <th>Name</th>
+                <th>Tên viết tắt</th>
                 <th>Address</th>
                 <th>Phone</th>
                 <th>Status</th>
@@ -24,6 +25,7 @@
             <tr>
                 <td>{{ $warehouse->id }}</td>
                 <td>{{ $warehouse->name }}</td>
+                <td>{{ $warehouse->short_name ?: '—' }}</td>
                 <td>{{ $warehouse->address }}</td>
                 <td>{{ $warehouse->phone }}</td>
                 <td>

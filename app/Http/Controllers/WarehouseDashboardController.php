@@ -4045,7 +4045,9 @@ class WarehouseDashboardController extends Controller
 
         if ($request->boolean('packing_details')) {
             $rules['package_count'] = ['nullable', 'integer', 'min:1', 'max:10000'];
-            $rules['packing_specification'] = ['nullable', 'string', 'max:500', 'required_without:package_count'];
+            $rules['item_package_counts'] = ['sometimes', 'required', 'array'];
+            $rules['item_package_counts.*'] = ['nullable', 'integer', 'min:1', 'max:10000'];
+            $rules['packing_specification'] = ['nullable', 'string', 'max:500'];
         }
 
         $validated = $request->validate($rules);
@@ -4053,21 +4055,62 @@ class WarehouseDashboardController extends Controller
         $packingDetailsUpdated = $request->boolean('packing_details');
 
         if ($packingDetailsUpdated) {
-            $order->update([
-                'package_count' => filled($validated['package_count'] ?? null) ? (int) $validated['package_count'] : null,
-                'packing_specification' => trim((string) ($validated['packing_specification'] ?? '')) ?: null,
-            ]);
+            $order = DB::transaction(function () use ($order, $validated) {
+                $lockedOrder = Order::query()->lockForUpdate()->findOrFail($order->id);
+                $this->authorizePackingOrderAccess($lockedOrder);
+                if (!in_array($lockedOrder->status, self::EDITABLE_LOGISTICS_STATUSES, true)
+                    || !$this->canProcessOrderOnCurrentRun($lockedOrder)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'packing_details' => 'Đơn đã thay đổi trạng thái hoặc hết hạn đóng hàng. Vui lòng tải lại trang.',
+                    ]);
+                }
 
-            OrderHistory::create([
-                'order_id' => $order->id,
-                'action' => 'warehouse_update_packing_details',
-                'user_id' => Auth::id(),
-                'role' => $this->packingActorRole(),
-                'status_before' => $order->status,
-                'status_after' => $order->status,
-                'note' => 'Cập nhật đóng gói: '.($order->package_count ? $order->package_count.' bọc' : 'chưa xác định số bọc')
-                    .($order->packing_specification ? ' · Quy cách: '.$order->packing_specification : ''),
-            ]);
+                $items = $lockedOrder->items()->lockForUpdate()->get()->keyBy('id');
+                $counts = $validated['item_package_counts'] ?? null;
+                $specification = trim((string) ($validated['packing_specification'] ?? '')) ?: null;
+
+                if ($counts !== null) {
+                    if (array_diff_key($items->all(), $counts) || array_diff_key($counts, $items->all())) {
+                        throw \Illuminate\Validation\ValidationException::withMessages([
+                            'item_package_counts' => 'Danh sách mã hàng đã thay đổi. Vui lòng tải lại đơn để nhập lại số bọc.',
+                        ]);
+                    }
+                    $total = array_sum($counts) ?: null;
+                    if ($total === null && $items->count() > 1 && !$items->contains(fn ($item) => $item->package_count !== null)) {
+                        $total = $lockedOrder->package_count;
+                    }
+                } else {
+                    $total = $items->sum('package_count') ?: ($validated['package_count'] ?? null);
+                }
+
+                if ($total === null && $specification === null) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'packing_specification' => 'Nhập số bọc cho ít nhất một mã hàng hoặc ghi quy cách bọc.',
+                    ]);
+                }
+                if ($counts !== null) {
+                    foreach ($items as $id => $item) {
+                        $item->package_count = $counts[$id];
+                        if ($item->isDirty('package_count')) {
+                            $item->save();
+                        }
+                    }
+                }
+                $lockedOrder->update(['package_count' => $total, 'packing_specification' => $specification]);
+
+                OrderHistory::create([
+                    'order_id' => $lockedOrder->id,
+                    'action' => 'warehouse_update_packing_details',
+                    'user_id' => Auth::id(),
+                    'role' => $this->packingActorRole(),
+                    'status_before' => $lockedOrder->status,
+                    'status_after' => $lockedOrder->status,
+                    'note' => 'Cập nhật đóng gói: '.($total ? $total.' bọc' : 'chưa xác định số bọc')
+                        .($specification ? ' · Quy cách: '.$specification : ''),
+                ]);
+
+                return $lockedOrder;
+            });
 
             $message = 'Đã lưu số bọc/quy cách bọc cho đơn #'.$order->code;
             if ($expectsJson) {

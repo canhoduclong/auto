@@ -1187,6 +1187,12 @@ Route::middleware(['auth', 'assigned'])->group(function () {
         Route::get('settings', [SettingController::class, 'index'])->name('settings.index');
         Route::get('settings/environment', [\App\Http\Controllers\Admin\EnvironmentEditorController::class, 'edit'])->middleware('role:admin')->name('environment.edit');
         Route::put('settings/environment', [\App\Http\Controllers\Admin\EnvironmentEditorController::class, 'update'])->middleware(['role:admin','throttle:10,1'])->name('environment.update');
+        Route::prefix('backups/replica')->name('backups.replica.')->middleware('role:admin')
+            ->controller(\App\Http\Controllers\Admin\BackupReplicaController::class)->group(function () {
+                Route::get('/', 'index')->name('index');
+                Route::post('/toggle', 'toggle')->name('toggle');
+                Route::post('/run', 'run')->middleware('throttle:6,1')->name('run');
+            });
         Route::get('backups/encryption-key', [\App\Http\Controllers\Admin\SystemBackupController::class, 'key'])->middleware('role:admin')->name('backups.key');
         Route::post('backups', [\App\Http\Controllers\Admin\SystemBackupController::class, 'store'])->middleware(['role:admin','throttle:6,1'])->name('backups.store');
         Route::post('backups/configuration', [\App\Http\Controllers\Admin\BackupConfigurationController::class, 'save'])->middleware('role:admin')->name('backups.configuration');

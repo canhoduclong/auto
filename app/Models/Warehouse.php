@@ -11,6 +11,7 @@ class Warehouse extends Model
 
     protected $fillable = [
         'name',
+        'short_name',
         'address',
         'phone',
         'status',

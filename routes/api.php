@@ -9,6 +9,13 @@ use App\Http\Controllers\Api\Mobile\SaleApiController;
 use App\Http\Controllers\Api\Mobile\WarehouseApiController;
 use Illuminate\Support\Facades\Route;
 
+Route::prefix('backup-replica')->middleware('throttle:120,1')
+    ->controller(\App\Http\Controllers\Api\BackupReplicaController::class)->group(function () {
+        Route::get('/{kind}/latest', 'latest')->whereIn('kind', ['database', 'full']);
+        Route::get('/{kind}/{id}', 'download')->whereIn('kind', ['database', 'full'])
+            ->where('id', \App\Services\Backup\BackupReplica::ID_PATTERN);
+    });
+
 Route::prefix('company-assets/assistant')->name('asset-assistant.')->controller(\App\Http\Controllers\CompanyAssetAssistantController::class)->group(function () {
     Route::get('/openapi.json', 'schema')->middleware('throttle:30,1')->name('schema');
     Route::middleware(['throttle:60,1', \App\Http\Middleware\AuthenticateAssetAssistant::class])->group(function () {

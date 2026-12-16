@@ -564,6 +564,7 @@
 <li class="nav-item"><a href="{{ route('admin.login-notice.edit') }}" class="nav-link{{ request()->routeIs('admin.login-notice.*') ? ' active' : '' }}"><i class="ph-megaphone"></i><span>Thông báo đăng nhập</span></a></li>
 <li class="nav-item"><a href="{{ route('admin.environment.edit') }}" class="nav-link{{ request()->routeIs('admin.environment.*') ? ' active' : '' }}"><i class="ph-file-code"></i><span>Cấu hình .env</span></a></li>
 <li class="nav-item"><a href="{{ route('admin.backups.index') }}" class="nav-link{{ request()->routeIs('admin.backups.index') ? ' active' : '' }}"><i class="ph-cloud-arrow-up"></i><span>Sao lưu</span></a></li>
+<li class="nav-item"><a href="{{ route('admin.backups.replica.index') }}" class="nav-link{{ request()->routeIs('admin.backups.replica.*') ? ' active' : '' }}"><i class="ph-arrows-clockwise"></i><span>Đồng bộ sao lưu</span></a></li>
 <li class="nav-item"><a href="{{ route('admin.backups.restore') }}" class="nav-link{{ request()->routeIs('admin.backups.restore') ? ' active' : '' }}"><i class="ph-cloud-arrow-down"></i><span>Phục hồi</span></a></li>
 @endif
 <li class="nav-item">

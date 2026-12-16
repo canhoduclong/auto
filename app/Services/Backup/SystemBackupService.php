@@ -71,7 +71,7 @@ class SystemBackupService
         } finally { flock($lock,LOCK_UN); fclose($lock); }
     }
 
-    public function build(SystemBackup $backup, string $work, BackupArchive $archive): void
+    public function build(SystemBackup $backup, string $work, BackupArchive $archive, ?array $directories = null, ?\Closure $shouldArchive = null): void
     {
         $connection=config('database.default'); $config=config('database.connections.'.$connection);
         if (($config['driver']??null)!=='mysql') throw new RuntimeException('Sao lưu hiện hỗ trợ MySQL/MariaDB.');
@@ -82,10 +82,13 @@ class SystemBackupService
         $cnf="[client]\nuser=".$quote($config['username'])."\npassword=".$quote($config['password'])."\nhost=".$quote($config['host'])."\nport=".(int)($config['port']??3306)."\n";
         if (!empty($config['unix_socket'])) $cnf.='socket='.$quote($config['unix_socket'])."\n";
         file_put_contents($work.'/mysql.cnf',$cnf); chmod($work.'/mysql.cnf',0600);
-        $process=new Process([config('system_backup.dump_binary'),'--defaults-extra-file='.$work.'/mysql.cnf','--single-transaction','--quick','--hex-blob','--no-tablespaces','--skip-lock-tables','--default-character-set=utf8mb4','--result-file='.$work.'/database.sql',$config['database']]);
+        $process=new Process([config('system_backup.dump_binary'),'--defaults-extra-file='.$work.'/mysql.cnf','--single-transaction','--quick','--hex-blob','--skip-dump-date','--no-tablespaces','--skip-lock-tables','--default-character-set=utf8mb4','--result-file='.$work.'/database.sql',$config['database']]);
         $process->setTimeout(3600); $process->run(); @unlink($work.'/mysql.cnf');
         if (!$process->isSuccessful()) throw new RuntimeException('Không xuất được cơ sở dữ liệu. Kiểm tra mysqldump và quyền SELECT/SHOW VIEW/TRIGGER của tài khoản DB.');
         chmod($work.'/database.sql',0600);
+        if ($shouldArchive && !$shouldArchive($work.'/database.sql')) {
+            return;
+        }
         $manifest=['format_version'=>1,'code'=>$backup->code,'database_snapshot_started_at'=>$backup->started_at->toIso8601String(),'database_dump_finished_at'=>now()->toIso8601String(),'database_engine'=>'mysql','php_version'=>PHP_VERSION,'laravel_version'=>app()->version(),'tables'=>array_map(fn($table)=>array_values((array)$table)[0],DB::select('SHOW TABLES')),'files'=>[], 'note'=>'SQL chứa cấu trúc và toàn bộ bảng. Tài liệu được kiểm tra khi đóng gói; tránh xóa/sửa tài liệu và chạy migration trong lúc sao lưu.'];
         $zip=new ZipArchive;
         if ($zip->open($work.'/backup.zip',ZipArchive::CREATE|ZipArchive::OVERWRITE)!==true) throw new RuntimeException('Không tạo được gói sao lưu.');
@@ -98,7 +101,7 @@ class SystemBackupService
             $add($work.'/database.sql','database.sql');
             if (is_file(base_path('composer.lock'))) $add(base_path('composer.lock'),'composer.lock');
             $backup->update(['stage'=>'Đóng gói tài liệu và mã kiểm tra']);
-            foreach(config('system_backup.directories') as $directory) {
+            foreach(($directories ?? config('system_backup.directories')) as $directory) {
                 $base=base_path($directory);
                 if (!is_dir($base)) continue;
                 foreach(new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($base,\FilesystemIterator::SKIP_DOTS)) as $file) {

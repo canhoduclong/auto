@@ -12,6 +12,7 @@ class WarehouseOrderAdjustmentService
     {
         $order->loadMissing('items');
         $itemsById = $order->items->keyBy('id');
+        $hasItemPackageCounts = $order->items->contains(fn ($item) => $item->package_count !== null);
         $variantsById = ProductVariant::query()
             ->with('product')
             ->whereIn('id', $changes->pluck('product_variant_id')->filter()->unique()->all())
@@ -38,6 +39,9 @@ class WarehouseOrderAdjustmentService
                 $unitWeight = (float) ($existingItem->unit_weight ?? 1);
                 $isPricedByKg = (bool) ($existingItem->is_priced_by_kg ?? true);
                 $factor = $isPricedByKg ? max(0.01, $unitWeight) : 1;
+                if ((int) $existingItem->quantity !== $newQty && $existingItem->package_count !== null) {
+                    $existingItem->package_count = null;
+                }
                 $existingItem->update([
                     'quantity' => $newQty,
                     'total_weight' => round($newQty * $unitWeight, 3),
@@ -70,7 +74,11 @@ class WarehouseOrderAdjustmentService
             ]);
         }
 
-        $this->recalculateTotals($order->fresh('items'));
+        $updatedOrder = $order->fresh('items');
+        if ($hasItemPackageCounts) {
+            $updatedOrder->package_count = $updatedOrder->items->sum('package_count') ?: null;
+        }
+        $this->recalculateTotals($updatedOrder);
     }
 
     private function recalculateTotals(Order $order): void

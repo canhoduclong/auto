@@ -82,7 +82,7 @@
     $oldDebtAmount = $oldDebtCollections[$order->id]['amount'] ?? 0;
     $printSummary = app(\App\Services\WarehousePackedOrderService::class)->deliveryNoteSummary($order, $oldDebtAmount);
     $vatAmount = $printSummary['vat_amount'];
-    $packageCount = $printSummary['package_count'] > 0 ? number_format($printSummary['package_count'], 0, ',', '.') : '—';
+    $hasItemPackageCounts = $order->items->contains(fn ($item) => $item->package_count !== null);
     $totalWeight = $order->items->sum(fn ($item) => $item->effective_priced_by_kg ? (float) ($item->actual_weight ?? $item->packed_weight ?? $item->total_weight ?? 0) : 0);
     $hasDeliveryNote = filled($order->delivery_time_note);
     $lastContactRow = ($hideOrderNote ?? false) && !$hasDeliveryNote;
@@ -112,7 +112,10 @@
                 <h1>{{ $printTitle ?? 'PHIẾU GIAO HÀNG' }}</h1>
                 <div class="subtitle">Số chứng từ: <strong>PXK-{{ $order->code ?: $order->id }}</strong></div>
             </div>
-            <div class="company-meta right">Ngày phiếu: <strong>{{ date('d/m/Y', strtotime($selectedDate)) }}</strong></div>
+            <div class="company-meta right">
+                @if(filled($order->warehouse?->short_name))<strong>{{ $order->warehouse->short_name }}</strong>, @endif
+                Ngày phiếu: <strong>{{ date('d/m/Y', strtotime($selectedDate)) }}</strong>
+            </div>
         </header>
     @endif
     <div class="print-notice">
@@ -140,10 +143,11 @@
     </div>
     <div class="delivery-print-details">
     <table class="items">
-        <thead><tr><th style="width:5%">STT</th><th style="width:10%">Mã hàng</th><th style="width:23%">Tên sản phẩm</th><th style="width:6%">ĐVT</th><th style="width:8%">Số lượng</th><th style="width:5%" title="Tổng số bọc đóng tại kho">Bọc</th><th style="width:12%">Khối lượng giao</th><th style="width:10%">Thực giao</th><th style="width:9%">Đơn giá</th><th style="width:12%">Thành tiền</th></tr></thead>
+        <thead><tr><th style="width:5%">STT</th><th style="width:10%">Mã hàng</th><th style="width:23%">Tên sản phẩm</th><th style="width:6%">ĐVT</th><th style="width:8%">Số lượng</th><th style="width:5%" title="Số bọc của từng dòng hàng">Bọc</th><th style="width:12%">Khối lượng giao</th><th style="width:10%">Thực giao</th><th style="width:9%">Đơn giá</th><th style="width:12%">Thành tiền</th></tr></thead>
         <tbody>
         @forelse($order->items as $item)
             @php
+                $itemPackageCount = $item->package_count ?? ($loop->count === 1 ? $order->package_count : null);
                 $product = $item->variant?->product ?: $item->product;
                 $unit = $product?->unit_label ?? 'Cái';
                 $weight = $item->effective_priced_by_kg ? ($item->actual_weight ?? $item->packed_weight ?? $item->total_weight) : null;
@@ -155,9 +159,7 @@
                 <td><strong>{{ $product?->name ?? $item->imported_name ?? '—' }}</strong>@if(filled($item->variant?->name)) - {{ $item->variant->name }}@endif</td>
                 <td class="center">{{ $unit }}</td>
                 <td class="center">{{ number_format((float) ($item->packed_quantity ?? $item->quantity), 0, ',', '.') }}</td>
-                @if($loop->first)
-                    <td class="center" rowspan="{{ $loop->count }}">{{ $packageCount }}</td>
-                @endif
+                <td class="center">{{ $itemPackageCount !== null ? number_format($itemPackageCount, 0, ',', '.') : '—' }}</td>
                 <td class="center">{{ $weight !== null ? format_kg((float) $weight) : '—' }}</td>
                 <td></td>
                 <td class="center">{{ number_format((float) $item->price, 0, ',', '.') }}đ</td>
@@ -174,6 +176,9 @@
         @endif
     <table class="totals">
         <tr><td>Tổng số lượng</td><td>{{ number_format((float) $totalQuantity, 0, ',', '.') }}</td></tr>
+        @if($hasItemPackageCounts || ($order->items->count() > 1 && $order->package_count > 0))
+            <tr><td>{{ $hasItemPackageCounts ? 'Tổng số bọc đã ghi' : 'Số bọc chung của đơn' }}</td><td>{{ number_format($hasItemPackageCounts ? $order->items->sum('package_count') : $order->package_count, 0, ',', '.') }}</td></tr>
+        @endif
         <tr><td>Khối lượng thực tế</td><td>{{ $totalWeight > 0 ? format_kg($totalWeight) : '—' }}</td></tr>
         <tr><td>Tiền hàng</td><td>{{ number_format((float) $printSummary['items_subtotal'], 0, ',', '.') }}đ</td></tr>
         @if((float) $printSummary['extra_discount_total'] != 0)

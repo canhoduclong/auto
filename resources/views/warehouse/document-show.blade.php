@@ -398,7 +398,10 @@
                 <div class="print-title">PHIẾU GIAO HÀNG</div>
                 <div class="print-subtitle">Số chứng từ: <strong>{{ $document->document_number ?? '#'.$document->id }}</strong></div>
             </div>
-            <div class="print-company-info">Ngày phiếu: <strong>{{ $document->document_date->format('d/m/Y') }}</strong></div>
+            <div class="print-company-info">
+                @if(filled($document->warehouse?->short_name))<strong>{{ $document->warehouse->short_name }}</strong>, @endif
+                Ngày phiếu: <strong>{{ $document->document_date->format('d/m/Y') }}</strong>
+            </div>
         </header>
     @endif
 

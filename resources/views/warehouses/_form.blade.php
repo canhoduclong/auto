@@ -2,6 +2,14 @@
     <label for="name" class="form-label">Name</label>
     <input type="text" class="form-control" id="name" name="name" value="{{ old('name', $warehouse->name ?? '') }}" required>
 </div>
+<div class="mb-3">
+    <label for="short_name" class="form-label">Tên viết tắt</label>
+    <input type="text" @class(['form-control', 'is-invalid' => $errors->has('short_name')]) id="short_name"
+           name="short_name" maxlength="20" value="{{ old('short_name', $warehouse->short_name ?? '') }}"
+           placeholder="CL" aria-describedby="short-name-help">
+    @error('short_name')<div class="invalid-feedback">{{ $message }}</div>@enderror
+    <div id="short-name-help" class="form-text">Hiển thị trước ngày phiếu trên mẫu giao hàng không có nhận diện công ty.</div>
+</div>
 <div class="card border-primary-subtle mb-3">
     <div class="card-body d-flex align-items-start gap-3">
         <div class="fs-3 text-primary"><i class="bi bi-arrows-expand"></i></div>

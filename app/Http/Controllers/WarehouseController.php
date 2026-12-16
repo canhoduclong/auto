@@ -29,15 +29,16 @@ class WarehouseController extends Controller
      */
     public function store(Request $request)
     {
-        $request->validate([
+        $data = $request->validate([
             'name' => 'required|string|max:255',
+            'short_name' => 'nullable|string|max:20',
             'address' => 'nullable|string',
             'phone' => 'nullable|string|max:255',
             'status' => 'required|boolean',
             'expand_packing_size_bounds' => 'required|boolean',
         ]);
 
-        Warehouse::create($request->only(['name', 'address', 'phone', 'status', 'expand_packing_size_bounds']));
+        Warehouse::create($data);
 
         return redirect()->route('warehouses.index')
             ->with('success', 'Warehouse created successfully.');
@@ -64,15 +65,16 @@ class WarehouseController extends Controller
      */
     public function update(Request $request, Warehouse $warehouse)
     {
-        $request->validate([
+        $data = $request->validate([
             'name' => 'required|string|max:255',
+            'short_name' => 'nullable|string|max:20',
             'address' => 'nullable|string',
             'phone' => 'nullable|string|max:255',
             'status' => 'required|boolean',
             'expand_packing_size_bounds' => 'required|boolean',
         ]);
 
-        $warehouse->update($request->only(['name', 'address', 'phone', 'status', 'expand_packing_size_bounds']));
+        $warehouse->update($data);
 
         return redirect()->route('warehouses.index')
             ->with('success', 'Warehouse updated successfully.');
