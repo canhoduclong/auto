@@ -47,7 +47,7 @@
                     @if($phone)<div><dt>Số điện thoại</dt><dd>{{ $phone }}</dd></div>@endif
                 </dl>
             @endif
-            @if(!$receipt && !($row['by_purchase_days'] ?? !empty($row['purchase_days'])))
+            @if(!$receipt && empty($row['amount_only']) && !($row['by_purchase_days'] ?? !empty($row['purchase_days'])))
                 <p>Chốt công nợ đến {{ \Carbon\Carbon::parse($row['through'])->format('d/m/Y') }}</p>
             @endif
             @if(!$paymentConfirmation && ($summary || $visibleAmount($row['new_amount'])))
@@ -66,7 +66,7 @@
                             @endif
                         @empty
                             @if($visibleAmount($row['new_amount']))
-                                <tr><td>Công nợ đưa vào phiếu</td><td>{{ $money($receipt ? $row['new_amount'] : $printedAmount) }}</td></tr>
+                                <tr><td>{{ empty($row['amount_only']) ? 'Công nợ đưa vào phiếu' : 'Thu công nợ' }}</td><td>{{ $money($receipt && empty($row['amount_only']) ? $row['new_amount'] : $printedAmount) }}</td></tr>
                             @endif
                         @endforelse
                     </tbody>

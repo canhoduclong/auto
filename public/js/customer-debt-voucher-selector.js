@@ -24,6 +24,24 @@ document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
     const fixedInput = fixedAmount?.querySelector('input');
     const voucherType = form?.elements.type;
     const debtSummary = form?.querySelector('[data-voucher-debt-summary]');
+    const amountOnlyOption = form?.querySelector('[data-voucher-amount-only-option]');
+    const amountOnlyInput = amountOnlyOption?.querySelector('input');
+    const usesAmountOnly = () => Boolean(amountOnlyInput?.checked && voucherType.value === 'payment-request');
+    function updateVoucherMode() {
+        const isRequest = voucherType.value === 'payment-request';
+        amountOnlyOption.hidden = amountOnlyInput.disabled = !isRequest;
+        const amountOnly = usesAmountOnly();
+        fixedInput.required = amountOnly;
+        form.querySelector('[data-voucher-purchase-selection]').hidden = amountOnly;
+        form.querySelector('[data-voucher-calculated-amount]').hidden = amountOnly;
+        form.querySelectorAll('[data-voucher-date-amount-help]').forEach(hint => { hint.hidden = amountOnly; });
+        form.querySelectorAll('[data-voucher-payment-field]').forEach(field => {
+            field.hidden = amountOnly;
+            field.querySelector('input, select').disabled = amountOnly;
+        });
+        render();
+    }
+
     function renderDebtAfterRequest() {
         if (!fixedInput || !debtSummary) return;
         const visible = voucherType.value === 'payment-request';
@@ -33,9 +51,10 @@ document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
         const amount = /^(?:\d{1,15}|\d{1,3}(?:\.\d{3}){1,4})$/.test(raw) ? Number(raw.replaceAll('.', '')) : 0;
         const total = Number(debtSummary.dataset.voucherDebtSummary);
         debtSummary.querySelector('[data-voucher-debt-after]').textContent =
-            amount > 0 && amount <= Number(amountInput.value) ? `${money.format(Math.max(0, total - amount))} đ` : '—';
+            amount > 0 && amount <= (usesAmountOnly() ? total : Number(amountInput.value)) ? `${money.format(Math.max(0, total - amount))} đ` : '—';
     }
-    voucherType?.addEventListener('change', renderDebtAfterRequest);
+    voucherType?.addEventListener('change', updateVoucherMode);
+    amountOnlyInput?.addEventListener('change', updateVoucherMode);
     fixedInput?.addEventListener('input', renderDebtAfterRequest);
     fixedInput?.addEventListener('blur', () => {
         const value = fixedInput.value.trim().replaceAll('.', '');
@@ -114,7 +133,7 @@ document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
             hidden.type = 'hidden';
             hidden.name = 'purchase_dates[]';
             hidden.value = date;
-            fields.append(hidden);
+            if (!usesAmountOnly()) fields.append(hidden);
 
             const row = document.createElement('li');
             row.textContent = `${label} · ${money.format(amount)} đ `;
@@ -132,8 +151,7 @@ document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
             list.append(row);
         }
         if (cutoff) {
-            cutoff.hidden = days.size > 0;
-            dateInput.disabled = days.size > 0;
+            cutoff.hidden = dateInput.disabled = usesAmountOnly() || days.size > 0;
         }
         amountInput.value = !cutoff || days.size ? total : cutoffAmounts.reduce(
             (sum, [date, amount]) => date <= dateInput.value ? sum + Number(amount) : sum, 0
@@ -146,7 +164,7 @@ document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
             button.textContent = selected ? 'Bỏ' : 'Thêm';
             button.setAttribute('aria-label', `${button.textContent} ngày ${formatDate(date)}`);
             button.setAttribute('aria-pressed', String(selected));
-            button.disabled = !selected && days.size >= 100;
+            button.disabled = usesAmountOnly() || (!selected && days.size >= 100);
         }
         workspace.querySelectorAll('[data-voucher-purchase-pagination] a').forEach(link => {
             link.href = purchaseUrl(link.href);
@@ -219,5 +237,6 @@ document.querySelectorAll('[data-voucher-workspace]').forEach(workspace => {
             loadPurchases(link.href);
         }
     });
-    render();
+    if (amountOnlyInput) updateVoucherMode();
+    else render();
 });

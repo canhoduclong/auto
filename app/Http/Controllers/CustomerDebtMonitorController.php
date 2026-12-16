@@ -531,20 +531,25 @@ class CustomerDebtMonitorController extends Controller
         if (is_string($fixedAmount) && preg_match('/^\d{1,3}(?:\.\d{3})+$/D', trim($fixedAmount))) {
             $request->merge(['fixed_amount' => str_replace('.', '', trim($fixedAmount))]);
         }
+        $amountOnly = !$request->filled('voucher_id') && $request->boolean('amount_only');
+        if ($amountOnly) {
+            $request->merge(['paid' => 0]);
+        }
         $data = $request->validate($this->detailCustomerRules() + [
             'voucher_id' => 'nullable|uuid',
             'type' => 'required_without:voucher_id|in:receipt,payment-request',
             'through' => [
-                Rule::excludeIf($request->filled('purchase_dates')),
-                Rule::requiredIf(! $request->filled('voucher_id') && ! $request->filled('purchase_dates')),
+                Rule::excludeIf($amountOnly || $request->filled('purchase_dates')),
+                Rule::requiredIf(! $amountOnly && ! $request->filled('voucher_id') && ! $request->filled('purchase_dates')),
                 'nullable', 'date_format:Y-m-d', 'before_or_equal:today',
             ],
             'number' => 'nullable|string|max:50',
+            'amount_only' => ['nullable', 'boolean', Rule::prohibitedIf($request->filled('voucher_id') || $request->input('type') !== 'payment-request')],
             'edit_purchase_days' => 'nullable|boolean',
-            'purchase_dates' => ['nullable', 'array', 'list', 'max:100', Rule::prohibitedIf($request->filled('voucher_id') && ! $request->boolean('edit_purchase_days'))],
+            'purchase_dates' => ['nullable', 'array', 'list', 'max:100', Rule::prohibitedIf($amountOnly || ($request->filled('voucher_id') && ! $request->boolean('edit_purchase_days')))],
             'purchase_dates.*' => 'required|date_format:Y-m-d|distinct',
             'fixed_amount' => [
-                'nullable', 'integer', 'min:1', 'max:999999999999999',
+                'nullable', 'integer', 'min:1', 'max:999999999999999', Rule::requiredIf($amountOnly),
                 Rule::prohibitedIf($request->filled('voucher_id') || $request->input('type') !== 'payment-request'),
             ],
             'repayment_amount' => 'nullable|integer|min:0|max:999999999999999',

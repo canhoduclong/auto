@@ -1442,6 +1442,49 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(350, $history->sum('repayment_amount'));
     }
 
+    public function test_amount_only_request_creates_both_prints_without_purchase_days_or_payment(): void
+    {
+        $this->collectionClock('2026-11-20 12:00:00');
+        $sheets = $this->service([
+            array_replace($this->entry('CRM01', 'Chị Bình'), ['date' => '2026-11-19', 'amount' => 27790700]),
+        ]);
+        $controller = new CustomerDebtMonitorController;
+        $vouchers = app(\App\Services\CustomerDebtVouchers::class);
+        $query = ['system_customer' => 1, 'debt_section' => 'vouchers'];
+        $register = fn () => $controller->index($this->request($query, 'accountant'), $sheets)->getData()['voucherRegister'];
+        $controller->saveVoucher($this->request($query + [
+            'revision' => $register()['revision'], 'type' => 'payment-request', 'amount_only' => '1',
+            'fixed_amount' => '15.000.000',
+        ], 'accountant'), $sheets, $vouchers);
+
+        $record = $register()['latest'];
+        self::assertTrue($record['amount_only']);
+        self::assertSame([], $record['purchase_days']);
+        self::assertSame(15000000, $record['remaining']);
+        self::assertSame(0, $record['paid']);
+        self::assertSame(27790700, $register()['purchaseTotals']['remaining']);
+        self::assertSame('PT-'.$record['number'], $record['collection_receipt_number']);
+
+        foreach (['customer-debt.vouchers.print', 'customer-debt.vouchers.print-receipt'] as $route) {
+            $request = $this->request($query, 'accountant');
+            $request->setRouteResolver(fn () => app('router')->getRoutes()->getByName($route));
+            $html = $controller->printVoucher($request, $record['id'], $sheets, $vouchers)->getContent();
+            self::assertStringContainsString('15.000.000 đ', $html);
+            self::assertStringNotContainsString('Mua hàng ngày', $html);
+            if ($route === 'customer-debt.vouchers.print') {
+                self::assertStringContainsString('12.790.700 đ', $html);
+            }
+        }
+        try {
+            $controller->saveVoucher($this->request($query + [
+                'revision' => $register()['revision'], 'voucher_id' => $record['id'], 'paid' => 15000000,
+            ], 'accountant'), $sheets, $vouchers);
+            self::fail('Expected proof to be required only when recording full payment.');
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            self::assertArrayHasKey('documents', $error->errors());
+        }
+    }
+
     public function test_payment_request_can_be_created_for_a_fixed_part_of_the_outstanding_debt(): void
     {
         $this->collectionClock('2026-11-20 12:00:00');

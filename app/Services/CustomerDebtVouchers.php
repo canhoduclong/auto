@@ -220,7 +220,9 @@ class CustomerDebtVouchers
                 }
                 $remainingPurchaseDays[$date] = max(0, $amount - $allocated);
             }
-            if (empty($row['purchase_days']) && !empty($row['through'])) {
+            if (!empty($row['amount_only'])) {
+                $remaining = $total - $row['paid'];
+            } elseif (empty($row['purchase_days']) && !empty($row['through'])) {
                 $cutoffDays = $currentDays->where('date', '<=', $row['through']);
                 if ($cutoffDays->isNotEmpty()) {
                     $remaining = min($total, $cutoffDays->where('remaining', '>', 0)->sum('remaining'));
@@ -231,7 +233,7 @@ class CustomerDebtVouchers
             $row['reviewed_amount'] = $reviewed;
             $row['remaining'] = $remaining;
             $row['remaining_purchase_days'] = $remainingPurchaseDays;
-            $row['daily_allocated'] = max(0, $total - $row['remaining'] - $reviewed);
+            $row['daily_allocated'] = empty($row['amount_only']) ? max(0, $total - $row['remaining'] - $reviewed) : 0;
             $row['status'] = $total === 0 ? 'settled'
                 : ($remaining === 0 ? ($reviewed > 0 ? 'reviewed' : 'paid') : ($remaining < $total ? 'partial' : 'unpaid'));
 
@@ -541,7 +543,7 @@ class CustomerDebtVouchers
                 $due = (int) $lines->sum('amount');
                 $paid = (int) $lines->sum('paid');
                 $previousVoucher = $rows->last(fn ($row) => isset($row['purchase_days'][$date])
-                    || (empty($row['purchase_days']) && $row['new_amount'] > 0 && $date <= $row['through']));
+                    || (empty($row['amount_only']) && empty($row['purchase_days']) && $row['new_amount'] > 0 && $date <= $row['through']));
 
                 return [
                     'date' => $date,
@@ -655,7 +657,8 @@ class CustomerDebtVouchers
         abort_if(isset($data['voucher_id']) && ! $existing, 404);
         $sequence = $existing['sequence'] ?? ((int) $stored->max('sequence') + 1);
         $dates = $data['purchase_dates'] ?? [];
-        $through = $existing['through'] ?? ($dates === [] ? $data['through'] : max($dates));
+        $amountOnly = (bool) ($existing['amount_only'] ?? ($data['amount_only'] ?? false));
+        $through = $existing['through'] ?? ($amountOnly ? today()->toDateString() : ($dates === [] ? $data['through'] : max($dates)));
 
         $type = $existing['type'] ?? $data['type'];
         $number = mb_strtoupper(trim($data['number'] ?? ''));
@@ -676,7 +679,9 @@ class CustomerDebtVouchers
             throw ValidationException::withMessages(['purchase_dates' => 'Phiếu cũ không có chi tiết ngày mua để sửa.']);
         }
 
-        if (!$existing || $editPurchaseDays) {
+        if ($amountOnly && !$existing) {
+            $allDays = $this->purchaseDays($customer, collect());
+        } elseif (!$existing || $editPurchaseDays) {
             $allDays = $this->purchaseDays($customer, collect());
             $available = $allDays->where('selectable', true);
             if (!$existing && $dates === []) {
@@ -695,7 +700,12 @@ class CustomerDebtVouchers
         }
         $fixedAmount = $existing['fixed_amount'] ?? ($data['fixed_amount'] ?? null);
         $fixedBaselines = $existing['fixed_amount_baselines'] ?? [];
-        if (!$existing && $fixedAmount !== null) {
+        if ($amountOnly && !$existing) {
+            $fixedAmount = (int) $fixedAmount;
+            if ($type !== 'payment-request' || $fixedAmount < 1 || $fixedAmount > $allDays->sum('remaining')) {
+                throw ValidationException::withMessages(['fixed_amount' => 'Nhập số tiền đề nghị lớn hơn 0 và không vượt tổng công nợ còn phải thu.']);
+            }
+        } elseif (!$existing && $fixedAmount !== null) {
             $fixedAmount = (int) $fixedAmount;
             if ($type !== 'payment-request' || $fixedAmount < 1 || $fixedAmount > array_sum($purchaseDays)) {
                 throw ValidationException::withMessages(['fixed_amount' => 'Số tiền đề nghị phải lớn hơn 0 và không vượt số còn phải thu của các ngày mua.']);
@@ -713,7 +723,7 @@ class CustomerDebtVouchers
             }
             $byPurchaseDays = true;
         }
-        $newAmount = !$existing || $byPurchaseDays ? array_sum($purchaseDays) : $existing['new_amount'];
+        $newAmount = $amountOnly ? $fixedAmount : (!$existing || $byPurchaseDays ? array_sum($purchaseDays) : $existing['new_amount']);
 
         $repaymentAmount = array_key_exists('repayment_amount', $data)
             ? (int) $data['repayment_amount']
@@ -729,6 +739,13 @@ class CustomerDebtVouchers
             'documents' => $existing['documents'] ?? [], 'created_at' => $existing['created_at'] ?? now()->toIso8601String(),
             'created_by' => $existing['created_by'] ?? $actor, 'updated_at' => now()->toIso8601String(), 'updated_by' => $actor,
         ];
+        if ($amountOnly) {
+            $voucher['amount_only'] = true;
+            if (!$existing) {
+                $voucher['paid'] = 0;
+                $voucher['method'] = null;
+            }
+        }
         if ($fixedAmount !== null) {
             $voucher['fixed_amount'] = $fixedAmount;
             $voucher['fixed_amount_baselines'] = $fixedBaselines;

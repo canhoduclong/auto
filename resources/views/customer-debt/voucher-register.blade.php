@@ -11,6 +11,8 @@
     $purchases = $voucherRegister['purchases'];
     $selectedPurchases = $voucherRegister['selectedPurchases'];
     $today = today()->toDateString();
+    $paymentRequest = !$editing && old('type', request('new_voucher', 'receipt')) === 'payment-request';
+    $amountOnly = $paymentRequest && (bool) old('amount_only');
 @endphp
 <section class="debt-cycle-card mb-3" id="debt-vouchers" aria-labelledby="debt-vouchers-title">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
@@ -94,7 +96,19 @@
             <input type="hidden" name="revision" value="{{ $voucherRegister['revision'] }}">
             @if($editing)
                 <input type="hidden" name="voucher_id" value="{{ $editing['id'] }}">
-                <p class="small mb-0">{{ $types[$editing['type']] }} @unless($editPurchases) · Chốt đến {{ \Carbon\Carbon::parse($editing['through'])->format('d/m/Y') }} @endunless</p>
+                <p class="small mb-0">{{ $types[$editing['type']] }}
+                    @if(!empty($editing['amount_only']))
+                        · Theo số tiền
+                    @elseif(!$editPurchases)
+                        · Chốt đến {{ \Carbon\Carbon::parse($editing['through'])->format('d/m/Y') }}
+                    @endif
+                </p>
+                @if(!empty($editing['amount_only']))
+                    <div class="col-12 d-flex flex-wrap gap-2">
+                        <a class="btn btn-sm btn-outline-primary" target="_blank" rel="noopener" href="{{ route('customer-debt.vouchers.print', $voucherUrl($editing)) }}">In đề nghị</a>
+                        <a class="btn btn-sm btn-outline-primary" target="_blank" rel="noopener" href="{{ route('customer-debt.vouchers.print-receipt', $voucherUrl($editing)) }}">In phiếu thu</a>
+                    </div>
+                @endif
             @else
                 <label class="col-sm-6">
                     <span class="form-label">Loại phiếu</span>
@@ -104,12 +118,19 @@
                         @endforeach
                     </select>
                 </label>
-                <label class="col-sm-6" data-voucher-cutoff @if($selectedPurchases->isNotEmpty()) hidden @endif>
+                <label class="col-sm-6" data-voucher-cutoff @if($amountOnly || $selectedPurchases->isNotEmpty()) hidden @endif>
                     <span class="form-label">Chốt công nợ đến ngày</span>
-                    <input name="through" type="date" class="form-control" value="{{ old('through', $today) }}" max="{{ $today }}" required @disabled($selectedPurchases->isNotEmpty())>
+                    <input name="through" type="date" class="form-control" value="{{ old('through', $today) }}" max="{{ $today }}" required @disabled($amountOnly || $selectedPurchases->isNotEmpty())>
                 </label>
+                <div class="col-12" data-voucher-amount-only-option @unless($paymentRequest) hidden @endunless>
+                    <label class="form-check-label">
+                        <input class="form-check-input me-1" type="checkbox" name="amount_only" value="1" @checked($amountOnly) @disabled(!$paymentRequest)>
+                        Lập đề nghị và phiếu thu theo số tiền, không gắn đơn mua
+                    </label>
+                    <div class="form-text">Sau khi lưu, bạn có thể in cả hai phiếu. Xác nhận tiền thu khi khách đã thanh toán.</div>
+                </div>
             @endif
-            <div class="col-12">
+            <div class="col-12" data-voucher-purchase-selection @if($amountOnly) hidden @endif>
                 @if($selectPurchases)
                     @if($editPurchases)
                         <input type="hidden" name="edit_purchase_days" value="1">
@@ -125,19 +146,18 @@
                 <span class="form-label">Số phiếu</span>
                 <input name="number" class="form-control" maxlength="50" value="{{ old('number', $editing['number'] ?? '') }}" placeholder="Tự cấp nếu để trống">
             </label>
-            <label class="col-sm-6">
+            <label class="col-sm-6" data-voucher-calculated-amount @if($amountOnly) hidden @endif>
                 <span class="form-label">{{ isset($editing['fixed_amount']) ? 'Số tiền đề nghị (đ)' : 'Phải thu theo ngày mua đã chọn (đ)' }}</span>
                 <input type="number" class="form-control" value="{{ $editing['new_amount'] ?? '' }}" readonly data-voucher-amount>
             </label>
             @if(!$editing)
-                @php($paymentRequest = old('type', request('new_voucher', 'receipt')) === 'payment-request')
                 @php($oldFixedAmount = old('fixed_amount'))
                 <label class="col-sm-6" data-voucher-fixed-amount @unless($paymentRequest) hidden @endunless>
                     <span class="form-label">Số tiền đề nghị (đ)</span>
                     <input name="fixed_amount" type="text" inputmode="numeric" class="form-control" maxlength="19"
                            value="{{ is_numeric($oldFixedAmount) ? number_format((int) $oldFixedAmount, 0, ',', '.') : (is_string($oldFixedAmount) ? $oldFixedAmount : '') }}"
-                           placeholder="Để trống để lấy toàn bộ số phải thu" @disabled(!$paymentRequest)>
-                    <span class="form-text">Hệ thống phân bổ số tiền từ ngày mua cũ nhất trong phạm vi đã chọn.</span>
+                           placeholder="Để trống để lấy toàn bộ số phải thu" @disabled(!$paymentRequest) @required($amountOnly)>
+                    <span class="form-text" data-voucher-date-amount-help @if($amountOnly) hidden @endif>Hệ thống phân bổ số tiền từ ngày mua cũ nhất trong phạm vi đã chọn.</span>
                     @error('fixed_amount')<span class="text-danger small d-block">{{ $message }}</span>@enderror
                 </label>
             @endif
@@ -157,29 +177,29 @@
                 </div>
             @endif
             @if($voucherRegister['repaymentPlan'] || !empty($editing['repayment_amount']))
-                <label class="col-sm-6">
+                <label class="col-sm-6" data-voucher-payment-field @if($amountOnly) hidden @endif>
                     <span class="form-label">Thu công nợ:</span>
                     <input name="repayment_amount" type="number" min="0" max="999999999999999" step="1" class="form-control"
-                        value="{{ old('repayment_amount', $editing ? ($editing['repayment_amount'] ?? 0) : ($voucherRegister['repaymentPlan']['amount'] ?? 0)) }}">
+                        value="{{ old('repayment_amount', $editing ? ($editing['repayment_amount'] ?? 0) : ($voucherRegister['repaymentPlan']['amount'] ?? 0)) }}" @disabled($amountOnly)>
                     <span class="small text-muted">Số tiền thu theo phương án, nằm trong số phải thu của phiếu.</span>
                     @error('repayment_amount')<span class="text-danger small d-block">{{ $message }}</span>@enderror
                 </label>
             @endif
-            <label class="col-sm-6">
+            <label class="col-sm-6" data-voucher-payment-field @if($amountOnly) hidden @endif>
                 <span class="form-label">Tiền xác nhận trên phiếu thu (đ)</span>
-                <input id="debt-voucher-paid" name="paid" type="number" min="0" max="999999999999999" step="1" class="form-control" value="{{ old('paid', $editing['paid'] ?? 0) }}" required>
+                <input id="debt-voucher-paid" name="paid" type="number" min="0" max="999999999999999" step="1" class="form-control" value="{{ old('paid', $editing['paid'] ?? 0) }}" required @disabled($amountOnly)>
             </label>
-            <label class="col-sm-6">
+            <label class="col-sm-6" data-voucher-payment-field @if($amountOnly) hidden @endif>
                 <span class="form-label">Hình thức thu</span>
-                <select name="method" class="form-select">
+                <select name="method" class="form-select" @disabled($amountOnly)>
                     <option value="">Chưa ghi nhận</option>
                     <option value="cash" @selected(old('method', $editing['method'] ?? null) === 'cash')>Tiền mặt</option>
                     <option value="transfer" @selected(old('method', $editing['method'] ?? null) === 'transfer')>Chuyển khoản</option>
                 </select>
             </label>
-            <label class="col-md-6">
+            <label class="col-md-6" data-voucher-payment-field @if($amountOnly) hidden @endif>
                 <span class="form-label">Chứng từ thanh toán</span>
-                <input name="documents[]" class="form-control" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" multiple>
+                <input name="documents[]" class="form-control" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" multiple @disabled($amountOnly)>
                 <span class="small text-muted">Cần chứng từ khi ghi nhận đã thu đủ. Tối đa 10 tệp mỗi lần, 10 MB/tệp.</span>
             </label>
             <label class="col-md-6">
@@ -187,7 +207,7 @@
                 <textarea name="note" class="form-control" rows="2" maxlength="1500">{{ old('note', $editing['note'] ?? '') }}</textarea>
             </label>
             @if(!$editing)
-                <div class="col-12 small text-muted">
+                <div class="col-12 small text-muted" data-voucher-date-amount-help @if($amountOnly) hidden @endif>
                     Số phải thu lấy từ số còn lại sau phân bổ thanh toán của các ngày mua đã chọn. Khi chưa chọn ngày mua, phiếu lấy các ngày còn phải thu đến ngày chốt.
                 </div>
             @endif
