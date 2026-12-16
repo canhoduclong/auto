@@ -4800,13 +4800,13 @@ class WarehouseDashboardController extends Controller
         }
 
         try {
-            DB::transaction(function () use ($order, $packingWarehouseId): void {
+            DB::transaction(function () use ($order, $packingWarehouseId, $packingDate): void {
                 $locked = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
                 if ($locked->status !== Order::STATUS_PACKING) {
                     throw new \RuntimeException('Đơn hàng không đang ở trạng thái Đang đóng gói.');
                 }
 
-                app(\App\Services\PackedInventoryService::class)->seal($locked, $packingWarehouseId);
+                app(\App\Services\PackedInventoryService::class)->seal($locked, $packingWarehouseId, $packingDate);
                 app(\App\Services\WarehousePackedOrderService::class)->recalculate($locked);
                 $locked->update([
                     'status' => Order::STATUS_READY_TO_SHIP,
@@ -4815,7 +4815,7 @@ class WarehouseDashboardController extends Controller
             });
         } catch (\RuntimeException $exception) {
             if ($request->expectsJson()) return response()->json(['ok' => false, 'message' => $exception->getMessage()], 422);
-            return back()->with('error', $exception->getMessage());
+            return back()->with('error', $exception->getMessage())->with('packing_error_order_id', $order->id);
         }
 
         OrderHistory::create([

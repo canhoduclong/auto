@@ -11,7 +11,7 @@ use PHPUnit\Framework\TestCase;
 class PackedTransferInventoryTest extends TestCase
 {
     private $app;
-    private array $tables = ['inventories', 'inventory_reservations', 'inventory_movements', 'product_variants'];
+    private array $tables = ['inventories', 'inventory_reservations', 'inventory_movements', 'product_variants', 'products', 'warehouses'];
     protected function setUp(): void
     {
         parent::setUp();
@@ -29,9 +29,16 @@ class PackedTransferInventoryTest extends TestCase
             } elseif ($name === 'inventory_movements') {
                 $t->integer('inventory_id'); $t->double('quantity'); $t->string('type');
                 $t->string('reference_type'); $t->integer('reference_id'); $t->integer('user_id')->nullable();
-            } else $t->double('stock')->default(0);
+            } elseif ($name === 'product_variants') {
+                $t->double('stock')->default(0); $t->integer('product_id'); $t->string('name'); $t->string('sku');
+            } else {
+                $t->string('name');
+                if ($name === 'products') $t->string('unit');
+            }
         });
-        DB::table('product_variants')->insert(['id'=>1,'stock'=>10]);
+        DB::table('products')->insert(['id'=>1,'name'=>'Vịt nguyên con','unit'=>'con']);
+        DB::table('product_variants')->insert(['id'=>1,'stock'=>10,'product_id'=>1,'name'=>'Size 2,4','sku'=>'VIT-24']);
+        DB::table('warehouses')->insert([['id'=>1,'name'=>'Kho Chiến Lược'],['id'=>2,'name'=>'Kho Long An']]);
         DB::table('inventories')->insert([
             ['id'=>1,'warehouse_id'=>1,'product_variant_id'=>1,'quantity'=>5,'reserved_quantity'=>5],
             ['id'=>2,'warehouse_id'=>2,'product_variant_id'=>1,'quantity'=>5,'reserved_quantity'=>0],
@@ -160,8 +167,44 @@ class PackedTransferInventoryTest extends TestCase
         DB::table('inventories')->where('id',1)->update(['quantity'=>2]);
         $o=$this->order(); $o->items->first()->setRelation('packingSizeAllocations',collect());
         $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Tồn thực tế 2 con · Tổng đang giữ cho các đơn 5 con · Thiếu 3 con');
         DB::transaction(fn()=>(new PackedInventoryService)->seal($o,1));
     }
+    public function test_sealing_identifies_transferred_hold_at_wrong_warehouse(): void
+    {
+        DB::table('inventory_reservations')->where('order_item_id', 10)->update([
+            'inventory_id' => 2, 'quantity' => 3, 'received_transfer_id' => 9,
+        ]);
+        $order = $this->order();
+        $order->code = 'ORD-TEST';
+        $order->items->first()->setRelation('packingSizeAllocations', collect());
+
+        try {
+            DB::transaction(fn () => (new PackedInventoryService)->seal($order, 1, '2026-11-26'));
+            self::fail('Expected the sealed transfer mismatch to block completion.');
+        } catch (\RuntimeException $error) {
+            $message = $error->getMessage();
+            foreach (['ORD-TEST', 'Kho Chiến Lược', '26/11/2026', 'nhận điều chuyển #9', 'VIT-24',
+                'Cần 5 con', 'Giữ tại kho đóng 0 con', 'Thiếu giữ 5 con', 'Tồn khả dụng hiện tại 5 con',
+                'Giữ 3 con tại Kho Long An'] as $fragment) {
+                self::assertStringContainsString($fragment, $message);
+            }
+        }
+        self::assertEquals(3, InventoryReservation::where('order_item_id', 10)->sole()->quantity);
+    }
+
+    public function test_sealing_explains_available_stock_shortage_before_holding_items(): void
+    {
+        DB::table('inventories')->where('id', 1)->update(['quantity' => 2]);
+        DB::table('inventory_reservations')->where('order_item_id', 10)->update(['quantity' => 1, 'packed_at' => null]);
+        $order = $this->order();
+        $order->items->first()->setRelation('packingSizeAllocations', collect());
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Cần 5 con · Có thể giữ 2 con · Thiếu 3 con');
+        DB::transaction(fn () => (new PackedInventoryService)->seal($order, 1));
+    }
+
     public function test_sealing_rebuilds_stale_unpacked_holds_without_changing_physical_stock(): void
     {
         DB::table('inventories')->where('id', 1)->update(['quantity' => 35, 'reserved_quantity' => 28]);

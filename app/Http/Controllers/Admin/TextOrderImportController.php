@@ -284,7 +284,7 @@ class TextOrderImportController extends Controller
                 'truckStation.brand:id,name',
                 'variant.product.avatar.media',
                 'order:id,code,created_at',
-                'additionalOrders' => fn ($query) => $query->whereDate('additional_template_date', $selectedDraftDate)->whereNull('trash_at')->whereNotIn('status', ['cancelled', 'canceled', 'rejected'])->orderBy('id')->select(['id', 'code', 'additional_text_order_draft_id', 'additional_template_date']),
+                'additionalOrders' => fn ($query) => $query->whereDate('additional_template_date', $selectedDraftDate)->whereNull('trash_at')->whereNotIn('status', ['cancelled', 'canceled', 'rejected'])->orderBy('id'),
                 'automatedSchedules' => fn ($query) => $query
                     ->whereDate('schedule_date', $selectedDraftDate)
                     ->with('generatedOrder'),

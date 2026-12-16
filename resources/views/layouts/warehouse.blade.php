@@ -650,7 +650,10 @@
             @endif
             @if(session('error'))
                 <div class="alert alert-danger alert-dismissible fade show py-2 mb-3">
-                    <i class="bi bi-exclamation-triangle-fill me-2"></i>{{ session('error') }}
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i><span style="white-space:pre-line">{{ session('error') }}</span>
+                    @if(session('packing_error_order_id'))
+                        <div class="mt-1"><a class="alert-link" href="#order-card-{{ (int) session('packing_error_order_id') }}">Đến đơn cần xử lý</a></div>
+                    @endif
                     <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
                 </div>
             @endif

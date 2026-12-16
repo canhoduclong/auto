@@ -1,7 +1,7 @@
 <?php
 namespace App\Services;
 
-use App\Models\{Order, Inventory, InventoryDocument, InventoryMovement, InventoryReservation, WarehouseTransfer};
+use App\Models\{Order, Inventory, InventoryDocument, InventoryMovement, InventoryReservation, ProductVariant, Warehouse, WarehouseTransfer};
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
@@ -69,7 +69,7 @@ class PackedInventoryService
     }
 
     /** Must be called in the transaction which completes packing. */
-    public function seal(Order $order, int $warehouseId): void
+    public function seal(Order $order, int $warehouseId, ?string $packingDate = null): void
     {
         $order->loadMissing('items.packingSizeAllocations');
         foreach ($order->items as $item) {
@@ -85,15 +85,20 @@ class PackedInventoryService
                 ->map(fn ($group) => (float) $group->sum('quantity'))->sortKeys();
             if ($held->all() !== $requirements->all() || $rows->count() !== $allRows->count()) {
                 if ($allRows->contains(fn ($row) => $row->packed_at || $row->received_transfer_id)) {
-                    throw new \RuntimeException('Lượng giữ riêng của hàng đã đóng hoặc đã nhận điều chuyển bị lệch. Cần đối soát trước khi chốt.');
+                    throw new \RuntimeException($this->reservationMismatchMessage($order, $item->id, $warehouseId, $packingDate, $allRows, $requirements, $held));
                 }
-                $rows = $this->replaceUnsealedReservations($item->id, $warehouseId, $allRows, $requirements);
+                $rows = $this->replaceUnsealedReservations($order, $item->id, $warehouseId, $packingDate, $allRows, $requirements);
             }
             foreach ($rows->pluck('inventory_id')->unique() as $inventoryId) {
                 $inventory = Inventory::whereKey($inventoryId)->lockForUpdate()->firstOrFail();
                 $reserved = (float) $inventory->reservations()->sum('quantity');
                 if ((float) $inventory->quantity < $reserved) {
-                    throw new \RuntimeException('Tồn kho thực tế không đủ cho mặt hàng '.$this->variantLabel((int) $inventory->product_variant_id).', không đủ lượng đã giữ riêng. Không thể chốt đóng hàng.');
+                    $variantId = (int) $inventory->product_variant_id;
+                    throw new \RuntimeException($this->packingContext($order, $item->id, $warehouseId, $packingDate)
+                        .' Đối chiếu tồn kho thực tế: '.$this->variantLabel($variantId).' · Tồn thực tế '
+                        .$this->quantity((float) $inventory->quantity, $variantId).' · Tổng đang giữ cho các đơn '
+                        .$this->quantity($reserved, $variantId).' · Thiếu '.$this->quantity($reserved - (float) $inventory->quantity, $variantId)
+                        .'. Kiểm tra bảng Tồn kho và các lượt giữ hàng trước khi chốt.');
                 }
                 $inventory->reserved_quantity = $reserved;
                 $inventory->save();
@@ -105,7 +110,7 @@ class PackedInventoryService
         }
     }
 
-    private function replaceUnsealedReservations(int $itemId, int $warehouseId, Collection $oldRows, Collection $requirements): Collection
+    private function replaceUnsealedReservations(Order $order, int $itemId, int $warehouseId, ?string $packingDate, Collection $oldRows, Collection $requirements): Collection
     {
         $inventories = Inventory::query()->where(function ($query) use ($oldRows, $warehouseId, $requirements) {
             $query->whereIn('id', $oldRows->pluck('inventory_id'))
@@ -114,21 +119,27 @@ class PackedInventoryService
         })->orderBy('id')->lockForUpdate()->get();
         $oldByInventory = $oldRows->groupBy('inventory_id');
         $plan = [];
+        $remainingRequirements = clone $requirements;
         foreach ($inventories as $inventory) {
             $otherReserved = (float) $inventory->reservations()->where('order_item_id', '<>', $itemId)->sum('quantity');
             $variantId = $inventory->product_variant_id;
             $quantity = (int) $inventory->warehouse_id === $warehouseId
-                ? min((float) $requirements->get($variantId, 0), max(0, (float) $inventory->quantity - $otherReserved))
+                ? min((float) $remainingRequirements->get($variantId, 0), max(0, (float) $inventory->quantity - $otherReserved))
                 : 0.0;
             if ($quantity > 0) {
-                $requirements->put($variantId, (float) $requirements[$variantId] - $quantity);
+                $remainingRequirements->put($variantId, (float) $remainingRequirements[$variantId] - $quantity);
             }
             $plan[$inventory->id] = [$otherReserved, $quantity];
         }
-        foreach ($requirements as $variantId => $remaining) {
-            if ($remaining > 0.0001) {
-                throw new \RuntimeException('Kho đóng hàng chưa đủ tồn khả dụng để giữ riêng cho '.$this->variantLabel((int) $variantId).'. Còn thiếu '.number_format($remaining, 3, ',', '.').'.');
-            }
+        $shortages = $remainingRequirements->filter(fn ($remaining) => $remaining > 0.0001)
+            ->map(fn ($remaining, $variantId) => $this->variantLabel((int) $variantId)
+                .' · Cần '.$this->quantity($requirements[$variantId], (int) $variantId)
+                .' · Có thể giữ '.$this->quantity($requirements[$variantId] - $remaining, (int) $variantId)
+                .' · Thiếu '.$this->quantity($remaining, (int) $variantId));
+        if ($shortages->isNotEmpty()) {
+            throw new \RuntimeException($this->packingContext($order, $itemId, $warehouseId, $packingDate)
+                ."\nGiữ hàng trước khi chốt:\n".$shortages->implode("\n")
+                ."\nKiểm tra tồn khả dụng, nhập bổ sung hoặc điều chuyển hàng về kho đóng.");
         }
 
         $rows = collect();
@@ -149,9 +160,62 @@ class PackedInventoryService
         return $rows;
     }
 
+    private function reservationMismatchMessage(Order $order, int $itemId, int $warehouseId, ?string $packingDate, Collection $rows, Collection $requirements, Collection $held): string
+    {
+        $variants = $requirements->keys()->merge($held->keys())->unique();
+        $available = Inventory::query()->where('warehouse_id', $warehouseId)->whereIn('product_variant_id', $variants)
+            ->withSum('reservations', 'quantity')->get()->groupBy('product_variant_id')
+            ->map(fn ($inventories) => $inventories->sum(fn ($inventory) => max(0, (float) $inventory->quantity - (float) $inventory->reservations_sum_quantity)));
+        $details = [];
+        foreach ($variants as $variantId) {
+            $needed = $requirements->get($variantId, 0);
+            $reserved = $held->get($variantId, 0);
+            if ($needed !== $reserved) {
+                $delta = abs($needed - $reserved);
+                $details[] = $this->variantLabel((int) $variantId).' · Cần '.$this->quantity($needed, (int) $variantId)
+                    .' · Giữ tại kho đóng '.$this->quantity($reserved, (int) $variantId)
+                    .' · '.($needed > $reserved ? 'Thiếu giữ ' : 'Dư giữ ').$this->quantity($delta, (int) $variantId)
+                    .' · Tồn khả dụng hiện tại '.$this->quantity($available->get($variantId, 0), (int) $variantId);
+            }
+        }
+        foreach ($rows->where('inventory.warehouse_id', '!=', $warehouseId) as $row) {
+            $variantId = (int) $row->inventory->product_variant_id;
+            $details[] = $this->variantLabel($variantId).' · Giữ '.$this->quantity((float) $row->quantity, $variantId)
+                .' tại '.$this->warehouseLabel((int) $row->inventory->warehouse_id);
+        }
+        $transfers = $rows->pluck('received_transfer_id')->filter()->unique();
+        $stage = $transfers->isNotEmpty()
+            ? 'Đối chiếu giữ hàng sau khi nhận điều chuyển #'.$transfers->implode(', #')
+            : 'Đối chiếu giữ hàng đã đóng';
+
+        return $this->packingContext($order, $itemId, $warehouseId, $packingDate).' '."\n".$stage.":\n".implode("\n", $details)
+            ."\nKiểm tra cơ cấu mã/size thực đóng và lượt giữ hàng của đơn. Nếu lệch kho, kiểm tra phiếu nhận điều chuyển.";
+    }
+
+    private function packingContext(Order $order, int $itemId, int $warehouseId, ?string $packingDate): string
+    {
+        $date = $packingDate ? ' · Ngày đóng '.\Carbon\Carbon::parse($packingDate)->format('d/m/Y') : '';
+
+        return 'Chốt đóng hàng đơn #'.($order->code ?: $order->id).' · '.$this->warehouseLabel($warehouseId)
+            .$date.' · Dòng hàng #'.$itemId.'.';
+    }
+
+    private function warehouseLabel(int $warehouseId): string
+    {
+        return Warehouse::query()->whereKey($warehouseId)->value('name') ?: 'Kho #'.$warehouseId;
+    }
+
+    private function quantity(float $quantity, int $variantId): string
+    {
+        $unit = ProductVariant::with('product:id,unit')->find($variantId)?->product?->unit_label;
+        $value = rtrim(rtrim(number_format($quantity, 3, ',', '.'), '0'), ',');
+
+        return $value.' '.($unit ? mb_strtolower($unit) : 'đơn vị');
+    }
+
     private function variantLabel(int $variantId): string
     {
-        $variant = \App\Models\ProductVariant::with('product:id,name')->find($variantId);
+        $variant = ProductVariant::with('product:id,name')->find($variantId);
         if (! $variant) {
             return 'biến thể #'.$variantId;
         }

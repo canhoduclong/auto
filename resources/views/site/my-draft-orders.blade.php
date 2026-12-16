@@ -382,6 +382,10 @@
                     $draftTotal += $draftVat + $draftShipping;
                     $selectedSchedule = $draft->automatedSchedules->first();
                     $hasOrderForSelectedDate = (bool) $selectedSchedule?->hasActiveGeneratedOrder();
+                    $generatedOrder = $hasOrderForSelectedDate ? $selectedSchedule->generatedOrder : null;
+                    $canUpdateGeneratedOrder = $generatedOrder
+                        && (int) $generatedOrder->user_id === (int) auth()->id()
+                        && $generatedOrder->canBeDirectlyEditedByOwner();
                     $additionalOrders = $draft->additionalOrders;
                     $statusText = $hasOrderForSelectedDate
                         ? 'Đã lên đơn '.\Carbon\Carbon::parse($selectedDraftDate)->format('d/m/Y')
@@ -724,7 +728,10 @@
                                     </div>
                                 @else
                                     <div class="draft-edit-footer">
-                                        <div class="small text-muted">Mẫu đã lên đơn trong ngày. Lưu chỉ cập nhật mẫu cho lần sử dụng tiếp theo, không thay đổi đơn đã tạo.</div>
+                                        <div class="small text-muted">
+                                            Chọn Lưu đơn mẫu để áp dụng cho lần lên đơn tiếp theo.
+                                            @if($canUpdateGeneratedOrder)Dùng Cập nhật đơn hàng để sửa đơn đã tạo trong ngày.@endif
+                                        </div>
                                         <div class="draft-edit-footer-actions">
                                             <button type="button" class="btn btn-sm btn-outline-success js-save-draft"><i class="bi bi-check2 me-1"></i>Lưu đơn mẫu</button>
                                             <button type="button" class="btn btn-sm btn-outline-secondary js-cancel-draft-confirm" hidden>Hủy lên thêm</button>
@@ -806,11 +813,25 @@
                                 <button type="button" class="btn btn-sm btn-outline-success flex-grow-1" disabled><i class="bi bi-check-circle"></i>Đã lên đơn</button>
                                 <button type="button" class="btn btn-sm btn-success js-additional-draft-order" aria-label="Lên thêm đơn từ mẫu" title="Lên thêm đơn ngày {{ \Carbon\Carbon::parse($selectedDraftDate)->format('d/m/Y') }}"><i class="bi bi-plus-circle"></i></button>
                             </div>
+                            @if($canUpdateGeneratedOrder)
+                                <a class="btn btn-sm btn-outline-success" href="{{ route('site.orders.edit', $generatedOrder) }}" @if($monitoringEmbedded ?? false) target="_top" @endif>
+                                    <i class="bi bi-pencil-square"></i>Cập nhật đơn hàng
+                                </a>
+                            @endif
                             @if($additionalOrders->isNotEmpty())<div class="small text-success">Đã lên thêm {{ $additionalOrders->count() }} đơn</div>@endif
                         @endif
                     @if($additionalOrders->isNotEmpty())
                         <div class="small text-muted px-2 pb-2">Đơn lên thêm ngày {{ \Carbon\Carbon::parse($selectedDraftDate)->format('d/m/Y') }}:
-                            @foreach($additionalOrders as $additionalOrder)<a href="{{ route('site.orders.show', $additionalOrder) }}" class="me-2">{{ $additionalOrder->code ?: '#'.$additionalOrder->id }}</a>@endforeach
+                            @foreach($additionalOrders as $additionalOrder)
+                                @php($additionalOrderCode = $additionalOrder->code ?: '#'.$additionalOrder->id)
+                                <div class="d-flex align-items-center flex-wrap gap-1 mt-1">
+                                    <a href="{{ route('site.orders.show', $additionalOrder) }}" @if($monitoringEmbedded ?? false) target="_top" @endif>{{ $additionalOrderCode }}</a>
+                                    @if((int) $additionalOrder->user_id === (int) auth()->id() && $additionalOrder->canBeDirectlyEditedByOwner())
+                                        <a href="{{ route('site.orders.edit', $additionalOrder) }}" class="btn btn-sm btn-link p-0"
+                                           aria-label="Cập nhật đơn {{ $additionalOrderCode }}" @if($monitoringEmbedded ?? false) target="_top" @endif>Cập nhật</a>
+                                    @endif
+                                </div>
+                            @endforeach
                         </div>
                     @endif
                         <button type="button" class="btn btn-sm btn-outline-danger js-delete-draft"><i class="bi bi-trash"></i>Xóa đơn</button>
