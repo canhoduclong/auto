@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Order;
 use App\Models\Setting;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -97,7 +98,14 @@ class CustomerDebtVouchers
         }
 
         $plan = ['note' => trim($data['repayment_note'] ?? ''), 'amount' => (int) ($data['repayment_default'] ?? 0)];
-        Setting::set($key, json_encode($plan['note'] !== '' || $plan['amount'] > 0 ? $plan : (object) [], JSON_THROW_ON_ERROR));
+        if (! array_key_exists('repayment_opening', $data)) {
+            // Updating the default from an order must preserve the agreed balance.
+            $plan += array_intersect_key(json_decode($current, true, flags: JSON_THROW_ON_ERROR), array_flip(['opening', 'start']));
+        } elseif ($data['repayment_opening'] !== null && $data['repayment_opening'] !== '') {
+            $plan['opening'] = (int) $data['repayment_opening'];
+            $plan['start'] = $data['repayment_start'] ?? null;
+        }
+        Setting::set($key, json_encode($plan['note'] !== '' || $plan['amount'] > 0 || isset($plan['opening']) ? $plan : (object) [], JSON_THROW_ON_ERROR));
     }
 
     public function rememberRepaymentDefault(int $customerId, int $amount): void
@@ -123,12 +131,64 @@ class CustomerDebtVouchers
         return 'debt_repayment_plan_'.hash('sha256', $this->prefix($customer));
     }
 
-    public function repayments(array $customer): Collection
+    private function orderCollections(array $customer): \Illuminate\Database\Query\Builder
     {
-        return $this->storedRows($customer)->whereNull('voided_at')->filter(function ($row) {
-            // Bill allocations can cover multiple overlapping vouchers. Only money confirmed on this voucher belongs here.
+        return DB::table('order_old_debt_collections as debt')
+            ->join('orders', 'orders.id', '=', 'debt.order_id')
+            ->where('debt.customer_id', $customer['customer_id'])
+            ->whereColumn('orders.customer_id', 'debt.customer_id')
+            ->where('debt.amount', '>', 0);
+    }
+
+    public function pendingRepayments(array $customer): Collection
+    {
+        if (empty($customer['customer_id'])) {
+            return collect();
+        }
+
+        return $this->orderCollections($customer)->whereNull('debt.approved_at')
+            ->whereNull('orders.trash_at')->where('orders.is_return_order', false)
+            ->whereNotIn('orders.status', [Order::STATUS_CANCELLED, 'canceled', Order::STATUS_REJECTED, 'draft'])
+            ->orderByDesc('debt.order_id')
+            ->get(['debt.order_id', 'orders.code', 'orders.status', 'debt.amount']);
+    }
+
+    public function repayments(array $customer, ?array $plan = null): Collection
+    {
+        $plan ??= $this->repaymentPlan($customer);
+        $rows = $this->storedRows($customer)->whereNull('voided_at')->filter(function ($row) {
+            // Only count the portion explicitly confirmed on the voucher.
             return ! empty($row['repayment_paid_at']) && $row['paid'] >= $row['new_amount'];
-        })->sortByDesc('repayment_paid_at')->values();
+        })->values();
+
+        if (! empty($customer['customer_id'])) {
+            $approved = $this->orderCollections($customer)
+                ->whereNotNull('debt.approved_at')
+                ->orderBy('debt.order_id')
+                ->get(['debt.order_id', 'orders.code', 'debt.amount', 'debt.approved_at']);
+            foreach ($approved as $order) {
+                $rows->push([
+                    'id' => 'order-'.$order->order_id,
+                    'number' => $order->code ?: '#'.$order->order_id,
+                    'type' => 'order',
+                    'repayment_paid_at' => $order->approved_at,
+                    'repayment_amount' => (int) $order->amount,
+                ]);
+            }
+        }
+
+        $balance = $plan['opening'] ?? null;
+        $from = empty($plan['start']) ? null : Carbon::parse($plan['start'], config('app.display_timezone'))->startOfDay();
+        return $rows->sortBy(fn ($row) => Carbon::parse($row['repayment_paid_at'])->timestamp)
+            ->map(function ($row) use (&$balance, $from) {
+                $row['included'] = ! $from || Carbon::parse($row['repayment_paid_at'])->gte($from);
+                if ($row['included'] && $balance !== null) {
+                    $balance -= $row['repayment_amount'];
+                }
+                $row['remaining'] = $row['included'] ? $balance : null;
+
+                return $row;
+            })->reverse()->values();
     }
 
     public function rows(array $customer): Collection

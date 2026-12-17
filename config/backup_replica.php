@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'local_view' => (bool) env('BACKUP_REPLICA_LOCAL_VIEW', false),
     'publish' => (bool) env('BACKUP_REPLICA_PUBLISH', false),
     'pull' => (bool) env('BACKUP_REPLICA_PULL', false),
     'source_url' => env('BACKUP_REPLICA_SOURCE_URL'),

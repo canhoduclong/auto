@@ -34,14 +34,14 @@ class BackupArchive
         } finally { fclose($in); fclose($out); }
     }
 
-    public function decrypt(string $input, string $output): void
+    public function decrypt(string $input, string $output, ?string $key = null): void
     {
         $in=fopen($input,'rb'); $out=fopen($output,'wb');
         chmod($output,0600);
         try {
             if (fread($in,9)!=='HLBACKUP1') throw new RuntimeException('Sai định dạng bản sao.');
             $header=fread($in,SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_HEADERBYTES);
-            $state=sodium_crypto_secretstream_xchacha20poly1305_init_pull($header,$this->key());
+            $state=sodium_crypto_secretstream_xchacha20poly1305_init_pull($header,$key ?? $this->key());
             $final=false;
             while (!feof($in)) {
                 $length=fread($in,4);

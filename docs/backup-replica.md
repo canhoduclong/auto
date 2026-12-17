@@ -91,3 +91,15 @@ Mở **Admin → Đồng bộ sao lưu** tại `/admin/backups/replica` trên m�
 ## Kiểm tra và phục hồi
 
 Đối chiếu SHA-256 của tệp `.hlbackup` với `latest.json`. Kiểm thử phục hồi bằng khóa gốc và `BackupArchive::decrypt`, rồi dùng `BackupArchive::verify` đối chiếu `manifest.json` bên trong ZIP. Nhập `database.sql` vào cơ sở dữ liệu kiểm thử trống và kiểm tra một đơn qua các bước giao hàng, duyệt kế toán và đối soát. Với tệp nghiệp vụ, dùng bản `full` và phục hồi theo đường dẫn trong manifest. Giữ `APP_KEY` gốc riêng để giải mã các trường của ứng dụng nếu có. Xem thêm quy trình [phục hồi bản sao hiện có](system-backup.md#phục-hồi).
+
+## Tra cứu đơn hàng trên máy lập trình
+
+Chế độ tùy chọn này dùng riêng cho APP_ENV=local, BACKUP_REPLICA_PULL=true, BACKUP_REPLICA_PUBLISH=false và BACKUP_REPLICA_LOCAL_VIEW=true. Laravel vẫn kết nối database lập trình. Khi không bật LOCAL_VIEW, quy trình tải tệp thông thường giữ nguyên.
+
+Trong Admin → Đồng bộ sao lưu, dùng **Chỉ kiểm tra API** để kiểm tra máy nguồn. Nếu trả 404, kiểm tra mã triển khai, vai trò publish, trạng thái tạm dừng và chạy `php artisan backup-replica:run publish database` trên máy nguồn. Token lấy từ .env nếu chưa lưu trên giao diện. Nhập khóa sao lưu base64 của máy nguồn qua kết nối tin cậy rồi chọn **Kiểm tra và lưu**. Thông tin được mã hóa bằng APP_KEY local trong connection.enc. Khi thay APP_KEY cần cấu hình lại. Khóa được kiểm tra khi giải mã gói mới. Chọn **Xem dữ liệu đồng bộ** sau lần nhập thành công để tìm đơn theo mã hoặc người nhận. Các trang nghiệp vụ khác vẫn dùng dữ liệu lập trình.
+
+Trên máy hiện tại, MySQL ở 127.0.0.1:3306 có hai schema chuyên dụng app_replica_a và app_replica_b. Mỗi lần nhập sẽ xóa và tạo lại schema không hoạt động. Không dùng hai schema này cho dữ liệu khác. Tài khoản apprep_a và apprep_b chỉ có quyền trên schema tương ứng. apprep_read chỉ có SELECT trên hai schema. Mật khẩu riêng cho từng tài khoản nằm trong mysql.json ở thư mục BACKUP_REPLICA_PATH, dưới dạng đối tượng JSON với tên tài khoản làm khóa. Không đưa tệp này vào Git. Máy khác cần cấp riêng các tài khoản và quyền trước khi bật. MySQL client cần hỗ trợ --binary-mode. Chỉ dùng nguồn sao lưu tin cậy.
+
+Scheduler kiểm tra SHA-256, giải mã, xác minh manifest, nhập database.sql rồi truy vấn thử bảng orders trước khi đổi current.json. Khi có lỗi, bản đang xem vẫn giữ nguyên. Lần sau sẽ thử nhập lại gói mới nhất. Tệp full chỉ được lưu trữ. Cần đủ dung lượng cho hai database, kho lưu trữ và tệp tạm. Dữ liệu MySQL đã nhập ở dạng rõ. Hạn chế quyền truy cập máy local. Chế độ này không tự chuyển giao hoạt động bán hàng.
+
+Máy hiện tại dùng cron của huy và PHP-FPM www-data. Các thư mục backup-replica, control/pull và pull/{database,full} được chuẩn bị với nhóm www-data và quyền 2770. Cron chỉ gọi Scheduler khi connection.enc đã tồn tại. Khi chế độ pull được bật, lịch Laravel chỉ chạy các tác vụ nhận bản sao.

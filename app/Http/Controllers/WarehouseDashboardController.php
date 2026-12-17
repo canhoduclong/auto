@@ -4676,6 +4676,7 @@ class WarehouseDashboardController extends Controller
 
         $validated = $request->validate([
             'packing_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'surplus_confirmation' => ['nullable', 'string', 'regex:/^[a-f0-9]{64}$/D'],
         ]);
         $hasPackingDate = $request->filled('packing_date');
         $packingDate = (string) ($validated['packing_date'] ?? now()->toDateString());
@@ -4800,19 +4801,44 @@ class WarehouseDashboardController extends Controller
         }
 
         try {
-            DB::transaction(function () use ($order, $packingWarehouseId, $packingDate): void {
+            $returned = DB::transaction(function () use ($order, $packingWarehouseId, $packingDate, $validated): array {
                 $locked = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
                 if ($locked->status !== Order::STATUS_PACKING) {
                     throw new \RuntimeException('Đơn hàng không đang ở trạng thái Đang đóng gói.');
                 }
 
-                app(\App\Services\PackedInventoryService::class)->seal($locked, $packingWarehouseId, $packingDate);
+                $returned = app(\App\Services\PackedInventoryService::class)->seal(
+                    $locked, $packingWarehouseId, $packingDate, $validated['surplus_confirmation'] ?? null
+                );
                 app(\App\Services\WarehousePackedOrderService::class)->recalculate($locked);
                 $locked->update([
                     'status' => Order::STATUS_READY_TO_SHIP,
                     'warehouse_id' => $packingWarehouseId,
                 ]);
+                if ($returned !== []) {
+                    OrderHistory::create([
+                        'order_id' => $locked->id,
+                        'action' => 'warehouse_return_packing_surplus',
+                        'user_id' => Auth::id(),
+                        'role' => $this->packingActorRole(),
+                        'status_before' => Order::STATUS_PACKING,
+                        'status_after' => Order::STATUS_READY_TO_SHIP,
+                        'note' => 'Trả bớt hàng giữ riêng về tồn khả dụng tại kho #'.$packingWarehouseId.' · Ngày đóng '.$packingDate
+                            .' · '.implode(' | ', $returned),
+                    ]);
+                }
+
+                return $returned;
             });
+        } catch (\App\Exceptions\PackingSurplusException $exception) {
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $exception->getMessage(), 'surplus_confirmation' => $exception->confirmation], 422);
+            }
+            return back()->with([
+                'error' => $exception->getMessage(),
+                'packing_error_order_id' => $order->id,
+                'packing_surplus_confirmation' => $exception->confirmation,
+            ]);
         } catch (\RuntimeException $exception) {
             if ($request->expectsJson()) return response()->json(['ok' => false, 'message' => $exception->getMessage()], 422);
             return back()->with('error', $exception->getMessage())->with('packing_error_order_id', $order->id);
@@ -4828,10 +4854,13 @@ class WarehouseDashboardController extends Controller
             'note' => 'Hoàn thành đóng gói ngày '.now()->format('d/m/Y').' – Sẵn sàng giao hàng',
         ]);
 
+        $message = 'Đơn #'.$order->code.' đã đóng gói xong, sẵn sàng giao.'
+            .($returned ? ' Đã trả về tồn khả dụng: '.implode(' | ', $returned).'.' : '');
+
         if ($request->expectsJson()) {
             return response()->json([
                 'ok' => true,
-                'message' => 'Đơn #'.$order->code.' đã đóng gói xong cho ngày '.now()->format('d/m/Y').', sẵn sàng giao!',
+                'message' => $message,
                 'order' => [
                     'id' => (int) $order->id,
                     'status' => Order::STATUS_READY_TO_SHIP,
@@ -4841,7 +4870,7 @@ class WarehouseDashboardController extends Controller
             ]);
         }
 
-        return back()->with('success', 'Đơn #'.$order->code.' đã đóng gói xong cho ngày '.now()->format('d/m/Y').', sẵn sàng giao!');
+        return back()->with('success', $message);
     }
 
     private function packingItemsMissingActualWeight(Order $order): Collection

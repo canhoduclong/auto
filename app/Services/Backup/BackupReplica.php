@@ -169,7 +169,7 @@ class BackupReplica
         if (File::put($temporary, $json) !== strlen($json)) {
             throw new RuntimeException('Không thể ghi thông tin bản sao.');
         }
-        chmod($temporary, 0600);
+        chmod($temporary, config('backup_replica.local_view') && config('backup_replica.pull') ? 0640 : 0600);
         $this->move($temporary, $directory.'/latest.json');
     }
 

@@ -1,6 +1,7 @@
 <?php
 namespace App\Services;
 
+use App\Exceptions\PackingSurplusException;
 use App\Models\{Order, Inventory, InventoryDocument, InventoryMovement, InventoryReservation, ProductVariant, Warehouse, WarehouseTransfer};
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -69,13 +70,16 @@ class PackedInventoryService
     }
 
     /** Must be called in the transaction which completes packing. */
-    public function seal(Order $order, int $warehouseId, ?string $packingDate = null): void
+    public function seal(Order $order, int $warehouseId, ?string $packingDate = null, ?string $surplusConfirmation = null): array
     {
         $order->loadMissing('items.packingSizeAllocations');
-        foreach ($order->items as $item) {
-            if (! $item->product_variant_id) continue;
+        $plans = [];
+        $surpluses = [];
+        $messages = [];
+        foreach ($order->items->sortBy('id') as $item) {
+            if (!$item->product_variant_id) continue;
             $allRows = InventoryReservation::where('order_item_id', $item->id)
-                ->with('inventory')->lockForUpdate()->get();
+                ->with('inventory')->orderBy('id')->lockForUpdate()->get();
             $requirements = ($item->packingSizeAllocations->sum('quantity') === (int) $item->quantity
                 ? $item->packingSizeAllocations->groupBy('product_variant_id')->map(fn ($group) => $group->sum('quantity'))
                 : collect([$item->product_variant_id => $item->quantity]))
@@ -83,13 +87,60 @@ class PackedInventoryService
             $rows = $allRows->filter(fn ($row) => (int) $row->inventory->warehouse_id === $warehouseId);
             $held = $rows->groupBy(fn ($row) => $row->inventory->product_variant_id)
                 ->map(fn ($group) => (float) $group->sum('quantity'))->sortKeys();
-            if ($held->all() !== $requirements->all() || $rows->count() !== $allRows->count()) {
-                if ($allRows->contains(fn ($row) => $row->packed_at || $row->received_transfer_id)) {
-                    throw new \RuntimeException($this->reservationMismatchMessage($order, $item->id, $warehouseId, $packingDate, $allRows, $requirements, $held));
+            $rebuild = $held->all() !== $requirements->all() || $rows->count() !== $allRows->count();
+            if ($rebuild && $allRows->contains(fn ($row) => $row->packed_at || $row->received_transfer_id)) {
+                $message = $this->reservationMismatchMessage($order, $item->id, $warehouseId, $packingDate, $allRows, $requirements, $held);
+                $sameVariants = $held->keys()->all() === $requirements->keys()->all();
+                if ($rows->count() !== $allRows->count() || !$sameVariants
+                    || $requirements->contains(fn ($quantity, $variantId) => $held[$variantId] < $quantity)) {
+                    throw new \RuntimeException($message);
                 }
-                $rows = $this->replaceUnsealedReservations($order, $item->id, $warehouseId, $packingDate, $allRows, $requirements);
+                $surpluses[$item->id] = [
+                    'required' => $requirements->all(),
+                    'holds' => $rows->map(fn ($row) => [$row->id, $row->inventory_id, (float) $row->quantity])->values()->all(),
+                ];
+                $messages[] = $message;
+                $rebuild = false;
             }
-            foreach ($rows->pluck('inventory_id')->unique() as $inventoryId) {
+            $plans[] = compact('item', 'allRows', 'rows', 'requirements', 'rebuild');
+        }
+
+        if ($surpluses !== []) {
+            $confirmation = hash('sha256', json_encode([$order->id, $warehouseId, $packingDate, $surpluses], JSON_THROW_ON_ERROR));
+            if ($surplusConfirmation === null || !hash_equals($confirmation, $surplusConfirmation)) {
+                throw new PackingSurplusException(implode("\n", $messages)
+                    ."\nNếu số dư thực tế còn tại kho, chọn Nhập kho phần dư và hoàn thành.", $confirmation);
+            }
+        } elseif ($surplusConfirmation !== null) {
+            throw new \RuntimeException('Phần dư của đơn đã thay đổi. Vui lòng kiểm tra lại trước khi hoàn thành đóng hàng.');
+        }
+
+        $returned = [];
+        foreach ($plans as ['item' => $item, 'allRows' => $allRows, 'rows' => $rows, 'requirements' => $requirements, 'rebuild' => $rebuild]) {
+            $affectedInventories = collect();
+            if ($rebuild) {
+                $rows = $this->replaceUnsealedReservations($order, $item->id, $warehouseId, $packingDate, $allRows, $requirements);
+            } elseif (isset($surpluses[$item->id])) {
+                $affectedInventories = $rows->pluck('inventory_id');
+                foreach ($rows->groupBy(fn ($row) => $row->inventory->product_variant_id) as $variantId => $variantRows) {
+                    $excess = (float) $variantRows->sum('quantity') - $requirements[$variantId];
+                    if ($excess <= 0) continue;
+                    $returned[] = $this->variantLabel((int) $variantId).' · '.$this->quantity($excess, (int) $variantId).' · Dòng hàng #'.$item->id;
+                    foreach ($variantRows->reverse() as $row) {
+                        if ($excess <= 0) break;
+                        $released = min($excess, (float) $row->quantity);
+                        $excess -= $released;
+                        $row->quantity -= $released;
+                        if ($row->quantity <= 0) {
+                            $row->delete();
+                        } else {
+                            $row->save();
+                        }
+                    }
+                }
+                $rows = $rows->filter(fn ($row) => $row->exists);
+            }
+            foreach ($rows->pluck('inventory_id')->merge($affectedInventories)->unique()->sort() as $inventoryId) {
                 $inventory = Inventory::whereKey($inventoryId)->lockForUpdate()->firstOrFail();
                 $reserved = (float) $inventory->reservations()->sum('quantity');
                 if ((float) $inventory->quantity < $reserved) {
@@ -108,6 +159,8 @@ class PackedInventoryService
                 $row->forceFill(['packed_at' => now(), 'packed_weight_kg' => $item->quantity > 0 ? round($weight*$row->quantity/$item->quantity,3) : 0])->save();
             }
         }
+
+        return $returned;
     }
 
     private function replaceUnsealedReservations(Order $order, int $itemId, int $warehouseId, ?string $packingDate, Collection $oldRows, Collection $requirements): Collection

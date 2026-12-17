@@ -1190,6 +1190,8 @@ Route::middleware(['auth', 'assigned'])->group(function () {
         Route::prefix('backups/replica')->name('backups.replica.')->middleware('role:admin')
             ->controller(\App\Http\Controllers\Admin\BackupReplicaController::class)->group(function () {
                 Route::get('/', 'index')->name('index');
+                Route::post('/connection', 'connection')->middleware('throttle:6,1')->name('connection');
+                Route::get('/preview', 'preview')->name('preview');
                 Route::post('/toggle', 'toggle')->name('toggle');
                 Route::post('/run', 'run')->middleware('throttle:6,1')->name('run');
             });

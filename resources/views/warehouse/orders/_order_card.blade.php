@@ -1093,6 +1093,14 @@
                                         <i class="bi bi-check2-all me-1"></i>
                                         Hoàn thành đóng gói
                                     </button>
+                                    @if((int) session('packing_error_order_id') === (int) $order->id && session('packing_surplus_confirmation'))
+                                        <button class="btn btn-sm btn-success" type="submit" name="surplus_confirmation"
+                                                value="{{ session('packing_surplus_confirmation') }}"
+                                                onclick="return confirm('Xác nhận phần hàng dư đã được trả về kho để hoàn thành đơn?')"
+                                                @disabled($isPendingSaleConfirmation)>
+                                            <i class="bi bi-box-arrow-in-down me-1"></i>Nhập kho phần dư và hoàn thành
+                                        </button>
+                                    @endif
                                 </form>
                             </div>
 

@@ -131,12 +131,13 @@ class CustomerDebtMonitorController extends Controller
         }
 
         $repaymentPlan = $repaymentPlanRevision = null;
-        $repaymentHistory = collect();
+        $repaymentHistory = $pendingRepayments = collect();
         if (($data['debt_section'] ?? null) === 'repayment-plan') {
             abort_unless($canManageVouchers, 403);
             $repaymentPlan = $vouchers->repaymentPlan($selected);
             $repaymentPlanRevision = $vouchers->repaymentPlanRevision($selected);
-            $repaymentHistory = $vouchers->repayments($selected);
+            $repaymentHistory = $vouchers->repayments($selected, $repaymentPlan);
+            $pendingRepayments = $vouchers->pendingRepayments($selected);
         }
 
         $voucherRegister = null;
@@ -411,7 +412,7 @@ class CustomerDebtMonitorController extends Controller
             ? (string) Setting::get($this->noteKey($selected), '')
             : null;
 
-        return view('customer-debt.index', compact('purchaseReviews', 'orders', 'groups', 'debts', 'snapshot', 'canLoad', 'from', 'to', 'tab', 'selected', 'opening', 'reportFrom', 'reportTo', 'reportMode', 'reportAlerts', 'reportLastPurchase', 'reportLastPayment', 'purchases', 'purchasePageSizes', 'payments', 'detailSales', 'detailGifts', 'detailPayments', 'detailSettlementTotal', 'detailSalesPayments', 'periodNetDebt', 'closing', 'issueRows', 'issueTotal', 'customerDebts', 'saleOptions', 'canAdjust', 'balanceAdjustments', 'detailAdjustments', 'connectionEmail', 'canCreateQuickCustomer', 'quickCustomerSales', 'settlementMethod', 'allocation', 'changeDate', 'currentSettlementMethod', 'settlementChanges', 'nextSettlementMethod', 'latestChangeDate', 'paymentPeriods', 'billPeriods', 'billGroups', 'settlementReturnDate', 'canManageAllocation', 'canManageVouchers', 'voucherRegister', 'repaymentPlan', 'repaymentPlanRevision', 'repaymentHistory', 'debtTracking', 'allocationRevision', 'settlementPreview', 'allocationForm', 'missingAllocationKeys', 'detailPolicyAction', 'detailPolicyKey', 'reminderHistory', 'debtNote', 'cycleHistory', 'cycleDocuments', 'cycleArchives', 'cyclePreview', 'cycleDraft', 'cycleError'));
+        return view('customer-debt.index', compact('purchaseReviews', 'orders', 'groups', 'debts', 'snapshot', 'canLoad', 'from', 'to', 'tab', 'selected', 'opening', 'reportFrom', 'reportTo', 'reportMode', 'reportAlerts', 'reportLastPurchase', 'reportLastPayment', 'purchases', 'purchasePageSizes', 'payments', 'detailSales', 'detailGifts', 'detailPayments', 'detailSettlementTotal', 'detailSalesPayments', 'periodNetDebt', 'closing', 'issueRows', 'issueTotal', 'customerDebts', 'saleOptions', 'canAdjust', 'balanceAdjustments', 'detailAdjustments', 'connectionEmail', 'canCreateQuickCustomer', 'quickCustomerSales', 'settlementMethod', 'allocation', 'changeDate', 'currentSettlementMethod', 'settlementChanges', 'nextSettlementMethod', 'latestChangeDate', 'paymentPeriods', 'billPeriods', 'billGroups', 'settlementReturnDate', 'canManageAllocation', 'canManageVouchers', 'voucherRegister', 'repaymentPlan', 'repaymentPlanRevision', 'repaymentHistory', 'pendingRepayments', 'debtTracking', 'allocationRevision', 'settlementPreview', 'allocationForm', 'missingAllocationKeys', 'detailPolicyAction', 'detailPolicyKey', 'reminderHistory', 'debtNote', 'cycleHistory', 'cycleDocuments', 'cycleArchives', 'cyclePreview', 'cycleDraft', 'cycleError'));
     }
 
     public function changeSettlementMethod(Request $request, CustomerDebtSheetService $sheets, CustomerDebtManualAllocationService $manual)
@@ -512,6 +513,8 @@ class CustomerDebtMonitorController extends Controller
         $data = $request->validate($this->detailCustomerRules() + [
             'repayment_note' => 'nullable|string|max:4000',
             'repayment_default' => 'nullable|integer|min:0|max:999999999999999',
+            'repayment_opening' => 'nullable|required_with:repayment_start|integer|min:0|max:999999999999999',
+            'repayment_start' => 'nullable|date_format:Y-m-d',
         ]);
 
         Cache::lock('customer-debt-load', 60)->block(5, function () use ($request, $sheets, $vouchers, $data) {

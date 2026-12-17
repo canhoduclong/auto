@@ -127,3 +127,4 @@ readme.txt
 !/tests/Unit/CustomerDebtPolicyServiceTest.php
 
 !/tests/Feature/UserActivitySummaryTest.php
+!/tests/Feature/LocalReplicaTest.php

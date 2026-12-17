@@ -20,6 +20,57 @@
     @if(session('success'))
         <div class="alert alert-success" role="status">{{ session('success') }}</div>
     @endif
+    @if($localView)
+        @if(session('replica_error'))
+            <div class="alert alert-danger" role="alert">{{ session('replica_error') }}</div>
+        @endif
+        <section class="card mb-3">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div>
+                        <h2 class="h5">Dữ liệu dự phòng</h2>
+                        <p class="mb-0">Ứng dụng vẫn dùng dữ liệu lập trình. Bản dự phòng chỉ dùng để tra cứu.</p>
+                        <div class="text-muted small mt-1">
+                            @if($current)
+                                Chụp lúc {{ $formatDate($current['captured_at']) }} · Nhập lúc {{ $formatDate($current['imported_at']) }}
+                            @else
+                                Chưa có bản nhập thành công.
+                            @endif
+                        </div>
+                    </div>
+                    @if($current)
+                        <a class="btn btn-primary" href="{{ route('admin.backups.replica.preview') }}">Xem dữ liệu đồng bộ</a>
+                    @endif
+                </div>
+                <details class="border-top pt-3 mt-3" @if(!$configured) open @endif>
+                    <summary class="fw-semibold">Kết nối máy nguồn · {{ $configured ? 'Đã lưu' : 'Chưa cấu hình' }}</summary>
+                    <form class="row g-3 mt-1" method="post" action="{{ route('admin.backups.replica.connection') }}" autocomplete="off">
+                        @csrf
+                        <div class="col-12">
+                            <strong>{{ config('backup_replica.source_url') }}</strong> · Kiểm tra dữ liệu mỗi 30 giây, bản đầy đủ mỗi 5 phút khi Scheduler chạy.
+                            <div class="small text-muted">Dùng token và khóa sao lưu của máy nguồn. Chỉ nhập qua HTTPS hoặc trên máy local tin cậy. {{ $configured ? 'Để trống để giữ bí mật đã lưu.' : '' }}</div>
+                        </div>
+                        <label class="col-lg-4">Token API
+                            <input type="password" class="form-control" name="password" placeholder="{{ $configured || config('backup_replica.token') ? 'Đã có token · bỏ trống để giữ' : 'Nhập token' }}" autocomplete="new-password" minlength="32" maxlength="512">
+                        </label>
+                        <label class="col-lg-4">Khóa giải mã bản sao (base64)
+                            <input type="password" class="form-control" name="current_password" autocomplete="new-password" maxlength="64">
+                        </label>
+                        <label class="col-6 col-lg-2">Số bản dữ liệu
+                            <input type="number" class="form-control" name="database_keep" required min="1" max="1000" value="{{ $databaseKeep }}">
+                        </label>
+                        <label class="col-6 col-lg-2">Số bản đầy đủ
+                            <input type="number" class="form-control" name="full_keep" required min="1" max="100" value="{{ $fullKeep }}">
+                        </label>
+                        <div class="col-12 d-flex flex-wrap gap-2">
+                            <button class="btn btn-primary" name="action" value="save">Kiểm tra và lưu</button>
+                            <button class="btn btn-outline-secondary" name="action" value="probe">Chỉ kiểm tra API</button>
+                        </div>
+                    </form>
+                </details>
+            </div>
+        </section>
+    @endif
     @if(!$role)
         <div class="alert alert-warning">
             Chọn một vai trò trong cấu hình triển khai. Trên máy chủ chính bật <code>BACKUP_REPLICA_PUBLISH</code>. Trên máy local bật <code>BACKUP_REPLICA_PULL</code>.
@@ -29,7 +80,7 @@
             <div class="card-body d-flex flex-wrap align-items-start justify-content-between gap-3">
                 <div>
                     <h2 class="h6 mb-2">{{ $role === 'publish' ? 'Máy chủ tạo bản sao' : 'Máy local nhận bản sao' }}</h2>
-                    <span class="badge bg-{{ $enabled ? 'success' : 'secondary' }}">{{ $enabled ? 'Đang bật' : 'Đã tạm dừng' }}</span>
+                    <span class="badge bg-{{ $enabled ? 'success' : 'secondary' }}">{{ $localView && !$configured ? 'Chờ cấu hình' : ($enabled ? 'Đang bật' : 'Đã tạm dừng') }}</span>
                     @if($role === 'pull' && config('backup_replica.source_url'))
                         <div class="small text-muted mt-2">Máy nguồn {{ parse_url(config('backup_replica.source_url'), PHP_URL_HOST) }}</div>
                     @endif
@@ -51,7 +102,7 @@
             <form method="POST" action="{{ route('admin.backups.replica.run') }}">
                 @csrf
                 <input type="hidden" name="kind" value="{{ $kind }}">
-                <button class="btn btn-outline-primary" type="submit" @disabled(!$enabled || !empty($status['pending']))>{{ $role === 'publish' ? 'Tạo bản sao ngay' : 'Kiểm tra và tải ngay' }}</button>
+                <button class="btn btn-outline-primary" type="submit" @disabled(($localView && !$configured) || !$enabled || !empty($status['pending']))>{{ $role === 'publish' ? 'Tạo bản sao ngay' : 'Kiểm tra và tải ngay' }}</button>
             </form>
         </div>
 

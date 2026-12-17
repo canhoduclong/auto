@@ -129,7 +129,7 @@ class ReplicaControl
         $path = $this->path($name);
         $temporary = $path.'.tmp';
         $json = json_encode($data, JSON_THROW_ON_ERROR);
-        if (File::put($temporary, $json) !== strlen($json) || !chmod($temporary, 0600) || !rename($temporary, $path)) {
+        if (File::put($temporary, $json) !== strlen($json) || !chmod($temporary, config('backup_replica.local_view') && $this->role() === 'pull' ? 0640 : 0600) || !rename($temporary, $path)) {
             throw new RuntimeException('Không thể lưu trạng thái đồng bộ.');
         }
     }

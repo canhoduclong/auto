@@ -92,7 +92,21 @@ class CustomerDebtMonitorTest extends TestCase
             $t->timestamps();
         });
         $this->tables[] = 'customer_addresses';
+        Schema::create('order_old_debt_collections', function (Blueprint $table) {
+            $table->temporary();
+            $table->unsignedBigInteger('order_id')->primary();
+            $table->unsignedBigInteger('customer_id');
+            $table->unsignedBigInteger('amount');
+            $table->unsignedBigInteger('approved_by')->nullable();
+            $table->timestamp('approved_at')->nullable();
+        });
+        $this->tables[] = 'order_old_debt_collections';
+
         Schema::create('orders', function (Blueprint $t) {
+            $t->string('code')->nullable();
+            $t->string('status')->default('completed');
+            $t->boolean('is_return_order')->default(false);
+            $t->timestamp('trash_at')->nullable();
             $t->temporary();
             $t->id();
             $t->unsignedBigInteger('customer_id');
@@ -1313,19 +1327,6 @@ class CustomerDebtMonitorTest extends TestCase
 
     public function test_accounting_approves_the_order_old_debt_amount_instead_of_the_current_default(): void
     {
-        Schema::create('order_old_debt_collections', function (Blueprint $table) {
-            $table->temporary();
-            $table->unsignedBigInteger('order_id')->primary();
-            $table->unsignedBigInteger('customer_id');
-            $table->unsignedBigInteger('amount');
-            $table->unsignedBigInteger('approved_by')->nullable();
-            $table->timestamp('approved_at')->nullable();
-        });
-        $this->tables[] = 'order_old_debt_collections';
-
-        Schema::table('orders', function (Blueprint $table) {
-            $table->string('status')->nullable();
-        });
         Schema::create('order_histories', function (Blueprint $table) {
             $table->temporary();
             $table->id();
@@ -1389,9 +1390,23 @@ class CustomerDebtMonitorTest extends TestCase
             self::assertArrayHasKey('amount', $exception->errors());
         }
 
+        self::assertTrue($vouchers->pendingRepayments($customer)->contains('order_id', $order->id));
+        $beforeApproval = (array) DB::table('orders')->find($order->id);
         $approved = $accounting->approveOldDebtCollection(
             $this->request(['amount' => 150], 'accountant'), $order, $collections
         )->getData(true)['old_debt_collection'];
+        $vouchers->saveRepaymentPlan($customer, [
+            'revision' => $vouchers->repaymentPlanRevision($customer),
+            'repayment_opening' => 500,
+            'repayment_default' => 300,
+        ]);
+        $vouchers->rememberRepaymentDefault(1, 400);
+        $history = $vouchers->repayments($customer);
+        self::assertCount(1, $history);
+        self::assertFalse($vouchers->pendingRepayments($customer)->contains('order_id', $order->id));
+        self::assertSame($beforeApproval, (array) DB::table('orders')->find($order->id));
+        self::assertSame(350, $history->first()['remaining']);
+        self::assertSame('order-'.$order->id, $history->first()['id']);
         self::assertSame(150, $approved['amount']);
         self::assertTrue($approved['approved']);
         self::assertSame($approved, $collections->forOrders(collect([$order]))->get($order->id));
@@ -1411,6 +1426,17 @@ class CustomerDebtMonitorTest extends TestCase
         $view = fn ($section) => $controller->index(
             $this->request($identity + ['debt_section' => $section], 'accountant'), $sheets
         )->getData();
+        $reconciliation = function () use ($view) {
+            $report = $view('vouchers');
+
+            return [
+                $report['opening'], $report['closing'], $report['periodNetDebt'],
+                $report['detailPayments'], $report['detailSettlementTotal'],
+                $report['voucherRegister']['totalReceivable'], $report['voucherRegister']['purchaseTotals'],
+                $report['debtTracking'],
+            ];
+        };
+        $beforePlan = $reconciliation();
         $plan = $view('repayment-plan');
         $controller->saveRepaymentPlan($this->request($identity + [
             'revision' => $plan['repaymentPlanRevision'],
@@ -1419,6 +1445,7 @@ class CustomerDebtMonitorTest extends TestCase
         ], 'accountant'), $sheets, $vouchers);
         self::assertSame(['note' => 'Trả cùng mỗi lần mua hàng', 'amount' => 200], $view('vouchers')['voucherRegister']['repaymentPlan']);
 
+        self::assertSame($beforePlan, $reconciliation());
         $save = function (array $data, bool $proof = false) use ($identity, $view, $sheets, $vouchers, $controller) {
             $request = $this->request($identity + $data + ['revision' => $view('vouchers')['voucherRegister']['revision']], 'accountant');
             if ($proof) {
@@ -1440,6 +1467,23 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(150, $history[$paymentRequest['id']]['repayment_amount']);
         self::assertSame(200, $history[$receipt['id']]['repayment_amount']);
         self::assertSame(350, $history->sum('repayment_amount'));
+        self::assertNull($history->first()['remaining']);
+        $beforeOpening = $reconciliation();
+        $controller->saveRepaymentPlan($this->request($identity + [
+            'revision' => $vouchers->repaymentPlanRevision(['customer_id' => 1]),
+            'repayment_opening' => 500, 'repayment_start' => '2026-11-20',
+        ], 'accountant'), $sheets, $vouchers);
+        $data = $view('repayment-plan');
+        self::assertSame([150, 350], $data['repaymentHistory']->pluck('remaining')->all());
+        self::assertSame($beforeOpening, $reconciliation());
+        $save(['voucher_id' => $receipt['id'], 'paid' => 1000, 'repayment_amount' => 0]);
+        self::assertSame(350, $view('repayment-plan')['repaymentHistory']->first()['remaining']);
+        self::assertSame($beforeOpening, $reconciliation());
+        $html = view('customer-debt.repayment-plan', $data + ['errors' => new \Illuminate\Support\ViewErrorBag])->render();
+        self::assertStringContainsString('Công nợ còn lại', $html);
+        self::assertStringContainsString('150 đ', $html);
+        $prior = $vouchers->repayments(['customer_id'=>1], ['opening'=>500,'start'=>'2026-11-21']);
+        self::assertEmpty($prior->where('included', true));
     }
 
     public function test_amount_only_request_creates_both_prints_without_purchase_days_or_payment(): void
@@ -3641,8 +3685,6 @@ class CustomerDebtMonitorTest extends TestCase
     private function systemAccountingFixture(): void
     {
         Schema::table('orders', function (Blueprint $t) {
-            $t->string('code')->nullable();
-            $t->string('status')->default('completed');
             $t->bigInteger('amount_paid')->default(0);
             $t->bigInteger('collected_amount')->default(0);
         });

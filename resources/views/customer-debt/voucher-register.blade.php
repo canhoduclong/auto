@@ -178,10 +178,10 @@
             @endif
             @if($voucherRegister['repaymentPlan'] || !empty($editing['repayment_amount']))
                 <label class="col-sm-6" data-voucher-payment-field @if($amountOnly) hidden @endif>
-                    <span class="form-label">Thu công nợ:</span>
+                    <span class="form-label">Thu nợ cũ (theo dõi riêng)</span>
                     <input name="repayment_amount" type="number" min="0" max="999999999999999" step="1" class="form-control"
-                        value="{{ old('repayment_amount', $editing ? ($editing['repayment_amount'] ?? 0) : ($voucherRegister['repaymentPlan']['amount'] ?? 0)) }}" @disabled($amountOnly)>
-                    <span class="small text-muted">Số tiền thu theo phương án, nằm trong số phải thu của phiếu.</span>
+                        value="{{ old('repayment_amount', $editing['repayment_amount'] ?? 0) }}" @disabled($amountOnly)>
+                    <span class="small text-muted">Chỉ nhập phần thu nợ cũ có trong phiếu. Để 0 nếu đã ghi nhận theo đơn hàng. Khoản này không điều chỉnh số dư đối chiếu.</span>
                     @error('repayment_amount')<span class="text-danger small d-block">{{ $message }}</span>@enderror
                 </label>
             @endif
