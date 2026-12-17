@@ -27,7 +27,7 @@ class CustomerDebtMonitorController extends Controller
     public function index(Request $request, CustomerDebtSheetService $service)
     {
         $purchasePageSizes = [20, 50, 100, 150, 200];
-        $data = $request->validate(['presentation' => 'nullable|in:customer,payment-request,receipt', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d', 'tab' => 'nullable|in:orders,all', 'sort' => 'nullable|in:overdue_days', 'direction' => 'nullable|in:asc,desc', 'search' => 'nullable|string|max:150', 'sale' => ['nullable', 'string', 'regex:/^(user:[0-9]+|sheet:[a-f0-9]{16}|unassigned)$/'], 'recovery' => 'nullable|in:normal,difficult,unrecoverable,flagged,all', 'alert' => 'nullable|in:overdue,remind,medium,high,very_high', 'customer' => 'nullable|string|size:64', 'system_customer' => 'nullable|integer|min:1', 'window' => 'nullable|in:recent,all,custom', 'report_from' => 'nullable|required_with:report_to|date_format:Y-m-d', 'report_to' => 'nullable|required_with:report_from|date_format:Y-m-d|after_or_equal:report_from', 'debt_section' => 'nullable|in:cycles,bill,mixed,batch,vouchers,repayment-plan', 'voucher_page' => 'nullable|integer|min:1', 'voucher_purchases_page' => 'nullable|integer|min:1', 'voucher_purchases_size' => 'nullable|in:20,50,100', 'voucher_selected' => 'nullable|array|list|max:100', 'voucher_selected.*' => 'required|date_format:Y-m-d|distinct', 'edit_voucher' => 'nullable|uuid', 'new_voucher' => 'nullable|in:receipt,payment-request', 'cycle_date' => 'nullable|date_format:Y-m-d', 'cycle_from' => 'nullable|date_format:Y-m-d', 'transition_preview' => 'nullable|date_format:Y-m-d', 'transition_method' => 'nullable|required_with:transition_preview|in:batch,bill,mixed,cycle', 'transition_end' => 'nullable|date_format:Y-m-d|after_or_equal:transition_preview', 'allocate' => 'nullable|string|max:160', 'purchase_page' => 'nullable|integer|min:1', 'purchase_per_page' => 'nullable|in:'.implode(',', $purchasePageSizes), 'payment_page' => 'nullable|integer|min:1', 'adjustment_page' => 'nullable|integer|min:1', 'detail_page' => 'nullable|integer|min:1', 'debt_page' => 'nullable|integer|min:1', 'issue_page' => 'nullable|integer|min:1']);
+        $data = $request->validate(['presentation' => 'nullable|in:customer,payment-request,receipt', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d', 'tab' => 'nullable|in:orders,all', 'sort' => 'nullable|in:overdue_days', 'direction' => 'nullable|in:asc,desc', 'search' => 'nullable|string|max:150', 'sale' => ['nullable', 'string', 'regex:/^(user:[0-9]+|sheet:[a-f0-9]{16}|unassigned)$/'], 'recovery' => 'nullable|in:normal,difficult,unrecoverable,flagged,all', 'alert' => 'nullable|in:overdue,remind,medium,high,very_high', 'customer' => 'nullable|string|size:64', 'system_customer' => 'nullable|integer|min:1', 'window' => 'nullable|in:recent,all,custom', 'report_from' => 'nullable|required_with:report_to|date_format:Y-m-d', 'report_to' => 'nullable|required_with:report_from|date_format:Y-m-d|after_or_equal:report_from', 'debt_section' => 'nullable|in:cycles,bill,mixed,batch,vouchers,repayment-plan', 'repayment_page' => 'nullable|integer|min:1', 'repayment_size' => 'nullable|in:'.implode(',', $purchasePageSizes), 'voucher_page' => 'nullable|integer|min:1', 'voucher_purchases_page' => 'nullable|integer|min:1', 'voucher_purchases_size' => 'nullable|in:20,50,100', 'voucher_selected' => 'nullable|array|list|max:100', 'voucher_selected.*' => 'required|date_format:Y-m-d|distinct', 'edit_voucher' => 'nullable|uuid', 'new_voucher' => 'nullable|in:receipt,payment-request', 'cycle_date' => 'nullable|date_format:Y-m-d', 'cycle_from' => 'nullable|date_format:Y-m-d', 'transition_preview' => 'nullable|date_format:Y-m-d', 'transition_method' => 'nullable|required_with:transition_preview|in:batch,bill,mixed,cycle', 'transition_end' => 'nullable|date_format:Y-m-d|after_or_equal:transition_preview', 'allocate' => 'nullable|string|max:160', 'purchase_page' => 'nullable|integer|min:1', 'purchase_per_page' => 'nullable|in:'.implode(',', $purchasePageSizes), 'payment_page' => 'nullable|integer|min:1', 'adjustment_page' => 'nullable|integer|min:1', 'detail_page' => 'nullable|integer|min:1', 'debt_page' => 'nullable|integer|min:1', 'issue_page' => 'nullable|integer|min:1']);
         $from = $data['from'] ?? now()->toDateString();
         $to = $data['to'] ?? now()->toDateString();
         Validator::make(['from' => $from, 'to' => $to], ['to' => 'after_or_equal:from'])->validate();
@@ -130,7 +130,7 @@ class CustomerDebtMonitorController extends Controller
             $debtTracking = $vouchers->trackingTotals($totalReceivable, $activeDebtReviews->all());
         }
 
-        $repaymentPlan = $repaymentPlanRevision = null;
+        $repaymentPlan = $repaymentPlanRevision = $repaymentSummary = $repaymentPage = null;
         $repaymentHistory = $pendingRepayments = collect();
         if (($data['debt_section'] ?? null) === 'repayment-plan') {
             abort_unless($canManageVouchers, 403);
@@ -138,6 +138,26 @@ class CustomerDebtMonitorController extends Controller
             $repaymentPlanRevision = $vouchers->repaymentPlanRevision($selected);
             $repaymentHistory = $vouchers->repayments($selected, $repaymentPlan);
             $pendingRepayments = $vouchers->pendingRepayments($selected);
+            // Calculate the complete plan before slicing the visible page. The ledger is read-only here.
+            $confirmed = $repaymentHistory->where('included', true);
+            $collected = $confirmed->sum('repayment_amount');
+            $timezone = config('app.display_timezone') ?: config('app.timezone');
+            $asOf = now($timezone);
+            $repaymentSummary = [
+                'asOf' => $asOf,
+                'receivable' => $totalReceivable,
+                'collected' => $collected,
+                'remaining' => isset($repaymentPlan['opening']) ? $repaymentPlan['opening'] - $collected : null,
+                'today' => $confirmed->filter(fn ($row) => \Carbon\Carbon::parse($row['repayment_paid_at'])
+                    ->timezone($timezone)->isSameDay($asOf))->sum('repayment_amount'),
+            ];
+            $size = (int) ($data['repayment_size'] ?? 50);
+            $page = min((int) ($data['repayment_page'] ?? 1), max(1, (int) ceil($repaymentHistory->count() / $size)));
+            $repaymentPage = new \Illuminate\Pagination\LengthAwarePaginator(
+                $repaymentHistory->forPage($page, $size)->values(), $repaymentHistory->count(), $size, $page,
+                ['path' => $request->url(), 'pageName' => 'repayment_page', 'query' => $request->query(),
+                    'fragment' => 'repayment-payments']
+            );
         }
 
         $voucherRegister = null;
@@ -412,7 +432,7 @@ class CustomerDebtMonitorController extends Controller
             ? (string) Setting::get($this->noteKey($selected), '')
             : null;
 
-        return view('customer-debt.index', compact('purchaseReviews', 'orders', 'groups', 'debts', 'snapshot', 'canLoad', 'from', 'to', 'tab', 'selected', 'opening', 'reportFrom', 'reportTo', 'reportMode', 'reportAlerts', 'reportLastPurchase', 'reportLastPayment', 'purchases', 'purchasePageSizes', 'payments', 'detailSales', 'detailGifts', 'detailPayments', 'detailSettlementTotal', 'detailSalesPayments', 'periodNetDebt', 'closing', 'issueRows', 'issueTotal', 'customerDebts', 'saleOptions', 'canAdjust', 'balanceAdjustments', 'detailAdjustments', 'connectionEmail', 'canCreateQuickCustomer', 'quickCustomerSales', 'settlementMethod', 'allocation', 'changeDate', 'currentSettlementMethod', 'settlementChanges', 'nextSettlementMethod', 'latestChangeDate', 'paymentPeriods', 'billPeriods', 'billGroups', 'settlementReturnDate', 'canManageAllocation', 'canManageVouchers', 'voucherRegister', 'repaymentPlan', 'repaymentPlanRevision', 'repaymentHistory', 'pendingRepayments', 'debtTracking', 'allocationRevision', 'settlementPreview', 'allocationForm', 'missingAllocationKeys', 'detailPolicyAction', 'detailPolicyKey', 'reminderHistory', 'debtNote', 'cycleHistory', 'cycleDocuments', 'cycleArchives', 'cyclePreview', 'cycleDraft', 'cycleError'));
+        return view('customer-debt.index', compact('purchaseReviews', 'orders', 'groups', 'debts', 'snapshot', 'canLoad', 'from', 'to', 'tab', 'selected', 'opening', 'reportFrom', 'reportTo', 'reportMode', 'reportAlerts', 'reportLastPurchase', 'reportLastPayment', 'purchases', 'purchasePageSizes', 'payments', 'detailSales', 'detailGifts', 'detailPayments', 'detailSettlementTotal', 'detailSalesPayments', 'periodNetDebt', 'closing', 'issueRows', 'issueTotal', 'customerDebts', 'saleOptions', 'canAdjust', 'balanceAdjustments', 'detailAdjustments', 'connectionEmail', 'canCreateQuickCustomer', 'quickCustomerSales', 'settlementMethod', 'allocation', 'changeDate', 'currentSettlementMethod', 'settlementChanges', 'nextSettlementMethod', 'latestChangeDate', 'paymentPeriods', 'billPeriods', 'billGroups', 'settlementReturnDate', 'canManageAllocation', 'canManageVouchers', 'voucherRegister', 'repaymentPlan', 'repaymentPlanRevision', 'repaymentHistory', 'pendingRepayments', 'repaymentSummary', 'repaymentPage', 'debtTracking', 'allocationRevision', 'settlementPreview', 'allocationForm', 'missingAllocationKeys', 'detailPolicyAction', 'detailPolicyKey', 'reminderHistory', 'debtNote', 'cycleHistory', 'cycleDocuments', 'cycleArchives', 'cyclePreview', 'cycleDraft', 'cycleError'));
     }
 
     public function changeSettlementMethod(Request $request, CustomerDebtSheetService $sheets, CustomerDebtManualAllocationService $manual)

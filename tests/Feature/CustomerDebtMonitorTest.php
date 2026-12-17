@@ -1486,6 +1486,50 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertEmpty($prior->where('included', true));
     }
 
+    public function test_repayment_pages_and_zalo_use_all_confirmed_payments_only(): void
+    {
+        $this->collectionClock('2026-11-20 12:00:00');
+        $sheets = $this->service([
+            array_replace($this->entry('CRM01', 'Chị Bình', 1), ['date' => '2026-11-18', 'amount' => 90000]),
+        ]);
+        $customer = ['customer_id' => 1];
+        $vouchers = app(CustomerDebtVouchers::class);
+        $vouchers->saveRepaymentPlan($customer, [
+            'revision' => $vouchers->repaymentPlanRevision($customer),
+            'repayment_opening' => 10000, 'repayment_start' => '2026-11-19',
+        ]);
+        foreach (range(1, 53) as $i) {
+            $id = DB::table('orders')->insertGetId(['customer_id' => 1, 'code' => 'TEST-'.$i, 'delivery_date' => '2026-11-18']);
+            DB::table('order_old_debt_collections')->insert([
+                'order_id' => $id, 'customer_id' => 1, 'amount' => 100,
+                'approved_at' => match ($i) {
+                    1 => '2026-11-18 10:00:00',
+                    52 => '2026-11-20 09:00:00',
+                    53 => null,
+                    default => '2026-11-19 11:00:00',
+                },
+            ]);
+        }
+        $view = fn ($params) => (new CustomerDebtMonitorController)->index(
+            $this->request($params + ['system_customer' => 1, 'debt_section' => 'repayment-plan'], 'accountant'), $sheets
+        )->getData();
+        $data = $view([]);
+        self::assertCount(50, $data['repaymentPage']);
+        self::assertCount(1, $data['pendingRepayments']);
+        self::assertSame(100, $data['repaymentSummary']['today']);
+        self::assertSame(5100, $data['repaymentSummary']['collected']);
+        self::assertSame(4900, $data['repaymentSummary']['remaining']);
+        self::assertEquals(90000, $data['repaymentSummary']['receivable']);
+        $second = $view(['repayment_page' => 2]);
+        self::assertCount(2, $second['repaymentPage']);
+        self::assertSame(9900, $second['repaymentPage']->first()['remaining']);
+        self::assertCount(20, $view(['repayment_size' => 20])['repaymentPage']);
+        $html = view('customer-debt.repayment-plan', $second + ['errors' => new \Illuminate\Support\ViewErrorBag])->render();
+        self::assertStringContainsString('Thanh toán nợ cũ hôm nay: 100 đ', $html);
+        self::assertStringContainsString('Tổng đã thanh toán (gồm hôm nay): 5.100 đ', $html);
+        self::assertStringContainsString('Công nợ còn lại: 4.900 đ', $html);
+    }
+
     public function test_amount_only_request_creates_both_prints_without_purchase_days_or_payment(): void
     {
         $this->collectionClock('2026-11-20 12:00:00');

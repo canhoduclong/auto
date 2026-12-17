@@ -305,3 +305,55 @@ details > form > .debt-cycle-edit-name { margin-top: 14px; }
 }
 
 .debt-report-tracking { grid-template-columns:repeat(2,minmax(0,1fr)); }
+
+/* Phương án trả nợ */
+.rp { display:grid; gap:16px; color:#193352; font-variant-numeric:tabular-nums; }
+.rp > *, .rp-fields > *, .rp-inputs > * { min-width:0; }
+.rp h3,.rp h4 { margin:0; font-weight:650; font-size:16px; line-height:1.45; }
+.rp h3 { font-size:19px; }
+.rp-bar,.rp-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.rp-bar { justify-content:space-between; }
+.rp small,.rp-sub { display:block; color:#586b82; font-size:13px; margin-top:4px; }
+.rp-feedback:empty { display:none; }
+.rp-feedback { color:#09644f; }
+.rp-totals,.rp-fields,.rp-inputs,.rp-columns { display:grid; gap:16px; }
+.rp-totals { grid-template-columns:repeat(4,minmax(0,1fr)); gap:0; background:#f2f6fc; border-radius:12px; }
+.rp-totals > div { padding:16px 20px; overflow-wrap:anywhere; }
+.rp-totals span { font-size:13px; }
+.rp-totals strong { display:block; font-size:clamp(17px,1.45vw,24px); margin-top:5px; line-height:1.25; }
+.rp-totals > div:nth-child(2),.rp-totals > div:nth-child(3) { color:#08745b; }
+.rp-totals > div:last-child { background:#153e69; color:white; border-radius:10px; }
+.rp-totals small { color:inherit; }
+.rp-fields,.rp-inputs { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.rp-fields > section + section { border-left:1px solid #dbe3ef; padding-left:18px; }
+.rp-inputs { margin:12px 0 6px; gap:12px; }
+.rp label { margin:0; font-size:13px; font-weight:500; }
+.rp-inputs .form-control { margin-top:5px; min-height:40px; font-size:14px; }
+.rp-save { margin-top:14px; padding-top:12px; border-top:1px solid #e2eaf4; }
+.rp-columns { grid-template-columns:minmax(0,2fr) minmax(285px,1fr); align-items:start; scroll-margin-top:85px; }
+.rp-count { display:inline-block; background:#ebf2ff; color:#175fb7; font-size:13px; padding:2px 8px; border-radius:14px; }
+.rp-pending { background:#fff5de; color:#855000; border-radius:7px; padding:10px 12px; margin-top:15px; }
+.rp-order { padding:13px 0; border-bottom:1px solid #edf1f6; }
+.rp-order:last-child { border:0; padding-bottom:0; }
+.rp table th { color:#465f7b; background:#f3f7fb; font-weight:600; }
+.rp table td,.rp table th { padding:12px; font-size:13px; }
+.rp table td:last-child { white-space:nowrap; }
+.rp .btn { border-radius:7px; padding:8px 14px; font-weight:500; }
+.rp .btn-primary { color:white; background:#1764cf; border:1px solid #1764cf; }
+.rp .btn-primary:hover { background:#104fa8; }
+.rp .btn-outline-secondary { background:white; border:1px solid #b6c6da; color:#254365; }
+.rp .btn-outline-secondary:hover { background:#edf4ff; }
+#rp-size { display:block !important; width:auto; }
+#rp-size + .nice-select { display:none !important; }
+@media(max-width:1100px) {
+    .rp-fields { grid-template-columns:1fr; }
+    .rp-fields > section + section { padding:14px 0 0; border-left:0; border-top:1px solid #dbe3ef; }
+    .rp-totals { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:900px) { .rp-columns { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:580px) {
+    .rp-inputs { grid-template-columns:1fr; }
+    .rp-totals > div { padding:12px; }
+    .rp table td,.rp table th { padding:8px 4px; font-size:12px; }
+    .rp table small { font-size:11px; }
+}
