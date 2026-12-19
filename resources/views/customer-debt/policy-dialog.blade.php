@@ -32,7 +32,7 @@
             <select id="debt-policy-cycle-type" class="form-select mb-3" name="cycle_type">
                 <option value="weekly">Hằng tuần</option>
                 <option value="monthly">Hằng tháng</option>
-                <option value="latest_order">Tính từ đơn mới nhất</option>
+                <option value="latest_order">Theo số ngày cố định</option>
             </select>
             <fieldset data-policy-weekly>
                 @foreach(['cycle_close_weekday' => 'Thứ chốt gửi công nợ', 'cycle_weekday' => 'Thứ thanh toán'] as $field => $label)
@@ -51,9 +51,9 @@
                 @endforeach
             </fieldset>
             <fieldset data-policy-latest-order hidden disabled>
-                <label for="debt-policy-cycle-days" class="form-label">Số ngày từ đơn mới nhất đến ngày chốt</label>
+                <label for="debt-policy-cycle-days" class="form-label">Số ngày mỗi kỳ (tính cả ngày đầu)</label>
                 <input id="debt-policy-cycle-days" class="form-control mb-2" name="cycle_days" type="number" min="1" max="3650" required>
-                <p class="small text-muted">Ngày chốt và hạn thanh toán được tính lại khi có đơn mới.</p>
+                <p class="small text-muted">Kỳ đầu tính từ ngày lấy hàng đầu tiên. Kỳ sau bắt đầu ngay sau ngày chốt trước. Đơn mới không làm dời ngày chốt.</p>
             </fieldset>
             <p data-policy-calendar-help class="small text-muted">Nếu ngày thanh toán đứng trước ngày chốt, hạn thanh toán chuyển sang tuần hoặc tháng kế tiếp.</p>
         </fieldset>

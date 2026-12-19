@@ -4,7 +4,7 @@
         <span class="badge bg-info text-dark">Thanh toán định kỳ</span>
     @endif
     @if($policy['cycle_type'] === 'latest_order')
-        <div>Chốt và thanh toán sau {{ $policy['cycle_days'] ?? 7 }} ngày tính từ đơn mới nhất</div>
+        <div>Chốt và thanh toán mỗi {{ $policy['cycle_days'] ?? 7 }} ngày kể từ ngày đầu kỳ</div>
     @elseif($policy['cycle_type'] === 'monthly')
         <div>Chốt gửi ngày {{ $policy['cycle_close_monthday'] ?? $policy['cycle_monthday'] }} · Thanh toán ngày {{ $policy['cycle_monthday'] }} hằng tháng</div>
     @else

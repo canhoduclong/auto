@@ -33,6 +33,12 @@ class OrderNotificationService
             return;
         }
 
+        $steps = app(ApprovalService::class)->activeOrderSteps($order);
+        if ($steps->first()?->step?->assigned_user_id) {
+            $this->notifyAssigned($order, $steps);
+            return;
+        }
+
         $recipients = collect([$sale])
             ->merge($this->relatedManagementUsers($sale))
             ->unique('id')
@@ -42,6 +48,16 @@ class OrderNotificationService
             $recipients,
             new OrderWorkflowNotification($order, OrderWorkflowNotification::SUBMITTED, $sale->id),
         );
+    }
+
+    public function notifyAssigned(Order $order, Collection $steps): void
+    {
+        if (Schema::hasTable('notifications')) {
+            Notification::send(
+                User::whereIn('id', $steps->pluck('step.assigned_user_id'))->get(),
+                new OrderWorkflowNotification($order, OrderWorkflowNotification::ASSIGNED, $order->user_id),
+            );
+        }
     }
 
     public function notifyApproved(Order $order, User $manager): void

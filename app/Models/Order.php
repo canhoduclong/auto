@@ -306,6 +306,32 @@ class Order extends Model
         });
     }
     
+    public function scopeAwaitingApprovalBy($query, int $actorId, array $roles = [])
+    {
+        return $query->whereExists(function ($sub) use ($actorId, $roles) {
+            $sub->selectRaw('1')->from('approval_orders as ao')
+                ->join('approval_steps as aps', 'aps.id', '=', 'ao.approval_step_id')
+                ->whereColumn('ao.order_id', 'orders.id')
+                ->where('ao.status', 'pending')
+                ->where(function ($actor) use ($actorId, $roles) {
+                    $actor->where('aps.assigned_user_id', $actorId);
+                    if ($roles) {
+                        $actor->orWhere(fn ($legacy) => $legacy->whereNull('aps.assigned_user_id')
+                            ->whereIn(\Illuminate\Support\Facades\DB::raw('LOWER(aps.role_slug)'), $roles));
+                    }
+                })
+                ->where(function ($stage) {
+                    $stage->where(fn ($legacy) => $legacy->whereNull('aps.approval_level')->where('aps.parallel', true))->orWhereNotExists(function ($prior) {
+                        $prior->selectRaw('1')->from('approval_orders as prev')
+                            ->join('approval_steps as p', 'p.id', '=', 'prev.approval_step_id')
+                            ->whereColumn('prev.order_id', 'ao.order_id')
+                            ->where('prev.status', 'pending')
+                            ->whereRaw('COALESCE(p.approval_level, p.step_order) < COALESCE(aps.approval_level, aps.step_order)');
+                    });
+                });
+        });
+    }
+
     public function approvals()
     {
         return $this->hasMany(ApprovalOrder::class);

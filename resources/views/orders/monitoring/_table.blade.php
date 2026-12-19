@@ -9,7 +9,7 @@
                 <th>Trạng thái đơn</th>
                 <th>Tạo lúc</th>
                 @foreach($steps as $step)
-                    <th>B{{ $step->step_order }} - {{ strtoupper(str_replace('_', ' ', (string) $step->role_slug)) }}</th>
+                    <th>Cấp {{ $step->approval_level ?? ($step->parallel ? 1 : $loop->iteration) }} - {{ $step->assignee?->name ?? strtoupper(str_replace('_', ' ', (string) $step->role_slug)) }}</th>
                 @endforeach
             </tr>
         </thead>
@@ -41,6 +41,7 @@
 
                                 $statusText = match ($cell['status']) {
                                     'approved' => 'Đã duyệt',
+                                    'skipped' => 'Bỏ qua',
                                     'rejected' => 'Từ chối',
                                     'returned' => 'Trả hàng',
                                     'processing' => 'Đang đóng hàng',

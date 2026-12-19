@@ -13,7 +13,7 @@
         <label class="form-label mt-3" for="acc-payment-mode">Phân loại thanh toán</label>
         <select class="form-select" id="acc-payment-mode" name="payment_mode"><option value="default">Mặc định</option><option value="cycle">Thanh toán theo chu kỳ</option></select>
         <div data-cycle-fields>
-        <label class="form-label mt-3" for="acc-cycle-type">Lịch thanh toán</label><select class="form-select" id="acc-cycle-type" name="cycle_type"><option value="weekly">Hằng tuần</option><option value="monthly">Hằng tháng</option><option value="latest_order">Tính từ đơn mới nhất</option></select>
+        <label class="form-label mt-3" for="acc-cycle-type">Lịch thanh toán</label><select class="form-select" id="acc-cycle-type" name="cycle_type"><option value="weekly">Hằng tuần</option><option value="monthly">Hằng tháng</option><option value="latest_order">Theo số ngày cố định</option></select>
         <div data-weekly-fields>
         <label class="form-label mt-2" for="acc-close-weekday">Thứ chốt công nợ</label><select class="form-select" id="acc-close-weekday" name="cycle_close_weekday">@foreach([1=>'Thứ hai',2=>'Thứ ba',3=>'Thứ tư',4=>'Thứ năm',5=>'Thứ sáu',6=>'Thứ bảy',7=>'Chủ nhật'] as $value=>$label)<option value="{{ $value }}">{{ $label }}</option>@endforeach</select>
         <label class="form-label mt-2" for="acc-weekday">Thứ thanh toán</label><select class="form-select" id="acc-weekday" name="cycle_weekday">@foreach([1=>'Thứ hai',2=>'Thứ ba',3=>'Thứ tư',4=>'Thứ năm',5=>'Thứ sáu',6=>'Thứ bảy',7=>'Chủ nhật'] as $value=>$label)<option value="{{ $value }}">{{ $label }}</option>@endforeach</select>
@@ -22,7 +22,7 @@
         <label class="form-label mt-2" for="acc-monthday">Ngày thanh toán trong tháng</label><input class="form-control" id="acc-monthday" name="cycle_monthday" type="number" min="1" max="31">
         </div>
         <div data-latest-order-fields>
-            <label class="form-label mt-2" for="acc-cycle-days">Số ngày từ đơn mới nhất đến ngày chốt</label>
+            <label class="form-label mt-2" for="acc-cycle-days">Số ngày mỗi kỳ (tính cả ngày đầu)</label>
             <input class="form-control" id="acc-cycle-days" name="cycle_days" type="number" min="1" max="3650">
         </div>
         <p data-calendar-help class="small text-muted mt-2">Công nợ phát sinh đến hết ngày chốt thuộc kỳ này; sau ngày chốt thuộc kỳ tiếp theo. Nếu ngày thanh toán đứng trước ngày chốt, thanh toán vào tuần/tháng kế tiếp. Tháng thiếu ngày dùng ngày cuối tháng.</p>

@@ -425,6 +425,7 @@
                         <li><a href="{{ $taskMenuItem['url'] }}" class="d-block py-1 {{ $taskMenuItem['active'] ? 'fw-semibold' : '' }}"><i class="bi bi-{{ $taskMenuItem['icon'] }} me-1"></i> {{ $taskMenuItem['label'] }}</a></li>
                     @endforeach
                     <li class="pt-2 pb-1 text-muted small text-uppercase fw-semibold">Đơn hàng &amp; Kinh doanh</li>
+                    <li><a href="{{ route('assigned-orders.index') }}" class="d-block py-1">Đơn chờ tôi duyệt</a></li>
                     @if(Auth::user()->isSalesFlowRole())
                         <li><a href="{{ $offcanvasCanViewMonitoring ? route('pages.my_orders.monitoring', ['tab' => 'drafts']) : route('pages.my_order_drafts') }}" class="d-block py-1"><i class="bi bi-file-earmark-text me-1"></i> Đơn nháp</a></li>
                     @endif
@@ -675,6 +676,7 @@
                                         @endif
                                         <div class="dropdown-divider my-0"></div>
                                         <div class="px-3 py-2 text-muted small text-uppercase fw-semibold">Điều hành &amp; Giao việc</div>
+                                        <a class="dropdown-item" href="{{ route('assigned-orders.index') }}">Đơn chờ tôi duyệt</a>
                                         @foreach(\App\Support\WebTaskNavigation::items(Auth::user()) as $taskMenuItem)
                                             <a class="dropdown-item {{ $taskMenuItem['active'] ? 'active' : '' }}" href="{{ $taskMenuItem['url'] }}">
                                                 <i class="bi bi-{{ $taskMenuItem['icon'] }}"></i> {{ $taskMenuItem['label'] }}

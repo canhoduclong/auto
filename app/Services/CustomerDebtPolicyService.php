@@ -250,11 +250,21 @@ class CustomerDebtPolicyService
         }
     }
 
+    // Keep the persisted latest_order key for existing policies. Each period includes its first day.
+    public function periodStart(array $policy, string $start, string $purchase): CarbonImmutable
+    {
+        $length = max(1, (int) ($policy['cycle_days'] ?? 7));
+        $from = CarbonImmutable::parse($start);
+        $days = max(0, (int) $from->diffInDays(CarbonImmutable::parse($purchase), false));
+
+        return $from->addDays(intdiv($days, $length) * $length);
+    }
+
     /** Return the first scheduled close on or after the anchor, and its payment due date. */
     public function cycleDates(array $policy, CarbonImmutable $anchor): array
     {
         if ($policy['cycle_type'] === 'latest_order') {
-            $close = $anchor->addDays((int) ($policy['cycle_days'] ?? 7));
+            $close = $anchor->addDays(max(1, (int) ($policy['cycle_days'] ?? 7)) - 1);
 
             return [$close, $close];
         }
@@ -364,7 +374,11 @@ class CustomerDebtPolicyService
         $usesCycle = self::currentSettlementMethod($policy, $today->toDateString()) === 'cycle';
         if ($usesCycle) {
             $dueDate = null;
-            $anchor = $policy['cycle_type'] === 'latest_order' ? $latestDelivery : $oldest;
+            $anchor = $oldest;
+            if ($policy['cycle_type'] === 'latest_order') {
+                $first = collect($entries)->where('type', 'sale')->where('amount', '>', 0)->where('date', '<=', $today->toDateString())->min('date');
+                $anchor = $first && $oldest ? $this->periodStart($policy, $first, max($first, $oldest))->toDateString() : null;
+            }
             if ($balance > 0 && $anchor) {
                 [$close, $due] = $this->cycleDates($policy, CarbonImmutable::parse($anchor));
                 $cycleCloseDate = $close->toDateString();

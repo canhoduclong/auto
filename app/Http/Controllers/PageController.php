@@ -1291,6 +1291,11 @@ class PageController extends Controller
                 ->sortBy(fn ($approval) => $approval->step->step_order ?? PHP_INT_MAX)
                 ->first();
 
+            if ($currentStep?->step?->role_slug === 'assigned_user') {
+                $canApproveByOrder[$order->id] = app(ApprovalService::class)->canApproveCurrentStep($order, $user);
+                continue;
+            }
+
             $isInApprovalScope = $canApproveAllOrders || (
                 $canApproveManagedSales
                 && (int) ($user->team_id ?? 0) > 0
@@ -2591,22 +2596,7 @@ class PageController extends Controller
         $pendingOnly = $request->boolean('pending_only');
         if ($pendingOnly) {
             if ($roleNames->isNotEmpty()) {
-                $query->whereExists(function ($sub) use ($roleNames) {
-                    $sub->select(DB::raw(1))
-                        ->from('approval_orders as ao')
-                        ->join('approval_steps as aps', 'aps.id', '=', 'ao.approval_step_id')
-                        ->whereColumn('ao.order_id', 'orders.id')
-                        ->where('ao.status', 'pending')
-                        ->whereIn(DB::raw('LOWER(aps.role_slug)'), $roleNames->toArray())
-                        ->whereNotExists(function ($prev) {
-                            $prev->select(DB::raw(1))
-                                ->from('approval_orders as ao_prev')
-                                ->join('approval_steps as aps_prev', 'aps_prev.id', '=', 'ao_prev.approval_step_id')
-                                ->whereColumn('ao_prev.order_id', 'ao.order_id')
-                                ->where('ao_prev.status', 'pending')
-                                ->whereColumn('aps_prev.step_order', '<', 'aps.step_order');
-                        });
-                });
+                $query->awaitingApprovalBy((int) auth()->id(), $roleNames->toArray());
             } else {
                 $query->whereRaw('1 = 0');
             }
@@ -2652,7 +2642,9 @@ class PageController extends Controller
             $canApprove = false;
             if ($currentStep?->step) {
                 $requiredRole = strtolower((string) $currentStep->step->role_slug);
-                $canApprove = $roleNames->contains($requiredRole);
+                $canApprove = $requiredRole === 'assigned_user'
+                    ? app(ApprovalService::class)->canApproveCurrentStep($order, $user)
+                    : $roleNames->contains($requiredRole);
             }
 
             $canApproveByOrder[$order->id] = $canApprove;
@@ -2777,22 +2769,7 @@ class PageController extends Controller
         $this->applyApprovalDateRange($query, $fromDate, $toDate);
 
         if ($roleNames->isNotEmpty()) {
-            $query->whereExists(function ($sub) use ($roleNames) {
-                $sub->select(DB::raw(1))
-                    ->from('approval_orders as ao')
-                    ->join('approval_steps as aps', 'aps.id', '=', 'ao.approval_step_id')
-                    ->whereColumn('ao.order_id', 'orders.id')
-                    ->where('ao.status', 'pending')
-                    ->whereIn(DB::raw('LOWER(aps.role_slug)'), $roleNames->toArray())
-                    ->whereNotExists(function ($prev) {
-                        $prev->select(DB::raw(1))
-                            ->from('approval_orders as ao_prev')
-                            ->join('approval_steps as aps_prev', 'aps_prev.id', '=', 'ao_prev.approval_step_id')
-                            ->whereColumn('ao_prev.order_id', 'ao.order_id')
-                            ->where('ao_prev.status', 'pending')
-                            ->whereColumn('aps_prev.step_order', '<', 'aps.step_order');
-                    });
-            });
+            $query->awaitingApprovalBy((int) auth()->id(), $roleNames->toArray());
         } else {
             $query->whereRaw('1 = 0');
         }
@@ -2972,22 +2949,7 @@ class PageController extends Controller
         $pendingOnly = $request->boolean('pending_only');
         if ($pendingOnly) {
             if ($roleNames->isNotEmpty()) {
-                $query->whereExists(function ($sub) use ($roleNames) {
-                    $sub->select(DB::raw(1))
-                        ->from('approval_orders as ao')
-                        ->join('approval_steps as aps', 'aps.id', '=', 'ao.approval_step_id')
-                        ->whereColumn('ao.order_id', 'orders.id')
-                        ->where('ao.status', 'pending')
-                        ->whereIn(DB::raw('LOWER(aps.role_slug)'), $roleNames->toArray())
-                        ->whereNotExists(function ($prev) {
-                            $prev->select(DB::raw(1))
-                                ->from('approval_orders as ao_prev')
-                                ->join('approval_steps as aps_prev', 'aps_prev.id', '=', 'ao_prev.approval_step_id')
-                                ->whereColumn('ao_prev.order_id', 'ao.order_id')
-                                ->where('ao_prev.status', 'pending')
-                                ->whereColumn('aps_prev.step_order', '<', 'aps.step_order');
-                        });
-                });
+                $query->awaitingApprovalBy((int) auth()->id(), $roleNames->toArray());
             } else {
                 $query->whereRaw('1 = 0');
             }
@@ -3027,7 +2989,9 @@ class PageController extends Controller
             $canApprove = false;
             if ($currentStep?->step) {
                 $requiredRole = strtolower((string) $currentStep->step->role_slug);
-                $canApprove = $roleNames->contains($requiredRole);
+                $canApprove = $requiredRole === 'assigned_user'
+                    ? app(ApprovalService::class)->canApproveCurrentStep($order, $user)
+                    : $roleNames->contains($requiredRole);
             }
 
             $canApproveByOrder[$order->id] = $canApprove;
@@ -3138,22 +3102,7 @@ class PageController extends Controller
         }
 
         if ($roleNames->isNotEmpty()) {
-            $query->whereExists(function ($sub) use ($roleNames) {
-                $sub->select(DB::raw(1))
-                    ->from('approval_orders as ao')
-                    ->join('approval_steps as aps', 'aps.id', '=', 'ao.approval_step_id')
-                    ->whereColumn('ao.order_id', 'orders.id')
-                    ->where('ao.status', 'pending')
-                    ->whereIn(DB::raw('LOWER(aps.role_slug)'), $roleNames->toArray())
-                    ->whereNotExists(function ($prev) {
-                        $prev->select(DB::raw(1))
-                            ->from('approval_orders as ao_prev')
-                            ->join('approval_steps as aps_prev', 'aps_prev.id', '=', 'ao_prev.approval_step_id')
-                            ->whereColumn('ao_prev.order_id', 'ao.order_id')
-                            ->where('ao_prev.status', 'pending')
-                            ->whereColumn('aps_prev.step_order', '<', 'aps.step_order');
-                    });
-            });
+            $query->awaitingApprovalBy((int) auth()->id(), $roleNames->toArray());
         } else {
             $query->whereRaw('1 = 0');
         }
@@ -3477,22 +3426,7 @@ class PageController extends Controller
             return $query->whereRaw('1 = 0');
         }
 
-        return $query->whereExists(function ($sub) use ($roleNames) {
-            $sub->select(DB::raw(1))
-                ->from('approval_orders as ao')
-                ->join('approval_steps as aps', 'aps.id', '=', 'ao.approval_step_id')
-                ->whereColumn('ao.order_id', 'orders.id')
-                ->where('ao.status', 'pending')
-                ->whereIn(DB::raw('LOWER(aps.role_slug)'), $roleNames->toArray())
-                ->whereNotExists(function ($prev) {
-                    $prev->select(DB::raw(1))
-                        ->from('approval_orders as ao_prev')
-                        ->join('approval_steps as aps_prev', 'aps_prev.id', '=', 'ao_prev.approval_step_id')
-                        ->whereColumn('ao_prev.order_id', 'ao.order_id')
-                        ->where('ao_prev.status', 'pending')
-                        ->whereColumn('aps_prev.step_order', '<', 'aps.step_order');
-                });
-        });
+        return $query->awaitingApprovalBy((int) auth()->id(), $roleNames->toArray());
     }
 
     private function applyMonitoringApprovalScope(Builder $query, $roleNames): Builder
@@ -3805,7 +3739,9 @@ public function apiTruckRoutes(Request $request)
         $canApprove = false;
         if ($currentStep?->step) {
             $requiredRole = strtolower((string) $currentStep->step->role_slug);
-            $canApprove = $roleNames->contains($requiredRole);
+            $canApprove = $requiredRole === 'assigned_user'
+                    ? app(ApprovalService::class)->canApproveCurrentStep($order, $user)
+                    : $roleNames->contains($requiredRole);
         }
 
         $customer = $order->customer;

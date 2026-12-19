@@ -15,12 +15,17 @@ class ApprovalStep extends Model
         'approval_flow_id',
         'step_order',
         'role_slug',
-        'can_skip',
+        'can_skip', 'assigned_user_id', 'parallel', 'retired_at', 'approval_level', 'any_approver',
     ];
 
     protected $casts = [
         'can_skip' => 'boolean',
     ];
+
+    public function assignee()
+    {
+        return $this->belongsTo(User::class, 'assigned_user_id');
+    }
 
     public function workflow()
     {

@@ -748,9 +748,7 @@ class CustomerDebtMonitorController extends Controller
                         return null;
                     }
                     if ($customer['policy']['cycle_type'] === 'latest_order') {
-                        $alerts = $policies->evaluate($customer['entries'], $customer['policy'], $today);
-                        return $vouchers->closePeriodic($customer, $close->toDateString(), $close->toDateString(),
-                            $request->user()->id, $alerts['cycle_close_date'] === $close->toDateString());
+                        return $vouchers->closePeriodic($customer, $close->toDateString(), $close->toDateString(), $request->user()->id);
                     }
 
                     [$scheduled, $due] = $policies->cycleDates($customer['policy'], $close);

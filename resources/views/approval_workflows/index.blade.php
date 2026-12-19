@@ -21,7 +21,7 @@
         <div class="alert alert-success" role="status">{{ session('success') }}</div>
     @endif
     <section class="workflow-panel">
-        <div class="workflow-panel-heading"><div><h2>Quy trình xét duyệt theo vai trò</h2><p class="workflow-subtitle">Các bước xét duyệt theo thứ tự được cấu hình.</p></div><span class="workflow-count">{{ $workflows->total() }} quy trình</span></div>
+        <div class="workflow-panel-heading"><div><h2>Quy trình xét duyệt</h2><p class="workflow-subtitle">Phân công theo vai trò hoặc theo người duyệt đơn từ Sale đến Kho.</p></div><span class="workflow-count">{{ $workflows->total() }} quy trình</span></div>
         <div class="table-responsive">
             <table class="workflow-table">
                 <colgroup><col style="width:26%"><col style="width:23%"><col style="width:29%"><col style="width:14%"><col style="width:8%"></colgroup>
@@ -37,11 +37,11 @@
                         </td>
                         <td><div class="workflow-steps">
                             @forelse($workflow->steps as $step)
-                                <div class="workflow-step"><span class="workflow-step-number">{{ $step->step_order }}</span><div>{{ $roleLabels[strtolower($step->role_slug)] ?? $step->role_slug }} @if($step->can_skip)<span class="workflow-meta">· Có thể bỏ qua</span>@endif</div></div>
+                                <div class="workflow-step"><span class="workflow-step-number">{{ $step->approval_level ?? ($step->parallel ? 1 : $loop->iteration) }}</span><div>{{ $step->assigned_user_id ? ($step->assignee?->name ?? 'Tài khoản đã xóa').' #'.$step->assigned_user_id : ($roleLabels[strtolower($step->role_slug)] ?? $step->role_slug) }} @if($step->parallel)<span class="workflow-meta">· {{ $step->any_approver ? 'Một người duyệt' : 'Tất cả duyệt' }}</span>@endif @if($step->can_skip)<span class="workflow-meta">· Có thể bỏ qua</span>@endif</div></div>
                             @empty
                                 <span class="workflow-meta">Chưa cấu hình bước xét duyệt.</span>
                             @endforelse
-                            </div><div class="workflow-meta mt-2">Áp dụng theo vai trò · Chưa chỉ định user riêng.</div>
+                            </div><div class="workflow-meta mt-2">{{ $workflow->steps->first()?->assigned_user_id ? 'Sale → Duyệt theo cấp → Kho' : 'Áp dụng theo vai trò' }}</div>
                         </td>
                         <td><span class="workflow-status {{ $workflow->is_active?'':'inactive' }}">{{ $workflow->is_active?'Đang áp dụng':'Không hoạt động' }}</span></td>
                         <td><a href="{{ route('approval-workflows.edit', $workflow) }}" class="btn btn-sm btn-outline-primary">Sửa</a></td>

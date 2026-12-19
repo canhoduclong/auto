@@ -984,11 +984,11 @@ Route::middleware(['auth', 'assigned'])->group(function () {
     Route::post('/orders/{order}/reject', [OrderApprovalController::class, 'reject'])->name('orders.reject');
     Route::resource('orders', OrderController::class)->middleware('permission');
 
-    Route::get('approval-workflows', [ApprovalWorkflowController::class, 'index'])->name('approval-workflows.index');
-    Route::get('approval-workflows/create', [ApprovalWorkflowController::class, 'create'])->name('approval-workflows.create');
-    Route::post('approval-workflows', [ApprovalWorkflowController::class, 'store'])->name('approval-workflows.store');
-    Route::get('approval-workflows/{approvalWorkflow}/edit', [ApprovalWorkflowController::class, 'edit'])->name('approval-workflows.edit');
-    Route::put('approval-workflows/{approvalWorkflow}', [ApprovalWorkflowController::class, 'update'])->name('approval-workflows.update');
+    Route::get('approval-workflows', [ApprovalWorkflowController::class, 'index'])->middleware('role:admin')->name('approval-workflows.index');
+    Route::get('approval-workflows/create', [ApprovalWorkflowController::class, 'create'])->middleware('role:admin')->name('approval-workflows.create');
+    Route::post('approval-workflows', [ApprovalWorkflowController::class, 'store'])->middleware('role:admin')->name('approval-workflows.store');
+    Route::get('approval-workflows/{approvalWorkflow}/edit', [ApprovalWorkflowController::class, 'edit'])->middleware('role:admin')->name('approval-workflows.edit');
+    Route::put('approval-workflows/{approvalWorkflow}', [ApprovalWorkflowController::class, 'update'])->middleware('role:admin')->name('approval-workflows.update');
 
     // Giao việc (Task Assignment)
     Route::post('task-assignments/{taskAssignment}/ai-link', [\App\Http\Controllers\TaskAiLinkController::class, 'issue'])->name('task-ai.issue')->middleware('throttle:10,1');
@@ -1297,6 +1297,9 @@ Route::middleware(['auth', 'assigned'])->group(function () {
     Route::post('/my-tearm-orders/auto-approve', [PageController::class, 'myTearmOrdersAutoApprove'])->name('pages.my_tearm_orders.auto_approve');
     Route::post('/my-team-orders/approve-all', [PageController::class, 'myTeamOrdersApproveAll'])->name('pages.my_team_orders.approve_all');
     Route::post('/my-team-orders/refresh-sequence', [PageController::class, 'myTeamOrdersRefreshSequence'])->name('pages.my_team_orders.refresh_sequence');
+
+    Route::get('/my-order-approvals', [\App\Http\Controllers\AssignedOrderController::class, 'index'])->name('assigned-orders.index');
+    Route::post('/my-order-approvals/settings', [\App\Http\Controllers\AssignedOrderController::class, 'save'])->name('assigned-orders.save');
 
     // Site approve/reject (dùng cho my-team-orders, không qua permission middleware)
     Route::post('/site/orders/{order}/approve', [\App\Http\Controllers\OrderApprovalController::class, 'approve'])->name('site.orders.approve');

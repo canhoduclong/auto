@@ -1140,9 +1140,25 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertStringNotContainsString('Anh Hải', $print);
     }
 
-    public function test_latest_order_cycle_alert_uses_the_newest_sale_and_clears_after_creating_a_request(): void
+    public function test_fixed_day_cycle_uses_the_day_after_the_previous_close(): void
     {
-        $this->collectionClock('2026-11-24 12:00:00');
+        $rules = app(\App\Services\CustomerDebtPolicyService::class);
+        $policy = array_replace($rules->defaults(), ['payment_mode' => 'cycle', 'cycle_type' => 'latest_order', 'cycle_days' => 10]);
+        $entries = [
+            array_replace($this->entry('CRM01', 'Chị Bình', 1), ['date' => '2026-11-01']),
+            array_replace($this->entry('CRM01', 'Chị Bình', 2), ['date' => '2026-11-09']),
+            array_replace($this->entry('CRM01', 'Chị Bình', 3), ['date' => '2026-11-15']),
+        ];
+        self::assertSame('2026-11-10', $rules->evaluate($entries, $policy, '2026-11-09')['cycle_close_date']);
+        $close = app(CustomerDebtVouchers::class)->scheduledOrderClose(
+            ['entries' => $entries, 'policy' => $policy], collect([['cycle_close' => '2026-11-10']]), collect([$entries[2]])
+        );
+        self::assertSame('2026-11-20', $close->toDateString());
+    }
+
+    public function test_latest_order_cycle_alert_starts_at_first_sale_and_clears_after_creating_a_request(): void
+    {
+        $this->collectionClock('2026-11-17 12:00:00');
         $sheets = $this->service([
             array_replace($this->entry('CRM01', 'Chị Bình', 1), ['date' => '2026-11-12']),
             array_replace($this->entry('CRM01', 'Chị Bình', 2), ['date' => '2026-11-18']),
@@ -1160,22 +1176,22 @@ class CustomerDebtMonitorTest extends TestCase
             return $vouchers->duePeriodicRequests(collect($context['customerDebts']));
         };
         self::assertCount(0, $alerts());
-        $this->collectionClock('2026-11-25 12:00:00');
+        $this->collectionClock('2026-11-18 12:00:00');
         $alert = $alerts()->sole();
         self::assertSame('customer_1', $alert['identity']);
-        self::assertSame('2026-11-25', $alert['closes_on']->toDateString());
+        self::assertSame('2026-11-18', $alert['closes_on']->toDateString());
         self::assertFalse($alert['overdue']);
-        $this->collectionClock('2026-11-26 12:00:00');
+        $this->collectionClock('2026-11-19 12:00:00');
         self::assertTrue($alerts()->sole()['overdue']);
 
         $menuCacheKey = $vouchers::periodicMenuCacheKey();
         \Illuminate\Support\Facades\Cache::put($menuCacheKey, 1, 60);
         $monitor->closePeriodicVouchers($this->request([
-            'cycle_close' => '2026-11-25', 'targets' => ['customer_1'],
+            'cycle_close' => '2026-11-18', 'targets' => ['customer_1'],
         ], 'accountant'), $sheets, $vouchers, $policies);
         self::assertNull(\Illuminate\Support\Facades\Cache::get($menuCacheKey));
         $row = $monitor->paymentRequests($this->request([], 'accountant'), $sheets, $vouchers)->getData()['rows']->first();
-        self::assertSame('2026-11-25', $row['cycle_due']);
+        self::assertSame('2026-11-18', $row['cycle_due']);
         self::assertSame(['2026-11-12' => 1000, '2026-11-18' => 1000], $row['purchase_days']);
 
         $this->collectionClock('2026-11-27 12:00:00');
@@ -1525,9 +1541,21 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(9900, $second['repaymentPage']->first()['remaining']);
         self::assertCount(20, $view(['repayment_size' => 20])['repaymentPage']);
         $html = view('customer-debt.repayment-plan', $second + ['errors' => new \Illuminate\Support\ViewErrorBag])->render();
-        self::assertStringContainsString('Thanh toán nợ cũ hôm nay: 100 đ', $html);
-        self::assertStringContainsString('Tổng đã thanh toán (gồm hôm nay): 5.100 đ', $html);
-        self::assertStringContainsString('Công nợ còn lại: 4.900 đ', $html);
+        self::assertSame(1, preg_match('/<textarea[^>]*id="rp-text"[^>]*>(.*?)<\/textarea>/s', $html, $match));
+        $asOf = $second['repaymentSummary']['asOf'];
+        self::assertSame(implode("\n", [
+            'Em gửi thông tin công nợ cập nhật đến '.$asOf->format('H:i').' ngày '.$asOf->format('d/m/Y').'.',
+            'Khách hàng: '.$second['selected']['name'],
+            '1. Tổng công nợ phải thu theo sổ đối chiếu: 90.000 đ',
+            '',
+            '2. Nợ cũ theo phương án trả nợ',
+            '• Số tiền đã chốt: 10.000 đ',
+            '• Thanh toán nợ cũ hôm nay: 100 đ',
+            '• Tổng đã thanh toán: 5.100 đ',
+            '• Công nợ cũ còn lại: 4.900 đ',
+            '',
+            'Anh/chị vui lòng kiểm tra và báo lại nếu có chênh lệch. Em cảm ơn anh/chị!',
+        ]), html_entity_decode($match[1]));
     }
 
     public function test_amount_only_request_creates_both_prints_without_purchase_days_or_payment(): void

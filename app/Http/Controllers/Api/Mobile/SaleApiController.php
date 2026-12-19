@@ -793,22 +793,7 @@ class SaleApiController extends BaseApiController
 
         $query = $this->approvalQuery($request, $isLeader)
             ->with(['approvals.step'])
-            ->whereExists(function ($sub) use ($roles) {
-                $sub->select(DB::raw(1))
-                    ->from('approval_orders as ao')
-                    ->join('approval_steps as aps', 'aps.id', '=', 'ao.approval_step_id')
-                    ->whereColumn('ao.order_id', 'orders.id')
-                    ->where('ao.status', 'pending')
-                    ->whereIn(DB::raw('LOWER(aps.role_slug)'), $roles->toArray())
-                    ->whereNotExists(function ($prev) {
-                        $prev->select(DB::raw(1))
-                            ->from('approval_orders as ao_prev')
-                            ->join('approval_steps as aps_prev', 'aps_prev.id', '=', 'ao_prev.approval_step_id')
-                            ->whereColumn('ao_prev.order_id', 'ao.order_id')
-                            ->where('ao_prev.status', 'pending')
-                            ->whereColumn('aps_prev.step_order', '<', 'aps.step_order');
-                    });
-            });
+            ->awaitingApprovalBy((int) $user->id, $roles->toArray());
 
         if (!$request->filled('from_date') && !$request->filled('to_date')) {
             $query->whereDate('created_at', today());

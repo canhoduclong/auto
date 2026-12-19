@@ -59,6 +59,6 @@ class ApprovalWorkflow extends Model
 
     public function steps()
     {
-        return $this->hasMany(ApprovalStep::class, 'approval_flow_id')->orderBy('step_order');
+        return $this->hasMany(ApprovalStep::class, 'approval_flow_id')->whereNull('retired_at')->orderBy('step_order');
     }
 }

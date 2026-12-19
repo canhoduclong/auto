@@ -3831,30 +3831,7 @@ class AccountingDashboardController extends Controller
 
     private function canAccountingConfirmOrder(Order $order): array
     {
-        if (in_array((string) $order->status, ['cancelled', 'canceled', 'rejected'], true)) {
-            return [false, 'Don da huy hoac bi tu choi, khong the xac nhan doanh thu.'];
-        }
-
-        if (! in_array((string) $order->status, ['delivered', 'completed'], true)) {
-            return [false, 'Don chua giao thanh cong.'];
-        }
-
-        if ($order->adjustments()->whereIn('status', [OrderAdjustment::STATUS_PENDING_APPROVAL, OrderAdjustment::STATUS_APPROVED])->exists()) {
-            return [false, 'Đơn có yêu cầu điều chỉnh chưa xử lý xong. Vui lòng duyệt hoặc từ chối yêu cầu trước khi xác nhận doanh thu.'];
-        }
-
-        if (! $order->accounting_sales_import_batch_id && \App\Support\AccountingChargeAmounts::forOrder($order) === null) {
-            return [false, 'Đơn chưa có đủ khối lượng tại kho, thực giao hoặc điều chỉnh đã xác nhận.'];
-        }
-
-        $pendingReturn = $order->returnRecords
-            ->filter(fn ($return) => ! in_array((string) $return->status, ['warehouse_confirmed', 'completed', 'cancelled', 'rejected'], true))
-            ->first();
-        if ($pendingReturn) {
-            return [false, 'Don co hang tra chua duoc kho xu ly xong.'];
-        }
-
-        return [true, null];
+        return \App\Support\OrderReconciliation::eligibility($order);
     }
 
     private function returnAmountForOrder(Order $order): float

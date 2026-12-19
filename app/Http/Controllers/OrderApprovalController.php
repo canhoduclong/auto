@@ -40,7 +40,14 @@ class OrderApprovalController extends Controller
 
     private function userCanApproveOrder(?\App\Models\User $user, Order $order): bool
     {
-        if (!$this->userCanApprove($user) || !app(ApprovalService::class)->canApproveCurrentStep($order, $user)) {
+        $service = app(ApprovalService::class);
+        if (! $user || ! $service->canApproveCurrentStep($order, $user)) {
+            return false;
+        }
+        if ($service->getCurrentPendingStep($order, $user)?->step?->assigned_user_id) {
+            return true;
+        }
+        if (!$this->userCanApprove($user)) {
             return false;
         }
 

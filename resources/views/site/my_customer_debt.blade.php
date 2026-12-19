@@ -115,7 +115,7 @@
                     @if($debt['priority']['stars'] > 0)<button type="submit" name="stars" value="0" class="sale-debt-unpin" title="Bỏ ghim" aria-label="Bỏ ghim">×</button>@endif
                     <span class="small text-danger" role="status"></span>
                 </form>
-                    <div class="small mt-1">{{ $debt['policy']['payment_mode'] === 'cycle' ? 'Thanh toán theo chu kỳ '.match ($debt['policy']['cycle_type']) { 'latest_order' => 'từ đơn mới nhất', 'weekly' => 'hằng tuần', default => 'hằng tháng' } : 'Mặc định — gối đầu 1 đơn' }}</div>
+                    <div class="small mt-1">{{ $debt['policy']['payment_mode'] === 'cycle' ? 'Thanh toán theo chu kỳ '.match ($debt['policy']['cycle_type']) { 'latest_order' => 'theo số ngày cố định', 'weekly' => 'hằng tuần', default => 'hằng tháng' } : 'Mặc định — gối đầu 1 đơn' }}</div>
                     @include('customer-debt.alerts', ['alert'=>$debt['alerts'], 'compact'=>true])
                 @else
                     <div class="accounting-customer-meta" title="{{ $debt['code'] }} · {{ $debt['phone'] }} · {{ $debt['sale_label'] ?? '' }}">

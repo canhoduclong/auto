@@ -10,6 +10,7 @@ class OrderWorkflowNotification extends Notification
 {
     use Queueable;
 
+    public const ASSIGNED = 'assigned';
     public const SUBMITTED = 'submitted';
     public const APPROVED = 'approved';
 
@@ -37,7 +38,10 @@ class OrderWorkflowNotification extends Notification
         $isLeader = method_exists($notifiable, 'hasRole')
             && $notifiable->hasRole(['leader', 'leader_sale', 'sale_manager']);
 
-        if ($this->event === self::APPROVED) {
+        if ($this->event === self::ASSIGNED) {
+            $title = 'Đến lượt bạn duyệt đơn '.$orderCode;
+            $message = $customerName.' • Sale: '.$saleName;
+        } elseif ($this->event === self::APPROVED) {
             $title = 'Đơn ' . $orderCode . ' đã được Manager duyệt';
             $message = $customerName . ' • Sale: ' . $saleName;
         } else {
@@ -46,6 +50,7 @@ class OrderWorkflowNotification extends Notification
         }
 
         $url = match (true) {
+            $this->event === self::ASSIGNED => route('assigned-orders.index'),
             $isManager => route('pages.all_team_orders', ['highlight' => $this->order->id]),
             $isLeader => route('pages.my_team_orders', ['highlight' => $this->order->id]),
             default => route('pages.my_orders', ['highlight' => $this->order->id]),

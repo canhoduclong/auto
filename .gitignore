@@ -128,3 +128,4 @@ readme.txt
 
 !/tests/Feature/UserActivitySummaryTest.php
 !/tests/Feature/LocalReplicaTest.php
+!/tests/Feature/AssignedOrderTest.php

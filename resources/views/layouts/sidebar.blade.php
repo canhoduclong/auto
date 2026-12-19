@@ -157,7 +157,7 @@
                         </li>
                         @endif
 
-                        @include('layouts.partials.task-sidebar-menu', ['taskNavList'=>true, 'taskNavExcludedRoutes'=>['users.index','roles.index','permissions.index']])
+                        @include('layouts.partials.task-sidebar-menu', ['taskNavList'=>true, 'taskNavExcludedRoutes'=>['users.index','roles.index','permissions.index','approval-workflows.index']])
 
 						<!-- Đơn hàng -->
 						<li class="nav-item-header">
@@ -177,6 +177,12 @@
 						</a>
 					</li>
 						@if(auth()->user()?->hasRole('admin'))
+                        <li class="nav-item">
+                            <a href="{{ route('approval-workflows.index') }}" class="nav-link{{ request()->routeIs('approval-workflows.*') ? ' active' : '' }}" title="Luồng duyệt đơn hàng">
+                                <i class="ph-git-branch"></i>
+                                <span>Luồng duyệt đơn hàng</span>
+                            </a>
+                        </li>
                         <li class="nav-item"><a href="{{ route('admin.order-templates.index') }}" class="nav-link{{ request()->routeIs('admin.order-templates.*') ? ' active' : '' }}"><i class="ph-bookmark-simple"></i><span>Đơn hàng mẫu toàn bộ sale</span></a></li>
                         <li class="nav-item"><a href="{{ route('admin.sheet-order-import.index') }}" class="nav-link{{ request()->routeIs('admin.sheet-order-import.*') ? ' active' : '' }}"><i class="ph-download-simple"></i><span>Import Đơn</span></a></li>
                         <li class="nav-item">

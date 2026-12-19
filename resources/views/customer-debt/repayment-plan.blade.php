@@ -10,23 +10,20 @@
     $balanceLabel = $remainingDebt === null ? 'Chưa chốt' : $money(max(0, $remainingDebt));
     $openingLabel = $openingDebt === null ? 'Chưa chốt' : $money($openingDebt);
     $message = implode("\n", [
-        'Kính gửi anh/chị '.$selected['name'].',',
         'Em gửi thông tin công nợ cập nhật đến '.$asOf->format('H:i').' ngày '.$asOf->format('d/m/Y').'.',
-        '',
+        'Khách hàng: '.$selected['name'],
         '1. Tổng công nợ phải thu theo sổ đối chiếu: '.$money($repaymentSummary['receivable']),
         '',
         '2. Nợ cũ theo phương án trả nợ',
         '• Số tiền đã chốt: '.$openingLabel,
-        '• Thời gian tính: '.$since,
         '• Thanh toán nợ cũ hôm nay: '.$money($todayPaid),
-        '• Tổng đã thanh toán (gồm hôm nay): '.$money($collected),
-        '• Công nợ còn lại: '.$balanceLabel,
+        '• Tổng đã thanh toán: '.$money($collected),
+        '• Công nợ cũ còn lại: '.$balanceLabel,
     ]);
     if ($remainingDebt < 0) {
         $message .= "\n• Đã trả vượt số chốt: ".$money(-$remainingDebt);
     }
-    $message .= "\n\nMục 2 chỉ theo dõi các khoản trả nợ cũ đã xác nhận. Không cộng hai mục hoặc trừ khoản trả hôm nay thêm lần nữa."
-        ."\nAnh/chị vui lòng kiểm tra và báo lại nếu có chênh lệch. Em cảm ơn anh/chị!";
+    $message .= "\n\nAnh/chị vui lòng kiểm tra và báo lại nếu có chênh lệch. Em cảm ơn anh/chị!";
 @endphp
 <section id="debt-repayment-plan" class="rp mb-3" aria-labelledby="debt-repayment-plan-title">
     <header class="rp-bar">

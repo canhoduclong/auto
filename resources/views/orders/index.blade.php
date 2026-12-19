@@ -1,5 +1,6 @@
 @extends('layouts.app')
 
+@section('title', 'Quản lý đơn hàng')
 @section('content')
 <div class="content">
     <div class="orders-page-header card border-0 mb-3">
@@ -9,12 +10,14 @@
                 <div class="text-muted">Theo dõi, duyệt và xử lý đơn hàng trên một màn hình.</div>
             </div>
             <div class="d-flex flex-wrap gap-2">
+                @if(auth()->user()->isAdmin())
                 <a href="{{ url('/admin/sync-daily-sequence') }}" class="btn btn-warning">
                     <i class="bi bi-arrow-repeat"></i> Đồng bộ số thứ tự ưu tiên
                 </a>
                 <a href="{{ route('approval-workflows.create') }}" class="btn btn-outline-primary">
                     {{ __('orders.buttons.create_workflow') }}
                 </a>
+                @endif
                 <a href="{{ route('orders.create') }}" class="btn btn-success">
                     + {{ __('orders.buttons.add_order') }}
                 </a>
@@ -23,8 +26,26 @@
     </div>
 
     @php
-        $hasActiveFilter = request()->hasAny(['code','q','search','keyword','customer_name','phone_number','user_id','team_id','payment_status','status','from_date','to_date','my_pending_approval']);
+        $singleDay = request('from_date') && request('from_date') === request('to_date') ? request('from_date') : null;
+        $hasActiveFilter = collect(request()->except(['page','per_page']))->filter(fn ($value) => filled($value))->isNotEmpty()
+            && (!$singleDay || !collect(request()->except(['page','per_page','from_date','to_date']))->filter(fn ($value) => filled($value))->isEmpty()
+                || !$recentDays->contains('date', $singleDay));
+        $dateQuery = request()->except(['page','from_date','to_date']);
+        $states = \App\Models\Order::statusOptions();
     @endphp
+    <nav class="order-days card border-0 mb-3 p-3" aria-label="Lọc theo ngày tạo đơn">
+        <div class="d-flex align-items-center flex-wrap gap-2">
+            <strong class="me-2">Ngày tạo</strong>
+            <a href="{{ route('orders.index', $dateQuery) }}" class="btn btn-sm {{ !request()->filled('from_date') && !request()->filled('to_date') ? 'btn-primary' : 'btn-light' }}">Tất cả</a>
+            @foreach($recentDays as $day)
+                <a href="{{ route('orders.index', $dateQuery + ['from_date'=>$day['date'], 'to_date'=>$day['date']]) }}"
+                    class="btn btn-sm {{ $singleDay === $day['date'] ? 'btn-primary' : 'btn-light' }}"
+                    @if($singleDay === $day['date']) aria-current="date" @endif>
+                    {{ $day['label'] }} ({{ $day['count'] }})
+                </a>
+            @endforeach
+        </div>
+    </nav>
     <div class="card mb-3 shadow-sm border-0">
         <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center" style="cursor:pointer;" id="ordersFilterToggle" role="button" aria-expanded="{{ $hasActiveFilter ? 'true' : 'false' }}" aria-controls="ordersFilterBody">
             <div class="d-flex align-items-center gap-2">
@@ -42,6 +63,7 @@
         <div class="{{ $hasActiveFilter ? '' : 'collapse' }}" id="ordersFilterBody">
         <div class="card-body">
             <form method="GET" action="{{ route('orders.index') }}" class="row g-3">
+                <input type="hidden" name="per_page" value="{{ $orders->perPage() }}">
                 <div class="col-md-3">
                     <label for="code" class="form-label">{{ __('orders.labels.code') }}</label>
                     <input type="text" name="code" id="code" class="form-control" value="{{ request('code') ?: request('q') ?: request('search') ?: request('keyword') }}" placeholder="Mã đơn hàng hoặc ID">
@@ -190,24 +212,30 @@
     @endif
 
     <div class="card border-0 shadow-sm">
-        <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+        <div class="card-header bg-white d-flex flex-wrap gap-2 justify-content-between align-items-center py-3">
             <h6 class="mb-0 fw-semibold">Danh sách đơn hàng</h6>
-            <span class="text-muted small">Tổng: {{ $orders->total() }} đơn</span>
+            <div class="d-flex gap-3 flex-wrap align-items-center">
+                <span class="text-muted small">{{ $orders->firstItem() ?? 0 }}–{{ $orders->lastItem() ?? 0 }} / {{ number_format($orders->total(), 0, ',', '.') }} đơn</span>
+                <label class="d-flex align-items-center gap-2 mb-0">Đơn / trang
+                    <select id="orders-page-size" class="form-select form-select-sm w-auto">
+                        @foreach($pageSizes as $size)
+                            <option value="{{ $size }}" @selected($orders->perPage() === $size)>{{ $size }}</option>
+                        @endforeach
+                    </select>
+                </label>
+            </div>
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0 orders-table">
                     <thead class="table-light">
                         <tr>
-                            <th style="min-width: 90px;">ID</th>
-                            <th style="min-width: 120px;">{{ __('orders.labels.code') }}</th>
-                            <th style="min-width: 180px;">{{ __('orders.labels.customer') }}</th>
-                            <th style="min-width: 150px;">{{ __('orders.labels.employee') }}</th>
-                            <th style="min-width: 140px;">{{ __('orders.labels.total') }}</th>
-                            <th style="min-width: 190px;">{{ __('orders.labels.payment_status') }}</th>
-                            <th style="min-width: 230px;">{{ __('orders.labels.status') }} / {{ __('orders.labels.approval_column') }}</th>
-                            <th style="min-width: 250px;">{{ __('orders.labels.actions') }}</th>
-                            <th style="min-width: 110px;">{{ __('orders.labels.qrcode') }}</th>
+                            <th>Đơn hàng</th>
+                            <th>Khách hàng / Sale</th>
+                            <th class="text-end">Giá trị / Thanh toán</th>
+                            <th>Trạng thái / Duyệt</th>
+                            @if($canReconcile)<th>Kế toán</th>@endif
+                            <th>Thao tác</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -217,6 +245,7 @@
                                 $canApprove = $canApproveByOrder[$order->id] ?? false;
                                 $paid = $order->transactions->where('type', 'payment')->sum('amount') - $order->transactions->where('type', 'refund')->sum('amount');
 
+                                $isPaid = $paid >= $order->total;
                                 $statusBadgeClass = match ((string) $order->status) {
                                     \App\Enums\OrderStatus::Approved->value => 'bg-success-subtle text-success border',
                                     \App\Enums\OrderStatus::Rejected->value => 'bg-danger-subtle text-danger border',
@@ -224,21 +253,24 @@
                                 };
                             @endphp
                             <tr>
-                                <td class="text-muted">#{{ $order->id }}</td>
-                                <td class="fw-semibold">{{ $order->code }} @include('processes.entity-actions',['entity'=>$order,'position'=>'order_list'])</td>
                                 <td>
-                                    <div class="fw-medium">{{ $order->customer->name ?? '-' }}</div>
-                                    <div class="text-muted small">{{ $order->customer->phone ?? '' }}</div>
+                                    <a class="fw-semibold" href="{{ route('orders.show', $order) }}">{{ $order->code ?: '#'.$order->id }}</a>
+                                    <div class="text-muted small">#{{ $order->id }} · {{ $order->created_at?->format('d/m/Y H:i') }}</div>
+                                    @include('processes.entity-actions',['entity'=>$order,'position'=>'order_list'])
+                                    @if($order->qr_code)
+                                        <details><summary class="small text-primary">Mã QR</summary><img loading="lazy" src="data:image/svg+xml;base64,{{ $order->qr_code }}" alt="Mã QR đơn hàng" width="100" height="100"></details>
+                                    @endif
                                 </td>
                                 <td>
-                                    <div>{{ $order->user->name ?? '-' }}</div>
-                                    <div class="text-muted small">{{ __('orders.labels.created_at') }}: {{ optional($order->created_at)->format('d/m/Y H:i') }}</div>
+                                    <div class="fw-semibold">{{ $order->customer?->name ?: $order->recipient_name }}</div>
+                                    <div class="text-muted small">{{ $order->customer?->phone ?: $order->recipient_phone }}</div>
+                                    <div class="small">Sale · {{ $order->user?->name ?? '—' }}</div>
                                 </td>
-                                <td class="fw-semibold">{{ number_format((float) $order->total, 0, ',', '.') }} đ</td>
-                                <td>
-                                    @if($order->isPaid() || $order->status === \App\Models\Order::STATUS_COMPLETED)
+                                <td class="text-end">
+                                    <div class="fw-semibold mb-1">{{ number_format((float) $order->total, 0, ',', '.') }} đ</div>
+                                    @if($isPaid || $order->status === \App\Models\Order::STATUS_COMPLETED)
                                         <span class="badge bg-success">Đã thanh toán đủ</span>
-                                    @elseif($order->isPartialPaid())
+                                    @elseif($paid > 0 && !$isPaid)
                                         <div class="fw-semibold text-warning">
                                             Đã thanh toán: {{ number_format((float) $paid, 0, ',', '.') }} đ
                                         </div>
@@ -249,8 +281,8 @@
                                 </td>
                                 <td>
                                     <div class="mb-1">
-                                        <button class="btn btn-sm btn-outline-secondary btn-toggle-status" data-id="{{ $order->id }}" data-status="{{ $order->status }}">
-                                            {{ $order->status }}
+                                        <button class="btn btn-sm btn-outline-secondary btn-toggle-status" data-id="{{ $order->id }}" data-status="{{ $states[$order->status] ?? $order->status }}">
+                                            {{ $states[$order->status] ?? $order->status }}
                                         </button>
                                         @if($order->skip_auto_cancel)
                                             <span class="badge bg-warning-subtle text-warning-emphasis border border-warning ms-1" title="Đơn được phục hồi ngoại lệ và không bị hủy tự động do quá hạn">
@@ -266,7 +298,7 @@
                                     @elseif($currentApproval && $currentApproval->step)
                                         <div class="mb-1">
                                             <span class="badge bg-info-subtle text-info border">
-                                                B{{ $currentApproval->step->step_order }} - {{ $currentApproval->step->role_slug }}
+                                                {{ $currentApproval->step->assignee?->name ?? $currentApproval->step->role_slug }}
                                             </span>
                                         </div>
                                         @if($canApprove)
@@ -287,6 +319,9 @@
                                         <small class="text-muted">{{ __('orders.approval.no_pending_step') }}</small>
                                     @endif
                                 </td>
+                                @if($canReconcile)
+                                    <td>@include('orders.accounting-actions')</td>
+                                @endif
                                 <td>
                                     <div class="d-flex flex-wrap gap-1">
                                         <a href="{{ route('orders.show', $order) }}" class="btn btn-sm btn-outline-primary">{{ __('orders.buttons.view') }}</a>
@@ -295,11 +330,11 @@
                                             <a href="{{ route('order-returns.create', ['order_id' => $order->id]) }}" class="btn btn-sm btn-outline-warning">Trả hàng</a>
                                         @endif
 
-                                        @if(!$order->isPaid() && $order->status !== \App\Models\Order::STATUS_COMPLETED)
+                                        @if(!$isPaid && $order->status !== \App\Models\Order::STATUS_COMPLETED)
                                             <a href="{{ route('orders.edit', $order->id) }}" class="btn btn-sm btn-outline-info">{{ __('orders.buttons.edit') }}</a>
                                         @endif
 
-                                        @if($order->status !== \App\Models\Order::STATUS_COMPLETED && !$order->isPaid())
+                                        @if($order->status !== \App\Models\Order::STATUS_COMPLETED && !$isPaid)
                                             <a href="{{ route('transactions.create', ['order_id' => $order->id]) }}" class="btn btn-sm btn-success">{{ __('orders.buttons.pay') }}</a>
                                         @endif
 
@@ -346,17 +381,10 @@
                                         @endif
                                     </div>
                                 </td>
-                                <td>
-                                    @if($order->qr_code)
-                                        <img src="data:image/svg+xml;base64,{{ $order->qr_code }}" alt="QR Code" width="52" height="52">
-                                    @else
-                                        <span class="text-muted small">-</span>
-                                    @endif
-                                </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="9" class="text-center text-muted py-5">Chưa có đơn hàng phù hợp với điều kiện lọc.</td>
+                                <td colspan="{{ $canReconcile ? 6 : 5 }}" class="text-center text-muted py-5">Chưa có đơn hàng phù hợp với điều kiện lọc.</td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -364,7 +392,7 @@
             </div>
         </div>
         <div class="card-footer bg-white">
-            {{ $orders->appends(request()->query())->links() }}
+            {{ $orders->onEachSide(1)->links() }}
         </div>
     </div>
 </div>
@@ -372,6 +400,40 @@
 @push('scripts')
 <script>
 (function () {
+    document.getElementById('orders-page-size').addEventListener('change', event => {
+        const url = new URL(location.href);
+        url.searchParams.set('per_page', event.target.value);
+        url.searchParams.delete('page');
+        location.assign(url);
+    });
+    document.querySelector('.orders-table').addEventListener('click', async event => {
+        const button = event.target.closest('[data-account-url]');
+        if (!button || button.disabled || !confirm(button.dataset.prompt)) return;
+        const cell = button.closest('.order-accounting');
+        const error = cell.querySelector('[role=alert]');
+        const buttons = cell.querySelectorAll('button');
+        buttons.forEach(el => el.disabled = true);
+        error.textContent = '';
+        try {
+            const response = await fetch(button.dataset.accountUrl, {
+                method: 'POST',
+                headers: {'Accept':'application/json','Content-Type':'application/json','X-CSRF-TOKEN':document.querySelector('meta[name=csrf-token]').content},
+                body: JSON.stringify(button.dataset.amount ? {amount: Number(button.dataset.amount)} : {})
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(Object.values(data.errors || {}).flat()[0] || data.message);
+            if (!(button.dataset.amount ? data.old_debt_collection?.approved : data.reconciliation?.status === 'confirmed')) throw new Error();
+            const done = document.createElement('span');
+            done.className = 'text-success fw-semibold';
+            done.textContent = button.dataset.done;
+            button.replaceWith(done);
+            if (!button.dataset.amount) location.reload();
+        } catch (e) {
+            error.textContent = e.name === 'Error' && e.message ? e.message : 'Chưa xác minh được kết quả. Hãy tải lại trước khi thử lại.';
+        } finally {
+            buttons.forEach(el => el.disabled = false);
+        }
+    });
     var toggle = document.getElementById('ordersFilterToggle');
     var body = document.getElementById('ordersFilterBody');
     var chevron = document.getElementById('ordersFilterChevron');
@@ -413,6 +475,15 @@
     background: linear-gradient(130deg, #eef7ff 0%, #f6f9ff 50%, #ffffff 100%);
 }
 
+ .order-days .btn {border-radius:8px; font-variant-numeric:tabular-nums}
+.order-days .btn-light {background:#f2f6fb; color:#28476a; border:1px solid #dbe5ef}
+.order-days .btn-light:hover {background:#e0efff}
+.orders-table {font-variant-numeric:tabular-nums}
+.orders-table td {padding:14px 12px; min-width:145px; white-space:normal}
+.orders-table td:first-child {min-width:168px}
+.orders-table td:last-child {min-width:196px;max-width:240px}
+.order-accounting {min-width:165px;max-width:220px}
+.order-accounting [role=alert]:empty {display:none}
 .orders-table thead th {
     white-space: nowrap;
     position: sticky;

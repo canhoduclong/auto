@@ -283,12 +283,15 @@ class ApprovalService
                 ->sortBy('step_order')
                 ->values();
 
-            // Force approval flow into 2 business stages: leader -> manager.
+            // Legacy role workflows retain the leader and manager stages.
             $leaderStep = $sortedSteps->first(fn ($step) => in_array(strtolower((string) $step->role_slug), $this->leaderRoleSlugs(), true));
             $managerStep = $sortedSteps->first(fn ($step) => in_array(strtolower((string) $step->role_slug), $this->managerRoleSlugs(), true));
 
             $approverSteps = collect([$leaderStep, $managerStep])->filter()->values();
 
+            if ($activity === ApprovalWorkflow::ACTIVITY_ORDER_CREATE && $sortedSteps->first()->assigned_user_id) {
+                $approverSteps = $sortedSteps;
+            }
             if ($approverSteps->isEmpty()) {
                 $order->update(['status' => OrderStatus::Approved->value]);
 
@@ -317,20 +320,28 @@ class ApprovalService
         }
     }
 
-    public function getCurrentPendingStep(Order $order): ?ApprovalOrder
+    public function activeOrderSteps(Order $order): Collection
     {
-        return ApprovalOrder::query()
-            ->where('order_id', $order->id)
-            ->with('step')
-            ->where('status', 'pending')
-            ->whereHas('step', function ($q) {
-                $q->whereIn(DB::raw('LOWER(role_slug)'), $this->approverRoleSlugs());
-            })
+        $steps = ApprovalOrder::query()
+            ->where('approval_orders.order_id', $order->id)
+            ->where('approval_orders.status', 'pending')
             ->join('approval_steps as aps', 'aps.id', '=', 'approval_orders.approval_step_id')
-            ->whereIn(DB::raw('LOWER(aps.role_slug)'), $this->approverRoleSlugs())
-            ->orderBy('aps.step_order')
-            ->select('approval_orders.*')
-            ->first();
+            ->whereIn(DB::raw('LOWER(aps.role_slug)'), [...$this->approverRoleSlugs(), 'assigned_user'])
+            ->orderBy('aps.step_order')->with('step')->get(['approval_orders.*']);
+
+        $first = $steps->first()?->step;
+        if ($first?->approval_level !== null) {
+            return $steps->where('step.approval_level', $first->approval_level)->values();
+        }
+
+        return $first?->parallel ? $steps : $steps->take(1);
+    }
+
+    public function getCurrentPendingStep(Order $order, ?User $actor = null): ?ApprovalOrder
+    {
+        return $this->activeOrderSteps($order)->first(fn ($approval) => ! $actor
+            || $approval->step->role_slug !== 'assigned_user'
+            || (int) $approval->step->assigned_user_id === (int) $actor->id);
     }
 
     public function canApproveCurrentStep(Order $order, User $user): bool
@@ -355,13 +366,16 @@ class ApprovalService
             return false;
         }
 
-        $current = $this->getCurrentPendingStep($order);
+        $current = $this->getCurrentPendingStep($order, $user);
 
         if (! $current?->step) {
             return false;
         }
 
         $requiredRole = strtolower((string) $current->step->role_slug);
+        if ($requiredRole === 'assigned_user') {
+            return $user->exists && (int) $current->step->assigned_user_id === (int) $user->id;
+        }
         $acceptedRoles = match (true) {
             in_array($requiredRole, $this->leaderRoleSlugs(), true) => $this->leaderRoleSlugs(),
             in_array($requiredRole, $this->managerRoleSlugs(), true) => $this->managerRoleSlugs(),
@@ -383,7 +397,16 @@ class ApprovalService
 
     public function approve(Order $order, User $user, ?string $note = null): void
     {
-        $step = $this->getCurrentPendingStep($order);
+        DB::transaction(function () use ($order, $user, $note) {
+            $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
+            $this->approveLocked($locked, $user, $note);
+        });
+        $order->refresh();
+    }
+
+    private function approveLocked(Order $order, User $user, ?string $note): void
+    {
+        $step = $this->getCurrentPendingStep($order, $user);
 
         if (! $step) {
             throw new Exception('Không tìm thấy bước duyệt đang chờ xử lý.');
@@ -400,10 +423,18 @@ class ApprovalService
             'note' => $note,
         ]);
 
+        if ($step->step->any_approver && $step->step->approval_level !== null) {
+            // The order lock serializes simultaneous approvals of the same level.
+            $order->approvals()->where('status', 'pending')
+                ->whereHas('step', fn ($q) => $q->where('approval_flow_id', $step->step->approval_flow_id)
+                    ->where('approval_level', $step->step->approval_level))
+                ->update(['status' => 'skipped', 'note' => 'Đã đủ một người duyệt trong cấp.']);
+        }
+
         $hasPending = $order->approvals()
             ->where('status', 'pending')
             ->whereHas('step', function ($q) {
-                $q->whereIn(DB::raw('LOWER(role_slug)'), $this->approverRoleSlugs());
+                $q->whereIn(DB::raw('LOWER(role_slug)'), [...$this->approverRoleSlugs(), 'assigned_user']);
             })
             ->exists();
         if (! $hasPending) {
@@ -438,13 +469,28 @@ class ApprovalService
             return;
         }
 
-        $nextPending = $this->getCurrentPendingStep($order);
+        $active = $this->activeOrderSteps($order);
+        $nextPending = $active->first();
         $order->update(['status' => $this->mapPendingStatusByRole($nextPending?->step?->role_slug)]);
+        if ($nextPending?->step?->assigned_user_id && ($nextPending->step->approval_level !== null
+            ? $step->step->approval_level !== $nextPending->step->approval_level
+            : ! $nextPending->step->parallel)) {
+            app(OrderNotificationService::class)->notifyAssigned($order, $active);
+        }
     }
 
     public function reject(Order $order, User $user, ?string $note = null): void
     {
-        $step = $this->getCurrentPendingStep($order);
+        DB::transaction(function () use ($order, $user, $note) {
+            $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
+            $this->rejectLocked($locked, $user, $note);
+        });
+        $order->refresh();
+    }
+
+    private function rejectLocked(Order $order, User $user, ?string $note): void
+    {
+        $step = $this->getCurrentPendingStep($order, $user);
 
         if (! $step) {
             throw new Exception('Không tìm thấy bước duyệt đang chờ xử lý.');
@@ -465,7 +511,7 @@ class ApprovalService
             ->where('status', 'pending')
             ->where('id', '!=', $step->id)
             ->whereHas('step', function ($q) {
-                $q->whereIn(DB::raw('LOWER(role_slug)'), $this->approverRoleSlugs());
+                $q->whereIn(DB::raw('LOWER(role_slug)'), [...$this->approverRoleSlugs(), 'assigned_user']);
             })
             ->update([
                 'status' => 'rejected',

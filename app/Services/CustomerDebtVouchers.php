@@ -627,6 +627,21 @@ class CustomerDebtVouchers
         return 'customer-debt-periodic-menu:'.today(config('app.display_timezone') ?: config('app.timezone'))->toDateString();
     }
 
+    public function scheduledOrderClose(array $customer, Collection $requests, Collection $uncovered): ?\Carbon\CarbonImmutable
+    {
+        $last = $requests->max('cycle_close');
+        $start = $last ? \Carbon\CarbonImmutable::parse($last)->addDay()->toDateString()
+            : collect($customer['entries'])->where('type', 'sale')->where('amount', '>', 0)->min('date');
+        $purchase = $uncovered->where('date', '>=', $start)->min('date');
+        if (! $purchase || ! $start) {
+            return null;
+        }
+        $rules = app(CustomerDebtPolicyService::class);
+        $policy = $customer['policy'];
+
+        return $rules->cycleDates($policy, $rules->periodStart($policy, $start, $purchase))[0];
+    }
+
     public function duePeriodicRequests(Collection $customers): Collection
     {
         $today = \Carbon\CarbonImmutable::today(config('app.display_timezone') ?: config('app.timezone'));
@@ -635,7 +650,7 @@ class CustomerDebtVouchers
 
         return $customers->filter(fn ($customer) => ($customer['balance'] ?? 0) > 0
             && CustomerDebtPolicyService::currentSettlementMethod($customer['policy'], $todayDate) === 'cycle'
-            && ($customer['alerts']['cycle_close_date'] ?? '9999-12-31') <= $todayDate)
+            && ($customer['policy']['cycle_type'] === 'latest_order' || ($customer['alerts']['cycle_close_date'] ?? '9999-12-31') <= $todayDate))
             ->map(function (array $customer) use ($today, $todayDate, $policies) {
                 $requests = $this->storedRows($customer)->whereNull('voided_at')->where('type', 'payment-request');
                 if ($requests->contains(fn ($row) => Carbon::parse($row['created_at'])->timezone($today->timezone)->toDateString() === $todayDate)) {
@@ -648,7 +663,10 @@ class CustomerDebtVouchers
                 }
                 $policy = $customer['policy'];
                 if ($policy['cycle_type'] === 'latest_order') {
-                    $close = \Carbon\CarbonImmutable::parse($customer['alerts']['cycle_close_date']);
+                    $close = $this->scheduledOrderClose($customer, $requests, $uncovered);
+                    if (! $close) {
+                        return null;
+                    }
                     $due = $close;
                 } else {
                     $anchor = \Carbon\CarbonImmutable::parse($uncovered->min('date'));
@@ -683,6 +701,10 @@ class CustomerDebtVouchers
         $today = today($timezone)->toDateString();
         if ($existing = $requests->last(fn ($row) => \Carbon\Carbon::parse($row['created_at'])->timezone($timezone)->toDateString() === $today)) {
             return ['id' => $existing['id'], 'outcome' => 'existing_today'];
+        }
+        if (($customer['policy']['cycle_type'] ?? null) === 'latest_order') {
+            $days = $this->purchaseDays($customer, $requests)->where('selectable', true)->where('covered', false);
+            $scheduled = $this->scheduledOrderClose($customer, $requests, $days)?->toDateString() === $close;
         }
         if (!$scheduled) {
             return null;

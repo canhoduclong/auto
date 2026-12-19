@@ -973,7 +973,13 @@ class OrderController extends Controller
     }
     public function index(Request $request)
     {
-        $query = Order::with('customer', 'user', 'transactions', 'approvals.step');
+        $pageSizes = [25, 50, 100, 200];
+        $perPage = $request->integer('per_page', 100);
+        if (! in_array($perPage, $pageSizes, true)) {
+            $perPage = 100;
+        }
+        $canReconcile = $request->user()->canManageCustomerDebt();
+        $query = Order::with('customer', 'user', 'transactions', 'approvals.step.assignee', 'accountingReconciliation');
 
         if (auth()->check()) {
             $this->applyRoleScope($query, auth()->user());
@@ -983,22 +989,7 @@ class OrderController extends Controller
             $roleNames = auth()->user()->roles()->pluck('name')->map(fn ($role) => strtolower((string) $role))->values();
 
             if ($roleNames->isNotEmpty()) {
-                $query->whereExists(function ($sub) use ($roleNames) {
-                    $sub->select(DB::raw(1))
-                        ->from('approval_orders as ao')
-                        ->join('approval_steps as aps', 'aps.id', '=', 'ao.approval_step_id')
-                        ->whereColumn('ao.order_id', 'orders.id')
-                        ->where('ao.status', 'pending')
-                        ->whereIn(DB::raw('LOWER(aps.role_slug)'), $roleNames->toArray())
-                        ->whereNotExists(function ($prev) {
-                            $prev->select(DB::raw(1))
-                                ->from('approval_orders as ao_prev')
-                                ->join('approval_steps as aps_prev', 'aps_prev.id', '=', 'ao_prev.approval_step_id')
-                                ->whereColumn('ao_prev.order_id', 'ao.order_id')
-                                ->where('ao_prev.status', 'pending')
-                                ->whereColumn('aps_prev.step_order', '<', 'aps.step_order');
-                        });
-                });
+                $query->awaitingApprovalBy((int) auth()->id(), $roleNames->toArray());
             } else {
                 $query->whereRaw('1 = 0');
             }
@@ -1053,6 +1044,22 @@ class OrderController extends Controller
             });
         }
 
+        // Count the same visible orders as the list, before applying the selected date range.
+        $today = today();
+        $counts = (clone $query)->where('created_at', '>=', $today->copy()->subDays(9))
+            ->where('created_at', '<', $today->copy()->addDay())
+            ->toBase()->selectRaw('DATE(created_at) as order_day, COUNT(*) as quantity')
+            ->groupBy('order_day')->pluck('quantity', 'order_day');
+        $recentDays = collect(range(0, 9))->map(function ($offset) use ($today, $counts) {
+            $day = $today->copy()->subDays($offset);
+
+            return [
+                'date' => $day->toDateString(),
+                'label' => match ($offset) { 0 => 'Hôm nay', 1 => 'Hôm qua', default => $day->format('d/m') },
+                'count' => $counts->get($day->toDateString(), 0),
+            ];
+        });
+
         if ($request->filled('from_date')) {
             $query->whereDate('created_at', '>=', $request->input('from_date'));
         }
@@ -1090,7 +1097,18 @@ class OrderController extends Controller
                 return $row;
             });
 
-        $orders = $query->latest()->paginate(15);
+        $orders = $query->latest()->orderByDesc('id')->paginate($perPage)->withQueryString();
+        $oldDebtCollections = collect();
+        $eligibility = [];
+        if ($canReconcile) {
+            $oldDebtCollections = app(OrderOldDebtCollection::class)->forOrders($orders->getCollection());
+            $eligibleOrders = $orders->getCollection()->whereIn('status', [Order::STATUS_DELIVERED, Order::STATUS_COMPLETED])
+                ->reject(fn ($order) => $order->accountingReconciliation?->status === \App\Models\AccountingReconciliation::STATUS_CONFIRMED);
+            $eligibleOrders->load(['adjustments:id,order_id,status', 'returnRecords', 'items.product', 'items.variant.product', 'additionalFees']);
+            foreach ($eligibleOrders as $order) {
+                $eligibility[$order->id] = \App\Support\OrderReconciliation::eligibility($order);
+            }
+        }
 
         $currentStepByOrder = [];
         $canApproveByOrder = [];
@@ -1103,12 +1121,19 @@ class OrderController extends Controller
                 ->sortBy(fn ($approval) => $approval->step->step_order ?? PHP_INT_MAX)
                 ->first();
 
+            if ($currentStep?->step?->assigned_user_id && $currentStep->step->parallel) {
+                $currentStep = $order->approvals->where('status', 'pending')
+                    ->where('step.approval_level', $currentStep->step->approval_level)
+                    ->firstWhere('step.assigned_user_id', $authUser->id) ?? $currentStep;
+            }
             $currentStepByOrder[$order->id] = $currentStep;
 
             $canApprove = false;
             if ($authUser && $currentStep?->step) {
                 $requiredRole = strtolower((string) $currentStep->step->role_slug);
-                $canApprove = $authUser->roles->contains(
+                $canApprove = $requiredRole === 'assigned_user'
+                    ? (int) $currentStep->step->assigned_user_id === (int) $authUser->id
+                    : $authUser->roles->contains(
                     fn ($role) => strtolower((string) $role->name) === $requiredRole
                 );
             }
@@ -1135,7 +1160,7 @@ class OrderController extends Controller
             'partiallyPaidOrders',
             'currentStepByOrder',
             'canApproveByOrder',
-            'productStats'
+            'pageSizes', 'recentDays', 'canReconcile', 'oldDebtCollections', 'eligibility', 'productStats'
         ));
     }
 

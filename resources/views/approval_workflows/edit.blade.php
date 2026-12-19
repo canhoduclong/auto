@@ -48,11 +48,13 @@
                 <small class="text-muted">Moi hoat dong chi nen co 1 quy trinh dang kich hoat de he thong tu chon dung luong duyet.</small>
             </div>
 
+            @include('approval_workflows.assignment')
+            <fieldset id="role-steps">
             <h6 class="mt-2">Các bước duyệt</h6>
             <p class="text-muted mb-2">Chọn role theo thứ tự duyệt.</p>
 
             @php
-                $oldSteps = old('steps', $approvalWorkflow->steps->map(function ($step) {
+                $oldSteps = old('steps', $approvalWorkflow->steps->whereNull('assigned_user_id')->map(function ($step) {
                     return [
                         'role_slug' => $step->role_slug,
                         'can_skip' => $step->can_skip ? 1 : 0,
@@ -86,6 +88,7 @@
             </div>
 
             <button type="button" id="add-step" class="btn btn-outline-secondary btn-sm">+ Thêm bước</button>
+            </fieldset>
         </div>
         <div class="card-footer">
             <button type="submit" class="btn btn-primary">Cập nhật quy trình</button>

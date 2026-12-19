@@ -18,22 +18,32 @@ class OrderAutoApprovalService
     {
         $approvedSteps = 0;
 
-        for ($iteration = 0; $iteration < 5; $iteration++) {
+        while (true) {
             $order->refresh();
             if (!in_array($order->status, ['pending', 'pending_leader_approval', 'pending_manager_approval'], true)) {
                 break;
             }
-            $currentStep = $this->approvalService->getCurrentPendingStep($order);
-            if (!$currentStep?->step) {
+            $steps = $this->approvalService->activeOrderSteps($order);
+            $step = $steps->first()?->step;
+            if (! $step) {
                 break;
             }
 
-            $rule = $this->findRuleForStep(
-                OrderAutoApprovalRule::TYPE_NEW_ORDER,
-                (string) $currentStep->step->role_slug,
-                $order,
-                fn ($candidate) => $this->orderMatchesRule($order, $candidate)
-            );
+            if ($step->role_slug === 'assigned_user') {
+                // A manual approver must not hold up automatic peers in a parallel group.
+                $rule = OrderAutoApprovalRule::query()
+                    ->where('order_type', OrderAutoApprovalRule::TYPE_NEW_ORDER)
+                    ->where('enabled', true)->whereIn('user_id', $steps->pluck('step.assigned_user_id'))
+                    ->with('user.roles')->orderBy('id')->get()
+                    ->first(fn ($candidate) => $candidate->user && $this->orderMatchesRule($order, $candidate));
+            } else {
+                $rule = $this->findRuleForStep(
+                    OrderAutoApprovalRule::TYPE_NEW_ORDER,
+                    (string) $step->role_slug,
+                    $order,
+                    fn ($candidate) => $this->orderMatchesRule($order, $candidate)
+                );
+            }
 
             if (!$rule) {
                 break;
@@ -268,6 +278,9 @@ class OrderAutoApprovalService
 
     private function approvalNote(OrderAutoApprovalRule $rule): string
     {
+        if (! $rule->require_min_price) {
+            return 'Tự động duyệt theo cấu hình cá nhân không kiểm tra giá Min.';
+        }
         $note = 'Tự động duyệt: giá bán không thấp hơn giá Min.';
         if ($rule->allow_bulk_below_min) {
             $note .= ' Sản lượng từ ' . number_format($rule->bulk_min_quantity)

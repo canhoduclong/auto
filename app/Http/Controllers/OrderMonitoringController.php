@@ -58,7 +58,7 @@ class OrderMonitoringController extends Controller
                 $query->whereJsonContains('applies_to', ApprovalWorkflow::ACTIVITY_ORDER_CREATE)
                     ->orWhereNull('applies_to');
             })
-            ->with('steps')
+            ->with('steps.assignee')
             ->orderByDesc('id')
             ->first();
 
@@ -66,7 +66,7 @@ class OrderMonitoringController extends Controller
             return $workflow->steps->sortBy('step_order')->values();
         }
 
-        return ApprovalStep::query()
+        return ApprovalStep::query()->whereNull('retired_at')->with('assignee')
             ->orderBy('step_order')
             ->get();
     }
