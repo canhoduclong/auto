@@ -52,8 +52,8 @@
         return $prefix . number_format(abs($amount), 0, ',', '.') . 'đ';
     };
     $isCopiedOrder = !empty($order->copied_from_order_id);
-    $canEdit = $order->canBeDirectlyEditedByOwner();
-    $canCancelToday = $order->created_at?->isToday() && $order->canBeCancelled();
+    $canEdit = $order->canBeDirectlyEditedByOwner(auth()->user()->isAdmin());
+    $canCancel = $order->canBeCancelled(auth()->user()->isAdmin());
     $canRequestAdjustment = $order->canRequestAdjustment();
 
     $statusText = \App\Models\Order::statusOptions()[$order->status] ?? ucfirst(str_replace('_', ' ', (string) $order->status));
@@ -989,7 +989,7 @@
                                 <i class="fa fa-circle" style="font-size:8px;"></i>{{ $statusText }}
                             </span>
                             <div class="orders-actions">
-                                @if($isCopiedOrder)
+                                @if($isCopiedOrder && $canEdit)
                                     <form action="{{ route('site.orders.confirm-copy', $order) }}" method="POST" class="d-inline"
                                           onsubmit="return confirm('Xác nhận đơn copy #{{ $order->code }}? Hệ thống sẽ cập nhật giá và chuyển đơn sang Chờ leader duyệt.')">
                                         @csrf
@@ -1008,7 +1008,7 @@
                                         <i class="fa fa-exchange me-1"></i>Gửi yêu cầu điều chỉnh
                                     </a>
                                 @endif
-                                @if($canCancelToday)
+                                @if($canCancel)
                                     <button type="button" class="btn btn-outline-danger btn-sm"
                                             data-bs-toggle="modal" data-bs-target="#cancelOrderModal">
                                         <i class="fa fa-times-circle me-1"></i>Hủy đơn hàng
@@ -1035,7 +1035,7 @@
     </div>
 </section>
 
-@if($canCancelToday)
+@if($canCancel)
 {{-- Cancel Order Modal --}}
 <div class="modal fade" id="cancelOrderModal" tabindex="-1" aria-labelledby="cancelOrderModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg">

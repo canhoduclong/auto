@@ -735,12 +735,6 @@ class SaleApiController extends BaseApiController
         if (!$user->hasRole('admin') && (int) $order->user_id !== (int) $user->id) {
             abort(403);
         }
-        if (!$order->created_at?->isToday()) {
-            throw ValidationException::withMessages([
-                'order' => 'Chi duoc huy don duoc tao trong ngay.',
-            ]);
-        }
-
         return $this->webActionResult(app(OrderController::class)->cancel($order), 'Da huy don hang');
     }
 
@@ -988,10 +982,9 @@ class SaleApiController extends BaseApiController
                 && $order->canRequestAdjustment(),
             'warehouse_can_adjust' => (bool) ($order->warehouse_can_adjust ?? false),
             'warehouse_product_permissions' => $order->warehouse_product_permissions,
-            'can_cancel' => $order->created_at?->isToday() === true
-                && in_array((string) $order->status, ['pending_leader_approval', 'pending_manager_approval', 'approved', 'packing', 'pending', 'confirmed', 'picking', Order::STATUS_ORDER_PLACED], true),
-            'can_trash' => in_array((string) $order->status, [Order::STATUS_REJECTED, Order::STATUS_CANCELLED], true)
-                && empty($order->getAttribute('trash_at')),
+            'can_cancel' => $order->canBeCancelled(request()->user()?->isAdmin() ?? false)
+                && (request()->user()?->isAdmin() || (int) $order->user_id === (int) request()->user()?->id),
+            'can_trash' => $order->canTrashByOwner() && (int) $order->user_id === (int) request()->user()?->id,
             'has_customer_feedback' => $order->hasCustomerFeedback(),
             'can_customer_feedback' => $order->canReceiveCustomerFeedback() && !$order->hasCustomerFeedback(),
             'customer_feedback_status' => (string) ($order->customer_feedback_status ?? ''),
@@ -1151,8 +1144,8 @@ class SaleApiController extends BaseApiController
 
     private function isEditableOrder(Order $order): bool
     {
-        return !empty($order->getAttribute('copied_from_order_id'))
-            || ((string) $order->status === Order::STATUS_PENDING_LEADER_APPROVAL && $order->created_at?->isToday());
+        return (int) $order->user_id === (int) request()->user()?->id
+            && $order->canBeDirectlyEditedByOwner(request()->user()?->isAdmin() ?? false);
     }
 
     private function ensureSaleRole(Request $request): void

@@ -1930,6 +1930,7 @@
                                                 </option>
                                             @endforeach
                                         </select>
+                                        <button type="button" class="btn btn-sm btn-outline-primary mt-2 monitor-edit-open-truck-picker">Tìm hoặc thêm chành xe</button>
                                     </div>
                                     <div class="row g-2">
                                         <div class="col-12">
@@ -2169,7 +2170,7 @@
                             ], true);
                             $leaderDone = $leaderApproval?->status === 'approved' || (!$leaderApproval && $pastApproval);
                             $managerDone = $managerApproval?->status === 'approved' || (!$managerApproval && $pastApproval);
-                            $warehouseAccepted = $order->histories->isNotEmpty() || in_array((string) $order->status, [
+                            $warehouseAccepted = $order->hasActivePackingHistory() || in_array((string) $order->status, [
                                 \App\Models\Order::STATUS_PACKING,
                                 \App\Models\Order::STATUS_PACKED,
                                 \App\Models\Order::STATUS_READY_TO_SHIP,
@@ -2237,15 +2238,15 @@
                             $isAdminUser = auth()->user()?->isAdmin() ?? false;
                             $canDeleteCancelledOrder = !$isAdminUser
                                 && $isCancelled
-                                && empty($order->trash_at)
+                                && $order->canTrashByOwner()
                                 && $canManageOrder;
                             $canAdminDeleteOrder = $isAdminUser;
                             $canAdminRestoreOrder = $isAdminUser
                                 && $isCancelled
-                                && empty($order->trash_at);
+                                && $order->canTrashByOwner();
                             $canAdminResumeOverdueOrder = $isAdminUser && $isOverdue;
-                            $isEditable = $canManageOrder && $order->canBeDirectlyEditedByOwner();
-                            $canCancel = in_array($order->status, \App\Models\Order::CANCELLABLE_STATUSES, true)
+                            $isEditable = $canManageOrder && $order->canBeDirectlyEditedByOwner($isAdminUser);
+                            $canCancel = $order->canBeCancelled($isAdminUser)
                                 && ($isAdminUser || $canManageOrder);
                             $canRequestAdjustment = $canManageOrder && $order->canRequestAdjustmentBy(auth()->user());
                             $currentCustomer = $order->customer;
@@ -2268,7 +2269,7 @@
                                 [$order->truck_station_phone, $currentUsesTruckStation ? ($currentCustomer?->truck_station_phone ?: $currentStation?->phone) : null],
                                 [$order->truck_receive_time, $currentUsesTruckStation ? $currentCustomer?->truck_receive_time : null],
                             ])->contains(fn ($values) => $normalizeDeliveryValue($values[0]) !== $normalizeDeliveryValue($values[1]));
-                            $canRefreshDelivery = $canManageOrder
+                            $canRefreshDelivery = $isEditable
                                 && $warehouseAccepted
                                 && !$deliveryDone
                                 && !$isCancelled
@@ -2757,9 +2758,8 @@
                                                     @foreach([
                                                         ['charge_vat', 'VAT', 'vat_percent', $fixedVat ? $order->vat_amount : $order->vat_percent],
                                                         ['collect_customer_shipping_fee', 'Ship thu khách', 'customer_shipping_fee', $order->customer_shipping_fee],
-                                                        ['charge_foam_box_fee', 'Phí thùng xốp', 'foam_box_price', $order->foam_box_price],
                                                     ] as [$flag, $title, $field, $amount])
-                                                        <div class="col-sm-4">
+                                                        <div class="col-sm-6">
                                                             <input type="hidden" name="{{ $flag }}" value="0">
                                                             <label class="d-flex align-items-center gap-2 small fw-semibold mb-2">
                                                                 <input class="form-check-input monitor-edit-fee mt-0" type="checkbox" name="{{ $flag }}" value="1" @checked($order->$flag)>
@@ -2790,9 +2790,11 @@
                                             <textarea name="warehouse_note" id="warehouseNote{{ $order->id }}" class="form-control form-control-sm mb-2" maxlength="1000" rows="2" placeholder="Hướng dẫn soạn hàng, đóng gói. Không in trên phiếu giao hàng.">{{ $order->warehouse_note }}</textarea>
                                             <div class="monitor-inline-edit-summary">
                                                 <div class="monitor-inline-edit-total">Tổng: <span>{{ number_format((float) $order->items->sum('total'), 0, ',', '.') }}đ</span></div>
+                                                @unless($canEditOrderDiscount)
+                                                    <div class="small text-end mt-1">Tiền hàng sau điều chỉnh theo đơn đã đóng: {{ number_format($packedBase - $assignedShip - $otherNet, 0, ',', '.') }}đ</div>
+                                                @endunless
                                                 <div class="small text-end mt-1">VAT: <span data-edit-vat-total>0đ</span></div>
                                                 <div class="small text-end mt-1">Ship thu khách: <span data-edit-shipping-total>0đ</span></div>
-                                                <div class="small text-end mt-1">Phí thùng xốp: <span data-edit-foam-total>0đ</span></div>
                                                 <div class="monitor-inline-edit-total mt-1">Tổng đơn sau phí/chiết khấu: <span data-edit-grand-total>{{ number_format($order->total, 0, ',', '.') }}đ</span></div>
                                             </div>
                                             <div class="monitor-inline-edit-actions">
@@ -3016,6 +3018,31 @@
                         <input type="search" class="form-control" id="monitorTruckStationPickerSearch" placeholder="Tìm theo tên trạm, địa chỉ hoặc số điện thoại..." autocomplete="off">
                         <button type="button" class="btn btn-primary" id="monitorTruckStationPickerSearchButton"><i class="bi bi-search me-1"></i>Tìm kiếm</button>
                     </div>
+                    <details id="monitorStationAdd" class="mb-3 border rounded p-2">
+                        <summary class="text-primary fw-semibold py-1">+ Thêm chành xe</summary>
+                        <form id="monitorStationForm" class="mt-2">
+                            @csrf
+                            <div class="row g-2">
+                                <label class="col-sm-6 small fw-semibold">Tên chành / trạm xe *
+                                    <input name="name" required maxlength="255" class="form-control mt-1" placeholder="Ví dụ An Sương">
+                                </label>
+                                <label class="col-sm-6 small fw-semibold">Nhà xe
+                                    <input name="brand_name" maxlength="255" class="form-control mt-1" placeholder="Ví dụ Huệ Nghĩa">
+                                </label>
+                                <label class="col-sm-8 small fw-semibold">Địa chỉ nhận hàng
+                                    <input name="address" maxlength="255" class="form-control mt-1" placeholder="Số nhà, đường, phường / xã">
+                                </label>
+                                <label class="col-sm-4 small fw-semibold">Số điện thoại
+                                    <input type="tel" name="phone" maxlength="30" class="form-control mt-1" placeholder="Số liên hệ">
+                                </label>
+                            </div>
+                            <div id="monitorStationAlert" class="alert alert-warning small mt-2 mb-0" role="status" hidden></div>
+                            <div class="d-flex gap-2 justify-content-end mt-3">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" id="monitorStationCancel">Quay lại</button>
+                                <button type="submit" class="btn btn-sm btn-success">Lưu và chọn trạm</button>
+                            </div>
+                        </form>
+                    </details>
                     <div id="monitorTruckStationPickerResults" aria-live="polite"></div>
                 </div>
                 <div class="modal-footer justify-content-between">
@@ -3816,12 +3843,10 @@ document.addEventListener('click', async event => {
         const taxable = Number(fees.taxable ?? productTotal);
         const vat = fixedVat ? rate : Math.round(taxable * rate) / 100;
         const shipping = feeValue('collect_customer_shipping_fee', 'customer_shipping_fee');
-        const foam = feeValue('charge_foam_box_fee', 'foam_box_price');
-        form.querySelector('[data-edit-foam-total]').textContent = money(foam);
         const base = Number(fees.packedBase ?? (productTotal + Number(fees.existingFees)));
         form.querySelector('[data-edit-vat-total]').textContent = money(vat);
         form.querySelector('[data-edit-shipping-total]').textContent = money(shipping);
-        form.querySelector('[data-edit-grand-total]').textContent = money(Math.max(0, base + vat + shipping + foam));
+        form.querySelector('[data-edit-grand-total]').textContent = money(Math.max(0, base + vat + shipping));
 
     }
 
@@ -4180,7 +4205,7 @@ document.addEventListener('click', async event => {
     const escapeTruckText = value => {
         const node = document.createElement('div');
         node.textContent = String(value ?? '');
-        return node.innerHTML;
+        return node.innerHTML.replaceAll('"', '&quot;');
     };
 
     const pageNumbers = (current, last) => {
@@ -4244,6 +4269,84 @@ document.addEventListener('click', async event => {
         }
     }
 
+    const addPanel = document.getElementById('monitorStationAdd');
+    const stationForm = document.getElementById('monitorStationForm');
+    const stationAlert = document.getElementById('monitorStationAlert');
+    const saveStation = stationForm.querySelector('[type="submit"]');
+    let session = 0;
+
+    function selectStation(station) {
+        if (activeForm) {
+            for (const key of ['id', 'name', 'address', 'phone']) {
+                activeForm.querySelector('.monitor-edit-truck-' + key).value = station[key] ?? '';
+            }
+            activeForm.querySelector('.monitor-edit-truck-selected').textContent = station.name;
+            activeForm.querySelector('.monitor-edit-clear-truck').disabled = false;
+        } else {
+            const select = document.getElementById('monitorTruckStationId');
+            let option = Array.from(select.options).find(item => item.value === String(station.id));
+            if (!option) {
+                option = new Option(station.name, station.id);
+                select.add(option);
+            }
+            for (const key of ['name', 'address', 'phone']) option.dataset[key] = station[key] ?? '';
+            select.value = station.id;
+            select.dispatchEvent(new Event('change', {bubbles: true}));
+            if (window.jQuery?.fn.niceSelect) window.jQuery(select).niceSelect('update');
+        }
+        pickerModal.hide();
+    }
+
+    addPanel.addEventListener('toggle', () => {
+        if (addPanel.open) {
+            if (!stationForm.elements.namedItem('name').value) stationForm.elements.namedItem('name').value = searchInput.value.trim();
+            stationForm.elements.namedItem('name').focus();
+        }
+    });
+    document.getElementById('monitorStationCancel').onclick = () => { addPanel.open = false; };
+    stationForm.addEventListener('input', () => { stationAlert.hidden = true; });
+    stationForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (saveStation.disabled) return;
+        const current = session;
+        stationAlert.hidden = true;
+        saveStation.disabled = true;
+        try {
+            const response = await fetch(@json(route('pages.my_truck_stations.store')), {
+                method: 'POST', body: new FormData(stationForm), headers: {'Accept': 'application/json'}
+            });
+            const payload = await response.json();
+            if (session !== current) return;
+            if (response.ok && payload.success) {
+                selectStation(payload.data);
+                return;
+            }
+            stationAlert.hidden = false;
+            stationAlert.textContent = Object.values(payload.errors || {}).flat().join(' ') || payload.message || 'Không thể tạo chành xe.';
+            if (payload.duplicate) {
+                const station = payload.duplicate;
+                const detail = document.createElement('div');
+                detail.className = 'fw-semibold my-2';
+                detail.textContent = [station.name, station.brand, station.address, station.phone].filter(Boolean).join(' · ');
+                stationAlert.append(detail);
+                if (station.is_active) {
+                    const use = document.createElement('button');
+                    use.type = 'button';
+                    use.className = 'btn btn-sm btn-success';
+                    use.textContent = 'Chọn trạm đã có';
+                    use.onclick = () => selectStation(station);
+                    stationAlert.append(use);
+                }
+            }
+        } catch {
+            if (session !== current) return;
+            stationAlert.hidden = false;
+            stationAlert.textContent = 'Chưa thể lưu chành xe. Vui lòng kiểm tra kết nối và thử lại.';
+        } finally {
+            if (session === current) saveStation.disabled = false;
+        }
+    });
+
     document.addEventListener('click', event => {
         const openButton = event.target.closest('.monitor-edit-open-truck-picker');
         if (openButton) {
@@ -4267,14 +4370,8 @@ document.addEventListener('click', async event => {
         }
 
         const stationButton = event.target.closest('.monitor-pick-truck-station');
-        if (stationButton && activeForm) {
-            activeForm.querySelector('.monitor-edit-truck-id').value = stationButton.dataset.id || '';
-            activeForm.querySelector('.monitor-edit-truck-name').value = stationButton.dataset.name || '';
-            activeForm.querySelector('.monitor-edit-truck-address').value = stationButton.dataset.address || '';
-            activeForm.querySelector('.monitor-edit-truck-phone').value = stationButton.dataset.phone || '';
-            activeForm.querySelector('.monitor-edit-truck-selected').textContent = stationButton.dataset.name || 'Chưa chọn trạm xe';
-            activeForm.querySelector('.monitor-edit-clear-truck').disabled = false;
-            pickerModal.hide();
+        if (stationButton) {
+            selectStation(stationButton.dataset);
             return;
         }
 
@@ -4289,7 +4386,14 @@ document.addEventListener('click', async event => {
         loadTruckStations(1);
     });
     modalElement.addEventListener('shown.bs.modal', () => searchInput.focus());
-    modalElement.addEventListener('hidden.bs.modal', () => { activeForm = null; });
+    modalElement.addEventListener('hide.bs.modal', () => {
+        ++session;
+        activeForm = null;
+        stationForm.reset();
+        addPanel.open = false;
+        saveStation.disabled = false;
+        stationAlert.hidden = true;
+    });
 })();
 
 document.addEventListener('submit', async function (event) {

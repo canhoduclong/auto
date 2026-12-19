@@ -468,16 +468,16 @@ document.addEventListener('DOMContentLoaded', function () {
                 <div class="sale-action-handle"></div>
                 <h3 class="sale-action-title">Chức năng</h3>
                 <div class="sale-action-grid">
-                    <a class="sale-action-btn orange" href="${escapeHtml(item.edit_url)}">✎ Sửa đơn</a>
+                    ${item.can_edit ? `<a class="sale-action-btn orange" href="${escapeHtml(item.edit_url)}">✎ Sửa đơn</a>` : ''}
                     <a class="sale-action-btn teal" href="${escapeHtml(item.detail_url)}">◉ Chi tiết</a>
                     <a class="sale-action-btn" href="${escapeHtml(item.copy_url)}">▣ Copy Đơn</a>
                     ${formButton(item.payment_url, '▣ Thanh toán', 'teal', 'Xác nhận thanh toán đơn này?')}
                     <a class="sale-action-btn muted" href="${escapeHtml(item.feedback_url)}">▤ Feedback</a>
                     ${item.return_url ? `<a class="sale-action-btn orange" href="${escapeHtml(item.return_url)}">↩ Trả hàng</a>` : ''}
                     <a class="sale-action-btn yellow" href="${escapeHtml(item.adjustment_url)}">↔ Điều chỉnh</a>
-                    ${formButton(item.cancel_url, '⊗ Hủy đơn hàng', 'muted', 'Xác nhận hủy đơn hàng này?')}
-                    ${formButton(item.trash_url, '♲ Xóa đơn', 'muted', 'Đưa đơn này vào thùng rác?')}
-                    ${formButton(item.confirm_copy_url, '✺ Xác nhận copy', 'teal', 'Xác nhận copy đơn này?')}
+                    ${item.can_cancel ? formButton(item.cancel_url, '⊗ Hủy đơn hàng', 'muted', 'Xác nhận hủy đơn hàng này?') : ''}
+                    ${item.can_trash ? formButton(item.trash_url, '♲ Xóa đơn', 'muted', 'Đưa đơn này vào thùng rác?') : ''}
+                    ${item.can_confirm_copy ? formButton(item.confirm_copy_url, '✺ Xác nhận copy', 'teal', 'Xác nhận copy đơn này?') : ''}
                 </div>
             </div>
         </div>`;

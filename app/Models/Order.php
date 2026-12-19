@@ -502,13 +502,67 @@ class Order extends Model
         self::STATUS_READY_TO_PACK,
     ];
 
-    public function canBeCancelled(): bool
+    public const SALE_LOCK_MESSAGE = 'Sale chỉ được sửa hoặc hủy đơn trước khi Kho nhận đóng hàng.';
+
+    public const SALE_EDITABLE_STATUSES = [...self::WAREHOUSE_ASSIGNABLE_STATUSES, self::STATUS_OVERDUE_DELIVERY];
+
+    public const PACKING_ACTIONS = [
+        'start_packing', 'warehouse_confirm_pack', 'complete_packing',
+        'warehouse_complete_packing', 'warehouse_transfer_received', 'undo_start_packing',
+    ];
+
+    public function hasActivePackingHistory(): bool
     {
-        return in_array((string) $this->status, self::CANCELLABLE_STATUSES, true);
+        if ($this->relationLoaded('histories')) {
+            $last = $this->histories->whereIn('action', self::PACKING_ACTIONS)->sortByDesc('id')->first();
+        } elseif ($this->exists) {
+            $last = $this->histories()->whereIn('action', self::PACKING_ACTIONS)->latest('id')->first();
+        } else {
+            return false;
+        }
+
+        return $last && $last->action !== 'undo_start_packing';
     }
 
-    public function canBeDirectlyEditedByOwner(): bool
+    private function beforeWarehouseAcceptance(): bool
     {
+        return !$this->trash_at && !$this->delivered_at
+            && !in_array($this->delivery_status, ['picked_up', 'delivering', 'shipping', 'in_delivery', 'delivered', 'completed', 'returned'], true)
+            && !$this->hasActivePackingHistory();
+    }
+
+    public function saleCanModify(): bool
+    {
+        return in_array((string) $this->status, self::SALE_EDITABLE_STATUSES, true)
+            && $this->beforeWarehouseAcceptance();
+    }
+
+    public function allowsDirectChangesFor(?User $actor): bool
+    {
+        if (!$actor) return false;
+
+        return $actor->isAdmin()
+            || (!$actor->isSalesFlowRole() && (int) $actor->id !== (int) $this->user_id)
+            || $this->saleCanModify();
+    }
+
+    public function canTrashByOwner(): bool
+    {
+        return in_array($this->status, [self::STATUS_CANCELLED, self::STATUS_REJECTED], true)
+            && $this->beforeWarehouseAcceptance();
+    }
+
+    public function canBeCancelled(bool $admin = false): bool
+    {
+        return $admin ? in_array((string) $this->status, self::CANCELLABLE_STATUSES, true) : $this->saleCanModify();
+    }
+
+    public function canBeDirectlyEditedByOwner(bool $admin = false): bool
+    {
+        if (!$admin) {
+            return $this->saleCanModify();
+        }
+
         if (!empty($this->copied_from_order_id)) {
             return true;
         }

@@ -164,9 +164,9 @@
                         $canReturn = !$isReturnOrder && $order->status === \App\Models\Order::STATUS_DELIVERED;
                         $canMoveToTrash = in_array($order->status, [\App\Models\Order::STATUS_REJECTED, \App\Models\Order::STATUS_CANCELLED], true);
                         $isCopiedOrder = !empty($order->copied_from_order_id);
-                        $canEdit = $isCopiedOrder
-                            || ($order->status === \App\Models\Order::STATUS_PENDING_LEADER_APPROVAL
-                                && $order->created_at?->isToday());
+                        $canMoveToTrash = $canMoveToTrash && (auth()->user()->isAdmin() || $order->canTrashByOwner());
+                        $canEdit = !$isTrashView && (int) $order->user_id === (int) auth()->id()
+                            && $order->canBeDirectlyEditedByOwner(auth()->user()->isAdmin());
                         $hasCustomerFeedback = method_exists($order, 'hasCustomerFeedback')
                             ? $order->hasCustomerFeedback()
                             : filled($order->customer_feedback_status ?? null) || filled($order->customer_feedback_note ?? null);
@@ -455,7 +455,7 @@
                                                 </button>
                                             </form>
                                         @endif
-                                        @if($isCopiedOrder)
+                                        @if($isCopiedOrder && $canEdit)
                                             <form action="{{ route('site.orders.confirm-copy', $order) }}" method="POST" class="d-inline"
                                                   onsubmit="return confirm('Xác nhận {{ $isReturnOrder ? 'đơn hoàn trả' : 'đơn copy' }} #{{ $order->code }}? Hệ thống sẽ cập nhật giá và chuyển đơn sang quy trình duyệt.')">
                                                 @csrf

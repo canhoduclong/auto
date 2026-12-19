@@ -856,8 +856,18 @@ class OrderController extends Controller
         ], 201);
     }
 
+    private function withLockedOrderForEdit(Order $order, callable $edit): void
+    {
+        DB::transaction(function () use ($order, $edit) {
+            $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
+            abort_unless($locked->allowsDirectChangesFor(auth()->user()), 403, Order::SALE_LOCK_MESSAGE);
+            $edit($locked);
+        });
+    }
+
     public function updateDeliveryTime(Request $request, Order $order)
     {
+        abort_unless($order->allowsDirectChangesFor(auth()->user()), 403, Order::SALE_LOCK_MESSAGE);
         if (!$this->hasColumn('orders', 'delivery_time')) {
             return back()->with('error', 'Hệ thống chưa có cột giờ giao hàng cho đơn hàng.');
         }
@@ -884,25 +894,28 @@ class OrderController extends Controller
             'delivery_time_note' => 'nullable|string|max:1000',
         ]);
 
-        $statusBefore = (string) $order->status;
-        $order->update($this->filterExistingColumns('orders', [
-            'delivery_time' => $request->input('delivery_time'),
-            'delivery_time_note' => $request->input('delivery_time_note'),
-        ]));
+        $this->withLockedOrderForEdit($order, function (Order $order) use ($request) {
+            $statusBefore = (string) $order->status;
+            $order->update($this->filterExistingColumns('orders', [
+                'delivery_time' => $request->input('delivery_time'),
+                'delivery_time_note' => $request->input('delivery_time_note'),
+            ]));
 
-        $this->logOrderHistory(
-            $order,
-            'update_delivery_time',
-            $statusBefore,
-            $statusBefore,
-            'Cap nhat gio giao hang: ' . ((string) ($request->input('delivery_time') ?: 'de trong'))
-        );
+            $this->logOrderHistory(
+                $order,
+                'update_delivery_time',
+                $statusBefore,
+                $statusBefore,
+                'Cap nhat gio giao hang: ' . ((string) ($request->input('delivery_time') ?: 'de trong'))
+            );
+        });
 
         return back()->with('success', 'Đã cập nhật giờ giao hàng cho đơn.');
     }
 
     public function refreshDeliveryFromCustomer(Order $order)
     {
+        abort_unless($order->allowsDirectChangesFor(auth()->user()), 403, Order::SALE_LOCK_MESSAGE);
         $user = auth()->user();
         if (!$user) {
             abort(403);
@@ -941,30 +954,32 @@ class OrderController extends Controller
         $station = $useTruckStation ? $customer->truckStation : null;
         $stationAddress = trim((string) ($customer->truck_station_address ?: $station?->address));
         $recipientAddress = trim((string) ($defaultAddress?->note ?: $customer->address));
-        $statusBefore = (string) $order->status;
+        $this->withLockedOrderForEdit($order, function (Order $order) use ($customer, $recipientAddress, $useTruckStation, $station, $stationAddress) {
+            $statusBefore = (string) $order->status;
 
-        $order->update($this->filterExistingColumns('orders', [
-            'recipient_name' => $customer->name,
-            'recipient_phone' => $customer->phone,
-            'recipient_email' => $customer->email,
-            'recipient_address' => $recipientAddress ?: null,
-            'delivery_time' => $customer->delivery_time,
-            'delivery_time_note' => $customer->delivery_time_note,
-            'use_truck_station' => $useTruckStation,
-            'truck_station_id' => $useTruckStation ? $station?->id : null,
-            'truck_station_name' => $useTruckStation ? $station?->name : null,
-            'truck_station_address' => $useTruckStation ? ($stationAddress ?: null) : null,
-            'truck_station_phone' => $useTruckStation ? ($customer->truck_station_phone ?: $station?->phone) : null,
-            'truck_receive_time' => $useTruckStation ? $customer->truck_receive_time : null,
-        ]));
+            $order->update($this->filterExistingColumns('orders', [
+                'recipient_name' => $customer->name,
+                'recipient_phone' => $customer->phone,
+                'recipient_email' => $customer->email,
+                'recipient_address' => $recipientAddress ?: null,
+                'delivery_time' => $customer->delivery_time,
+                'delivery_time_note' => $customer->delivery_time_note,
+                'use_truck_station' => $useTruckStation,
+                'truck_station_id' => $useTruckStation ? $station?->id : null,
+                'truck_station_name' => $useTruckStation ? $station?->name : null,
+                'truck_station_address' => $useTruckStation ? ($stationAddress ?: null) : null,
+                'truck_station_phone' => $useTruckStation ? ($customer->truck_station_phone ?: $station?->phone) : null,
+                'truck_receive_time' => $useTruckStation ? $customer->truck_receive_time : null,
+            ]));
 
-        $this->logOrderHistory(
-            $order->fresh(),
-            'refresh_delivery_from_customer',
-            $statusBefore,
-            $statusBefore,
-            'Cập nhật thông tin giao hàng từ hồ sơ khách; không thay đổi trạng thái đơn.'
-        );
+            $this->logOrderHistory(
+                $order->fresh(),
+                'refresh_delivery_from_customer',
+                $statusBefore,
+                $statusBefore,
+                'Cập nhật thông tin giao hàng từ hồ sơ khách; không thay đổi trạng thái đơn.'
+            );
+        });
 
         return back()->with('success', 'Đã cập nhật thông tin giao hàng mới nhất cho đơn. Trạng thái đơn không thay đổi.');
     }
@@ -1100,6 +1115,9 @@ class OrderController extends Controller
             });
 
         $orders = $query->latest()->orderByDesc('id')->paginate($perPage)->withQueryString();
+        if (!$request->user()->isAdmin() && $request->user()->isSalesFlowRole()) {
+            $orders->getCollection()->load(['histories' => fn ($q) => $q->whereIn('action', Order::PACKING_ACTIONS)]);
+        }
         $oldDebtCollections = collect();
         $eligibility = [];
         if ($canReconcile) {
@@ -1205,6 +1223,7 @@ class OrderController extends Controller
 
     public function edit(Order $order)
     {
+        abort_unless($order->allowsDirectChangesFor(auth()->user()), 403, Order::SALE_LOCK_MESSAGE);
         $order->load([
             'customer.assignedTo',
             'customer.currentOwner',
@@ -1265,6 +1284,7 @@ class OrderController extends Controller
 
     public function update(Request $request, Order $order)
     {
+        abort_unless($order->allowsDirectChangesFor(auth()->user()), 403, Order::SALE_LOCK_MESSAGE);
         $authUser = auth()->user();
         $customerRule = Rule::exists('customers', 'id');
 
@@ -1357,10 +1377,12 @@ class OrderController extends Controller
             'truck_receive_time' => $useTruckStation ? (trim((string) ($validated['truck_receive_time'] ?? '')) ?: null) : null,
         ];
 
-        $order->forceFill($this->filterExistingColumns('orders', $updates))->save();
+        $this->withLockedOrderForEdit($order, function (Order $order) use ($updates, $statusBefore) {
+            $order->forceFill($this->filterExistingColumns('orders', $updates))->save();
 
-        $this->recalculateOrderTotals($order->fresh('items.variant.product'));
-        $this->logOrderHistory($order->fresh(), 'update_order', $statusBefore, (string) $order->fresh()->status, 'Cap nhat thong tin don hang');
+            $this->recalculateOrderTotals($order->fresh('items.variant.product'));
+            $this->logOrderHistory($order->fresh(), 'update_order', $statusBefore, (string) $order->fresh()->status, 'Cap nhat thong tin don hang');
+        });
 
         return redirect()->route('orders.edit', $order)->with('success', __('orders.buttons.update'));
     }
@@ -1378,60 +1400,66 @@ class OrderController extends Controller
 
     public function addVariant(Request $request, Order $order)
     {
+        abort_unless($order->allowsDirectChangesFor(auth()->user()), 403, Order::SALE_LOCK_MESSAGE);
         $validated = $request->validate([
             'variant_id' => ['required', 'exists:product_variants,id'],
         ]);
 
         $variant = ProductVariant::with(['product', 'latestPriceRule'])->findOrFail((int) $validated['variant_id']);
-        $existingItem = $order->items()->where('product_variant_id', $variant->id)->first();
+        $this->withLockedOrderForEdit($order, function (Order $order) use ($variant) {
+            $existingItem = $order->items()->where('product_variant_id', $variant->id)->first();
 
-        if ($existingItem) {
-            $existingItem->increment('quantity');
-            $pricingFactor = (bool) ($existingItem->is_priced_by_kg ?? true)
-                ? max(0.01, (float) ($existingItem->unit_weight ?? 1))
-                : 1;
-            $existingItem->update([
-                'total_weight' => round((float) ($existingItem->unit_weight ?? 0) * (int) $existingItem->quantity, 3),
-                'total' => (float) $existingItem->price * (int) $existingItem->quantity * $pricingFactor,
-            ]);
-        } else {
-            $price = (float) ($variant->latestPriceRule?->price ?? $variant->final_price ?? $variant->product?->default_price ?? 0);
-            $unitWeight = round(max(0.01, $this->resolveVariantKg($variant)), 3);
-            $isPricedByKg = $this->resolveVariantPricedByKg($variant);
-            $pricingFactor = $isPricedByKg ? $unitWeight : 1;
+            if ($existingItem) {
+                $existingItem->increment('quantity');
+                $pricingFactor = (bool) ($existingItem->is_priced_by_kg ?? true)
+                    ? max(0.01, (float) ($existingItem->unit_weight ?? 1))
+                    : 1;
+                $existingItem->update([
+                    'total_weight' => round((float) ($existingItem->unit_weight ?? 0) * (int) $existingItem->quantity, 3),
+                    'total' => (float) $existingItem->price * (int) $existingItem->quantity * $pricingFactor,
+                ]);
+            } else {
+                $price = (float) ($variant->latestPriceRule?->price ?? $variant->final_price ?? $variant->product?->default_price ?? 0);
+                $unitWeight = round(max(0.01, $this->resolveVariantKg($variant)), 3);
+                $isPricedByKg = $this->resolveVariantPricedByKg($variant);
+                $pricingFactor = $isPricedByKg ? $unitWeight : 1;
 
-            $order->items()->create($this->filterExistingColumns('order_items', [
-                'product_id' => $variant->product_id,
-                'product_variant_id' => $variant->id,
-                'quantity' => 1,
-                'price' => $price,
-                'base_price' => $price,
-                'unit_discount' => 0,
-                'discount_type' => 'decrease',
-                'discount_total' => 0,
-                'unit_weight' => $unitWeight,
-                'is_priced_by_kg' => $isPricedByKg,
-                'total_weight' => round($unitWeight, 3),
-                'total' => $price * $pricingFactor,
-            ]));
-        }
+                $order->items()->create($this->filterExistingColumns('order_items', [
+                    'product_id' => $variant->product_id,
+                    'product_variant_id' => $variant->id,
+                    'quantity' => 1,
+                    'price' => $price,
+                    'base_price' => $price,
+                    'unit_discount' => 0,
+                    'discount_type' => 'decrease',
+                    'discount_total' => 0,
+                    'unit_weight' => $unitWeight,
+                    'is_priced_by_kg' => $isPricedByKg,
+                    'total_weight' => round($unitWeight, 3),
+                    'total' => $price * $pricingFactor,
+                ]));
+            }
 
-        $this->recalculateOrderTotals($order->fresh('items.variant.product'));
+            $this->recalculateOrderTotals($order->fresh('items.variant.product'));
+        });
 
         return response()->noContent();
     }
 
     public function removeVariant(Request $request, Order $order)
     {
+        abort_unless($order->allowsDirectChangesFor(auth()->user()), 403, Order::SALE_LOCK_MESSAGE);
         $validated = $request->validate([
             'variant_id' => ['required', 'exists:product_variants,id'],
         ]);
 
-        $item = $order->items()->where('product_variant_id', (int) $validated['variant_id'])->first();
-        if ($item) {
-            $item->delete();
-            $this->recalculateOrderTotals($order->fresh('items.variant.product'));
-        }
+        $this->withLockedOrderForEdit($order, function (Order $order) use ($validated) {
+            $item = $order->items()->where('product_variant_id', (int) $validated['variant_id'])->first();
+            if ($item) {
+                $item->delete();
+                $this->recalculateOrderTotals($order->fresh('items.variant.product'));
+            }
+        });
 
         return response()->noContent();
     }
@@ -1450,11 +1478,12 @@ class OrderController extends Controller
             abort(403, __('orders.messages.forbidden_warehouse_picking'));
         }
 
-        $this->assertValidTransition($order, ['approved'], 'packing');
-        $statusBefore = (string) $order->status;
-        $order->update(['status' => 'packing']);
-        $this->logOrderHistory($order, 'warehouse_confirm_pack', $statusBefore, 'packing', 'Kho xac nhan bat dau dong hang');
-
+        DB::transaction(function () use ($order) {
+            $order = Order::query()->lockForUpdate()->findOrFail($order->id);
+            $this->assertValidTransition($order, ['approved'], 'packing');
+            $order->update(['status' => 'packing']);
+            $this->logOrderHistory($order, 'warehouse_confirm_pack', 'approved', 'packing', 'Kho xac nhan bat dau dong hang');
+        });
 
         return back()->with('success', __('orders.messages.picking_started'));
     }
@@ -1675,13 +1704,17 @@ class OrderController extends Controller
 
         }
 
+        abort_unless($user && ($user->isAdmin() || ((int) $order->user_id === (int) $user->id && $order->saleCanModify())),
+            403, Order::SALE_LOCK_MESSAGE);
+        $allowed = $user->isAdmin() ? Order::CANCELLABLE_STATUSES : Order::SALE_EDITABLE_STATUSES;
+
         $validated = $request->validate([
             'cancel_reason' => 'nullable|string|max:2000',
             'cancel_images' => 'nullable|array|max:5',
             'cancel_images.*' => 'image|max:5120',
         ]);
 
-        $this->assertValidTransition($order, Order::CANCELLABLE_STATUSES, Order::STATUS_CANCELLED);
+        $this->assertValidTransition($order, $allowed, Order::STATUS_CANCELLED);
         $statusBefore = (string) $order->status;
         $reason = trim((string) ($validated['cancel_reason'] ?? ''));
 
@@ -1690,9 +1723,10 @@ class OrderController extends Controller
             $imagePaths[] = $file->store('orders/cancel', 'public');
         }
 
-        DB::transaction(function () use ($order, $user, $reason, $imagePaths, &$statusBefore) {
+        DB::transaction(function () use ($order, $user, $reason, $imagePaths, &$statusBefore, $allowed) {
             $order = Order::query()->lockForUpdate()->findOrFail($order->id);
-            $this->assertValidTransition($order, Order::CANCELLABLE_STATUSES, Order::STATUS_CANCELLED);
+            abort_unless($user->isAdmin() || ((int) $order->user_id === (int) $user->id && $order->saleCanModify()), 403, Order::SALE_LOCK_MESSAGE);
+            $this->assertValidTransition($order, $allowed, Order::STATUS_CANCELLED);
             $statusBefore = (string) $order->status;
             $this->releaseReservedStockForOrder($order);
             $order->update([
@@ -1943,6 +1977,7 @@ class OrderController extends Controller
 
     public function toggleStatus(Request $request, Order $order)
     {
+        abort_unless($order->allowsDirectChangesFor(auth()->user()), 403, Order::SALE_LOCK_MESSAGE);
         $request->validate([
             'status' => 'nullable|string',
         ]);

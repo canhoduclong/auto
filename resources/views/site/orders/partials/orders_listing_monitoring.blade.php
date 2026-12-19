@@ -125,8 +125,8 @@
                 $isOverdue = $order->status === \App\Models\Order::STATUS_OVERDUE_DELIVERY;
                 $isWaitingWarehouse = (int) ($order->stock_sufficient ?? 1) === 0 && $order->created_at?->isToday();
                 $statusLabel = $isWaitingWarehouse ? 'Chờ Kho Ráp Hàng' : ($statusLabels[$order->status] ?? str_replace('_', ' ', $order->status));
-                $canEdit = !$isTrashView && (int) $order->user_id === (int) $user->id && $order->canBeDirectlyEditedByOwner();
-                $canCancel = !$isTrashView && ($user->hasRole('admin') || (int) $order->user_id === (int) $user->id) && $order->canBeCancelled();
+                $canEdit = !$isTrashView && (int) $order->user_id === (int) $user->id && $order->canBeDirectlyEditedByOwner($user->isAdmin());
+                $canCancel = !$isTrashView && ($user->hasRole('admin') || (int) $order->user_id === (int) $user->id) && $order->canBeCancelled($user->isAdmin());
                 $canRequestAdjustment = !$isTrashView
                     && (int) $order->user_id === (int) $user->id
                     && $order->canRequestAdjustmentBy($user);

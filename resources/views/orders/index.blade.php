@@ -283,7 +283,7 @@
                                 </td>
                                 <td>
                                     <div class="mb-1">
-                                        <button class="btn btn-sm btn-outline-secondary btn-toggle-status" data-id="{{ $order->id }}" data-status="{{ $order->status }}">
+                                        <button class="btn btn-sm btn-outline-secondary btn-toggle-status" @disabled(!$order->allowsDirectChangesFor(auth()->user())) data-id="{{ $order->id }}" data-status="{{ $order->status }}">
                                             {{ $states[$order->status] ?? $order->status }}
                                         </button>
                                         @if($order->skip_auto_cancel)
@@ -332,7 +332,7 @@
                                             <a href="{{ route('order-returns.create', ['order_id' => $order->id]) }}" class="btn btn-sm btn-outline-warning">Trả hàng</a>
                                         @endif
 
-                                        @if(!$isPaid && $order->status !== \App\Models\Order::STATUS_COMPLETED)
+                                        @if(!$isPaid && $order->status !== \App\Models\Order::STATUS_COMPLETED && $order->allowsDirectChangesFor(auth()->user()))
                                             <a href="{{ route('orders.edit', $order->id) }}" class="btn btn-sm btn-outline-info">{{ __('orders.buttons.edit') }}</a>
                                         @endif
 

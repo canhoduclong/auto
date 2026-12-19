@@ -44,7 +44,7 @@
                 </div>
             </div>
 
-            @if(auth()->check() && (
+            @if(auth()->check() && $order->allowsDirectChangesFor(auth()->user()) && (
                 auth()->user()->hasRole('admin')
                 || auth()->user()->hasRole('sale')
                 || auth()->user()->hasRole('leader_sale')

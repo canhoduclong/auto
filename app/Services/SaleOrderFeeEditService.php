@@ -41,7 +41,7 @@ class SaleOrderFeeEditService
                 if ($normalizeSizes(array_merge($policy['sizes'] ?? [], $orderedSizes)) !== $normalizeSizes(array_merge($order->packingSizesForProduct((int) $productId) ?? [], $orderedSizes))) return false;
             }
         }
-        $ignored = ['items', 'item_discount', 'item_discount_type', 'item_total_weight', 'item_weight', 'charge_vat', 'vat_percent', 'vat_unit', 'charge_foam_box_fee', 'foam_box_price', 'warehouse_note', 'collect_customer_shipping_fee', 'customer_shipping_fee', 'warehouse_product_permissions'];
+        $ignored = ['items', 'item_discount', 'item_discount_type', 'item_total_weight', 'item_weight', 'charge_vat', 'vat_percent', 'vat_unit', 'remove_foam_fee', 'warehouse_note', 'collect_customer_shipping_fee', 'customer_shipping_fee', 'warehouse_product_permissions'];
         foreach ($input as $key => $value) {
             if (in_array($key, $ignored, true)) continue;
             $saved = $order->getAttribute($key);
@@ -75,9 +75,10 @@ class SaleOrderFeeEditService
             $order->vat_percent = $fixedVat ? 0 : $vatValue;
             $order->vat_amount = $fixedVat ? $vatValue : 0;
         }
-        if (array_key_exists('charge_foam_box_fee', $input)) {
-            $order->charge_foam_box_fee = (bool) $input['charge_foam_box_fee'];
-            $order->foam_box_price = $order->charge_foam_box_fee ? (float) $input['foam_box_price'] : 0;
+        // Monitoring records foam boxes as products, never as a second fee.
+        if ($input['remove_foam_fee'] ?? false) {
+            $order->charge_foam_box_fee = false;
+            $order->foam_box_price = 0;
         }
         if (array_key_exists('collect_customer_shipping_fee', $input)) {
             $order->collect_customer_shipping_fee = (bool) $input['collect_customer_shipping_fee'];

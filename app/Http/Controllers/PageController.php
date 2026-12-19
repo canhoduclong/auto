@@ -802,7 +802,8 @@ class PageController extends Controller
             $query->orderBy($sortBy, $sortDir);
         }
 
-        $orders = $query->paginate($perPage)->appends($request->query());
+        $orders = $query->with(['histories' => fn ($q) => $q->whereIn('action', Order::PACKING_ACTIONS)])
+            ->paginate($perPage)->appends($request->query());
         $sampleDraftCustomerIds = $this->saleSampleDraftCustomerIds(
             (int) $user->id,
             $orders->getCollection()
@@ -870,9 +871,13 @@ class PageController extends Controller
             return back()->with('error', 'Chi duoc dua vao thung rac don bi tu choi hoac da huy.');
         }
 
-        $order->update([
-            'trash_at' => now(),
-        ]);
+        DB::transaction(function () use ($order, $user, $trashableStatuses) {
+            $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
+            abort_unless(in_array($locked->status, $trashableStatuses, true)
+                && ($user->isAdmin() || ((int) $locked->user_id === (int) $user->id && $locked->canTrashByOwner())),
+                403, 'Không thể xóa đơn đã được Kho nhận đóng hàng.');
+            $locked->update(['trash_at' => now()]);
+        });
 
         return back()->with('success', 'Da dua don hang vao thung rac.');
     }
@@ -1069,12 +1074,7 @@ class PageController extends Controller
                 'approvals.step',
                 'approvals.approver:id,name,short_name',
                 'histories' => function ($query): void {
-                    $query->whereIn('action', [
-                        'start_packing',
-                        'warehouse_confirm_pack',
-                        'complete_packing',
-                        'warehouse_complete_packing',
-                    ])->oldest('id');
+                    $query->whereIn('action', Order::PACKING_ACTIONS)->oldest('id');
                 },
                 'warehouseTransfers' => function ($query): void {
                     $query->with([
@@ -5313,10 +5313,7 @@ public function apiTruckRoutes(Request $request)
             abort(403);
         }
 
-        $isCopiedOrder = $this->hasOrderColumn('copied_from_order_id')
-            && !empty($order->copied_from_order_id);
-
-        $isEditable = $isCopiedOrder || $order->canBeDirectlyEditedByOwner();
+        $isEditable = $order->canBeDirectlyEditedByOwner($user->isAdmin());
 
         if (!$isEditable) {
             return redirect()->route('pages.my_orders.monitoring', [
@@ -5324,7 +5321,7 @@ public function apiTruckRoutes(Request $request)
             ])
                 ->with('error', $order->canRequestAdjustment()
                     ? 'Đơn đã chốt doanh thu. Vui lòng dùng chức năng Gửi yêu cầu điều chỉnh.'
-                    : 'Không thể sửa đơn đã giao hoặc đơn đã kết thúc.');
+                    : Order::SALE_LOCK_MESSAGE);
         }
 
         $order->load('items.variant.product', 'customer', 'parentOrder');
@@ -5349,7 +5346,7 @@ public function apiTruckRoutes(Request $request)
             || (string) ($order->order_type ?? '') === 'order_return'
             || (string) ($order->workflow_code ?? '') === 'order_return';
 
-        $isEditable = $isCopiedOrder || $order->canBeDirectlyEditedByOwner();
+        $isEditable = $order->canBeDirectlyEditedByOwner($user->isAdmin());
 
         if (!$isEditable) {
             return redirect()->route('pages.my_orders.monitoring', [
@@ -5357,7 +5354,7 @@ public function apiTruckRoutes(Request $request)
             ])
                 ->with('error', $order->canRequestAdjustment()
                     ? 'Đơn đã chốt doanh thu. Vui lòng dùng chức năng Gửi yêu cầu điều chỉnh.'
-                    : 'Không thể sửa đơn đã giao hoặc đơn đã kết thúc.');
+                    : Order::SALE_LOCK_MESSAGE);
         }
 
         $customerIds = $this->myAssignedCustomersQuery((int) $user->id)
@@ -5415,8 +5412,6 @@ public function apiTruckRoutes(Request $request)
             'vat_unit' => ['sometimes', 'in:percent,fixed'],
             'vat_percent' => [Rule::requiredIf($request->boolean('charge_vat')), 'nullable', 'numeric', 'min:0.01',
                 $request->input('vat_unit') === 'fixed' ? 'max:999999999999.99' : 'max:100'],
-            'charge_foam_box_fee' => ['sometimes', 'boolean'],
-            'foam_box_price' => [Rule::requiredIf($request->boolean('charge_foam_box_fee')), 'nullable', 'numeric', 'min:0.01', 'max:999999999999.99'],
             'collect_customer_shipping_fee' => ['sometimes', 'boolean'],
             'customer_shipping_fee' => [Rule::requiredIf($request->boolean('collect_customer_shipping_fee')), 'nullable', 'numeric', 'gt:0', 'max:999999999999.99'],
             'warehouse_can_adjust' => ['nullable', 'boolean'],
@@ -5450,11 +5445,15 @@ public function apiTruckRoutes(Request $request)
             'delivery_time.date_format' => 'Giờ giao hàng phải đúng định dạng HH:mm.',
         ]);
 
+        if ($request->input('return_to') === 'monitoring') {
+            $validated['remove_foam_fee'] = true;
+        }
+
         if (in_array((string) $order->status, [Order::STATUS_PACKED, Order::STATUS_READY_TO_SHIP], true)) {
             // Keep packed items and actual weights intact. Only update logistics, fees and the internal note.
             DB::transaction(function () use ($order, $validated, $user) {
                 $order = Order::query()->lockForUpdate()->findOrFail($order->id);
-                abort_unless($order->user_id === $user->id && $order->canBeDirectlyEditedByOwner()
+                abort_unless($order->user_id === $user->id && $user->isAdmin() && $order->canBeDirectlyEditedByOwner(true)
                     && in_array($order->status, [Order::STATUS_PACKED, Order::STATUS_READY_TO_SHIP], true), 409,
                     'Đơn đã thay đổi. Vui lòng tải lại trang.');
                 $useTruckStation = (bool) ($validated['use_truck_station'] ?? false);
@@ -5470,8 +5469,7 @@ public function apiTruckRoutes(Request $request)
                     'truck_station_phone' => $useTruckStation ? (trim((string) ($validated['truck_station_phone'] ?? '')) ?: $station?->phone) : null,
                     'truck_receive_time' => $useTruckStation ? (trim((string) ($validated['truck_receive_time'] ?? '')) ?: null) : null,
                 ], fn ($value, $column) => $this->hasOrderColumn($column), ARRAY_FILTER_USE_BOTH));
-                if (array_key_exists('charge_vat', $validated) || array_key_exists('collect_customer_shipping_fee', $validated)
-                    || array_key_exists('charge_foam_box_fee', $validated)) {
+                if (array_key_exists('charge_vat', $validated) || array_key_exists('collect_customer_shipping_fee', $validated)) {
                     app(\App\Services\SaleOrderFeeEditService::class)->updateFees($order, $validated);
                 } else {
                     if (array_key_exists('warehouse_note', $validated)) {
@@ -5513,6 +5511,7 @@ public function apiTruckRoutes(Request $request)
 
         $feesUpdated = DB::transaction(function () use ($order, $validated, $variants): bool {
             $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
+            abort_unless($locked->user_id === auth()->id() && $locked->canBeDirectlyEditedByOwner(auth()->user()->isAdmin()), 403, Order::SALE_LOCK_MESSAGE);
             $service = app(\App\Services\SaleOrderFeeEditService::class);
             if (!$service->isFeeOnlyEdit($locked, $validated, $variants)) return false;
             $service->updateFees($locked, $validated);
@@ -5554,6 +5553,8 @@ public function apiTruckRoutes(Request $request)
         }
 
         DB::transaction(function () use ($order, $validated, $itemsInput, $variants, $isCopiedOrder, $isReturnOrder): void {
+            $order = Order::query()->lockForUpdate()->findOrFail($order->id);
+            abort_unless($order->user_id === auth()->id() && $order->canBeDirectlyEditedByOwner(auth()->user()->isAdmin()), 403, Order::SALE_LOCK_MESSAGE);
             $saleChangeService = app(\App\Services\WarehouseSaleChangeService::class);
             $trackSaleItems = $saleChangeService->shouldTrack($order);
             $beforeSaleItems = $trackSaleItems ? $saleChangeService->itemSummary($order) : null;
@@ -5797,6 +5798,8 @@ public function apiTruckRoutes(Request $request)
             || (string) ($order->workflow_code ?? '') === 'order_return';
 
         DB::transaction(function () use ($order, $isReturnOrder) {
+            $order = Order::query()->lockForUpdate()->findOrFail($order->id);
+            abort_unless($order->user_id === auth()->id() && $order->canBeDirectlyEditedByOwner(auth()->user()->isAdmin()), 403, Order::SALE_LOCK_MESSAGE);
             $this->refreshCopiedOrderPrices($order);
 
             // Xoá label "Đơn copy mới"
@@ -6685,6 +6688,56 @@ public function apiTruckRoutes(Request $request)
         ]);
     }
 
+    private function saveSaleStation(array $data, ?TruckStation $current = null)
+    {
+        return Cache::lock('sale-truck-stations:write', 30)->block(5, function () use ($data, $current) {
+            return DB::transaction(function () use ($data, $current) {
+                $brandName = Str::squish($data['brand_name'] ?? '');
+                $headquarters = $data['brand_headquarters_address'] ?? null;
+                unset($data['brand_name'], $data['brand_headquarters_address']);
+                $data['name'] = Str::squish($data['name']);
+                $brand = null;
+                if ($brandName !== '') {
+                    $brand = TruckBrand::query()->where('name', $brandName)
+                        ->orWhere('slug', Str::slug($brandName))->first();
+                    $data['brand_id'] = $brand?->id ?? -1;
+                }
+
+                $duplicate = app(\App\Services\TruckStationMatcher::class)->find(
+                    $data + ($current?->getAttributes() ?? []), $current?->id
+                );
+                if ($duplicate) {
+                    $message = $duplicate->is_active
+                        ? 'Chành xe đã tồn tại. Vui lòng chọn trạm có sẵn.'
+                        : 'Chành xe đã có nhưng đang ngừng hoạt động. Vui lòng liên hệ quản trị viên.';
+                    return response()->json([
+                        'message' => $message,
+                        'errors' => ['name' => [$message]],
+                        'duplicate' => $duplicate->only(['id', 'name', 'address', 'phone', 'is_active'])
+                            + ['brand' => $duplicate->brand?->name],
+                    ], 422);
+                }
+
+                if ($brandName !== '') {
+                    if (!$brand) {
+                        $brand = TruckBrand::create([
+                            'name' => $brandName,
+                            'headquarters_address' => $headquarters,
+                            'created_by' => auth()->id(),
+                            'is_active' => true,
+                        ]);
+                    } elseif ($headquarters) {
+                        $brand->update(['headquarters_address' => $headquarters]);
+                    }
+                    $data['brand_id'] = $brand->id;
+                }
+                $station = $current ?? new TruckStation();
+                $station->fill($data)->save();
+                return $station;
+            });
+        });
+    }
+
     public function myTruckStationsStore(Request $request)
     {
         $data = $request->validate([
@@ -6719,31 +6772,10 @@ public function apiTruckRoutes(Request $request)
         $data['home_delivery_fee'] = $data['home_delivery_fee'] ?? 0;
         $data['created_by'] = auth()->id();
 
-        $brandName = trim((string) ($data['brand_name'] ?? ''));
-        $brandHeadquartersAddress = trim((string) ($data['brand_headquarters_address'] ?? ''));
-        unset($data['brand_name']);
-        unset($data['brand_headquarters_address']);
-        if ($brandName !== '') {
-            $brand = TruckBrand::query()
-                ->whereRaw('LOWER(name) = ?', [mb_strtolower($brandName)])
-                ->first();
-            if (!$brand) {
-                $brand = TruckBrand::create([
-                    'name' => $brandName,
-                    'headquarters_address' => $brandHeadquartersAddress ?: null,
-                    'created_by' => auth()->id(),
-                    'is_active' => true,
-                ]);
-            } elseif ($brandHeadquartersAddress !== '') {
-                $brand->headquarters_address = $brandHeadquartersAddress;
-                $brand->save();
-            }
-            $data['brand_id'] = $brand->id;
-        } else {
-            $data['brand_id'] = null;
+        $station = $this->saveSaleStation($data);
+        if (!$station instanceof TruckStation) {
+            return $station;
         }
-
-        $station = TruckStation::create($data);
         $station->load(['brand', 'province', 'ward']);
 
         return response()->json([
@@ -6811,7 +6843,10 @@ public function apiTruckRoutes(Request $request)
         $data['parking_fee'] = $data['parking_fee'] ?? 0;
         $data['home_delivery_fee'] = $data['has_home_delivery'] ? ($data['home_delivery_fee'] ?? 0) : 0;
 
-        $truckStation->update($data);
+        $result = $this->saveSaleStation($data, $truckStation);
+        if (!$result instanceof TruckStation) {
+            return $result;
+        }
         $truckStation->load([
             'brand',
             'province',

@@ -2953,19 +2953,26 @@ class WarehouseDashboardController extends Controller
             $updatePayload['warehouse_id'] = $managedWarehouseId;
             $assignedWarehouseOnStart = true;
         }
-        $order->update($updatePayload);
+        DB::transaction(function () use ($order, $updatePayload, $assignedWarehouseOnStart, $statusBefore) {
+            $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
+            abort_if($locked->status !== $statusBefore || $locked->trash_at
+                || $locked->warehouse_id !== $order->warehouse_id
+                || $locked->getRawOriginal('updated_at') !== $order->getRawOriginal('updated_at'),
+                409, 'Đơn đã thay đổi. Vui lòng tải lại trước khi nhận đóng hàng.');
+            $locked->update($updatePayload);
 
-        OrderHistory::create([
-            'order_id' => $order->id,
-            'action' => 'start_packing',
-            'user_id' => Auth::id(),
-            'role' => $this->packingActorRole(),
-            'status_before' => $statusBefore,
-            'status_after' => Order::STATUS_PACKING,
-            'note' => 'Bắt đầu đóng gói đơn hàng'
-                .' cho ngày '.now()->format('d/m/Y')
-                .($assignedWarehouseOnStart ? ' [assigned_warehouse_on_start]' : ''),
-        ]);
+            OrderHistory::create([
+                'order_id' => $order->id,
+                'action' => 'start_packing',
+                'user_id' => Auth::id(),
+                'role' => $this->packingActorRole(),
+                'status_before' => $statusBefore,
+                'status_after' => Order::STATUS_PACKING,
+                'note' => 'Bắt đầu đóng gói đơn hàng'
+                    .' cho ngày '.now()->format('d/m/Y')
+                    .($assignedWarehouseOnStart ? ' [assigned_warehouse_on_start]' : ''),
+            ]);
+        });
 
         if ($request->expectsJson()) {
             return response()->json([

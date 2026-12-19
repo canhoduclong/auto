@@ -65,11 +65,12 @@ class SaleMobileController extends Controller
 
         $query = Order::query()
             ->with([
+                'histories' => fn ($q) => $q->whereIn('action', Order::PACKING_ACTIONS),
                 'customer:id,name,phone',
                 'items.product:id,name,unit,kg,is_priced_by_kg',
                 'items.variant:id,name,sku,kg,is_priced_by_kg',
             ])
-            ->select(['id', 'code', 'customer_id', 'status', 'total', 'amount_due', 'created_at', 'user_id', 'daily_sequence'])
+            ->select(['id', 'code', 'customer_id', 'status', 'total', 'amount_due', 'created_at', 'user_id', 'daily_sequence', 'trash_at', 'delivery_status', 'delivered_at', 'copied_from_order_id'])
             ->orderByDesc('id');
 
         if (!$user->hasRole('admin')) {
@@ -119,7 +120,10 @@ class SaleMobileController extends Controller
                 'cancel_url' => route('site.orders.cancel', $order),
                 'trash_url' => route('site.orders.trash', $order),
                 'confirm_copy_url' => route('site.orders.confirm-copy', $order),
-                'can_cancel' => $order->canBeCancelled(),
+                'can_edit' => $order->canBeDirectlyEditedByOwner(auth()->user()->isAdmin()),
+                'can_cancel' => $order->canBeCancelled(auth()->user()->isAdmin()),
+                'can_trash' => $order->canTrashByOwner(),
+                'can_confirm_copy' => $order->copied_from_order_id && $order->saleCanModify(),
             ];
         });
 
