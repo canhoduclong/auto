@@ -1907,10 +1907,6 @@
                                 <textarea class="form-control form-control-sm" id="monitorDeliveryTimeNote" rows="2" maxlength="1000"
                                           placeholder="Ví dụ: Gọi trước khi giao, giao sau 17h"></textarea>
                             </div>
-                            <div class="mt-2">
-                                <label class="form-label small fw-bold" for="monitorWarehouseNote">Ghi chú cho Kho</label>
-                                <textarea class="form-control form-control-sm" id="monitorWarehouseNote" rows="2" maxlength="1000" placeholder="Hướng dẫn soạn hàng, đóng gói. Không in trên phiếu giao hàng."></textarea>
-                            </div>
                             <div class="mt-3 border-top pt-3">
                                 <div class="form-check mb-2">
                                     <input class="form-check-input" type="checkbox" id="monitorUseTruckStation">
@@ -3599,7 +3595,6 @@ document.addEventListener('click', async event => {
                 applyCustomerRepaymentDefault();
             }
             if (previousCustomer?.id !== customerId) {
-                if (previousCustomer) document.getElementById('monitorWarehouseNote').value = '';
                 document.getElementById('monitorDeliveryTimeNote').value = customerButton.dataset.customerDeliveryTimeNote || '';
             }
             applyCustomerTruckStation();
@@ -3758,7 +3753,6 @@ document.addEventListener('click', async event => {
                     delivery_time: document.getElementById('monitorDeliveryTime').value.trim(),
                     delivery_time_note: document.getElementById('monitorDeliveryTimeNote').value.trim(),
                     note: selectedCustomer.note.trim(),
-                    warehouse_note: document.getElementById('monitorWarehouseNote').value.trim(),
                     use_truck_station: document.getElementById('monitorUseTruckStation').checked,
                     truck_station_id: document.getElementById('monitorTruckStationId').value || null,
                     truck_station_name: document.getElementById('monitorTruckStationName').value.trim(),
