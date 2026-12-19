@@ -27,6 +27,7 @@ class OrderAdjustment extends Model
         'rejected_by',
         'completed_by',
         'workflow_code',
+        'routing_target',
         'status',
         'approval_note',
         'reject_reason',

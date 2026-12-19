@@ -417,6 +417,20 @@ class Order extends Model
     const STATUS_CANCELLED = 'cancelled';
     const STATUS_OVERDUE_DELIVERY = 'overdue_delivery';
 
+    public const ADJUSTMENT_REQUESTABLE_STATUSES = [
+        self::STATUS_PACKING,
+        self::STATUS_PACKED,
+        self::STATUS_READY_TO_SHIP,
+        self::STATUS_DELIVERING,
+        self::STATUS_IN_DELIVERY,
+        self::STATUS_DELIVERED,
+        self::STATUS_COMPLETED,
+        'picking',
+        'shipping',
+        'picked_up',
+        'overdue_delivery',
+    ];
+
     public static function statusOptions()
     {
         return [
@@ -728,7 +742,7 @@ class Order extends Model
 
     public function canRequestAdjustment(): bool
     {
-        return in_array($this->status, [self::STATUS_DELIVERED, self::STATUS_COMPLETED], true);
+        return in_array((string) $this->status, self::ADJUSTMENT_REQUESTABLE_STATUSES, true);
     }
 
     public function canRequestAdjustmentBy(?User $user): bool

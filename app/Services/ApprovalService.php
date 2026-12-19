@@ -532,13 +532,45 @@ class ApprovalService
         }
 
         $sortedSteps = $workflow->steps->sortBy('step_order')->values();
-        // Điều chỉnh sau giao hàng luôn cần Kế toán duyệt thủ công.
         $order = $adjustment->order;
-        if ($order?->canRequestAdjustment()) {
-            $sortedSteps = $sortedSteps->filter(fn ($step) => in_array(strtolower((string) $step->role_slug), $this->financeAccountingRoleSlugs(), true))->values();
-            if ($sortedSteps->isEmpty()) return false; // Controller fallback requires accountant approval.
+        $status = (string) $order?->status;
+
+        $prePickupStatuses = [
+            Order::STATUS_PACKING,
+            Order::STATUS_PACKED,
+            Order::STATUS_READY_TO_SHIP,
+            'picking',
+        ];
+
+        if (in_array($status, $prePickupStatuses, true)) {
+            $sortedSteps = $sortedSteps->filter(
+                fn ($step) => strtolower((string) $step->role_slug) === 'warehouse'
+            )->values();
+        } elseif (in_array($status, [Order::STATUS_DELIVERED, Order::STATUS_COMPLETED], true)) {
+            $sortedSteps = $sortedSteps->filter(fn ($step) => in_array(
+                strtolower((string) $step->role_slug),
+                array_merge($this->financeAccountingRoleSlugs(), ['warehouse']),
+                true
+            ))->values();
+        } elseif ($adjustment->routing_target === 'warehouse') {
+            $sortedSteps = $sortedSteps->filter(
+                fn ($step) => strtolower((string) $step->role_slug) === 'warehouse'
+            )->values();
+        } elseif ($adjustment->routing_target === 'accounting') {
+            $roles = $this->financeAccountingRoleSlugs();
+            if ($adjustment->requiresWarehouseConfirmation()) {
+                $roles[] = 'warehouse';
+            }
+            $sortedSteps = $sortedSteps->filter(fn ($step) => in_array(
+                strtolower((string) $step->role_slug),
+                $roles,
+                true
+            ))->values();
         }
 
+        if ($sortedSteps->isEmpty()) {
+            return false;
+        }
 
         DB::transaction(function () use ($adjustment, $sortedSteps): void {
             // Clear any old steps for this adjustment

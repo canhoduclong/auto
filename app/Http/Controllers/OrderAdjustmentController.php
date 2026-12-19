@@ -56,7 +56,7 @@ class OrderAdjustmentController extends Controller
                 'approvalSteps.step:id,role_slug,step_order',
                 'approvalSteps.approver:id,name',
             ])
-            ->whereHas('order', fn ($orderQuery) => $orderQuery->whereIn('status', [Order::STATUS_DELIVERED, Order::STATUS_COMPLETED]));
+            ->whereHas('order', fn ($orderQuery) => $orderQuery->whereIn('status', Order::ADJUSTMENT_REQUESTABLE_STATUSES));
 
         if (! $isAdminOrManager) {
             if ($isLeader) {
@@ -159,6 +159,7 @@ class OrderAdjustmentController extends Controller
         $data = $request->validate([
             'action' => 'required|in:draft,submit',
             'adjustment_note' => 'nullable|string|max:5000',
+            'routing_target' => 'nullable|in:warehouse,accounting',
             'recipient_name' => 'nullable|string|max:255',
             'recipient_phone' => 'nullable|string|max:50',
             'delivery_time' => 'nullable|string|max:255',
@@ -323,6 +324,7 @@ class OrderAdjustmentController extends Controller
                 'order_id' => $order->id,
                 'requested_by' => (int) auth()->id(),
                 'workflow_code' => 'order_adjustments',
+                'routing_target' => $this->resolveRoutingTarget($order, $data['routing_target'] ?? null),
                 'status' => $status,
                 'adjustment_note' => $data['adjustment_note'] ?? null,
                 'order_changes' => $orderChanges ?: null,
@@ -376,6 +378,24 @@ class OrderAdjustmentController extends Controller
         return redirect()
             ->route('site.order-adjustments.show', $adjustment)
             ->with('success', $message);
+    }
+
+    private function resolveRoutingTarget(Order $order, ?string $requestedTarget): string
+    {
+        if (in_array((string) $order->status, [Order::STATUS_DELIVERED, Order::STATUS_COMPLETED], true)) {
+            return 'accounting';
+        }
+
+        if (in_array((string) $order->status, [
+            Order::STATUS_PACKING,
+            Order::STATUS_PACKED,
+            Order::STATUS_READY_TO_SHIP,
+            'picking',
+        ], true)) {
+            return 'warehouse';
+        }
+
+        return $requestedTarget === 'accounting' ? 'accounting' : 'warehouse';
     }
 
     public function show(OrderAdjustment $orderAdjustment): View
@@ -639,7 +659,17 @@ class OrderAdjustmentController extends Controller
 
         DB::transaction(function () use ($orderAdjustment, $data, $user): void {
             $items = collect($data['items'] ?? [])->keyBy('id');
-            $orderAdjustment->loadMissing(['items', 'orderReturn.returnItems']);
+            $orderAdjustment->loadMissing(['items', 'orderReturn.returnItems', 'order']);
+
+            $orderStatus = (string) $orderAdjustment->order?->status;
+            if (in_array($orderStatus, [
+                Order::STATUS_PACKING,
+                Order::STATUS_PACKED,
+                Order::STATUS_READY_TO_SHIP,
+                'picking',
+            ], true)) {
+                $orderAdjustment->order->update(['status' => Order::STATUS_PACKING]);
+            }
 
             foreach ($orderAdjustment->items as $item) {
                 $posted = $items->get($item->id, []);
@@ -702,7 +732,7 @@ class OrderAdjustmentController extends Controller
         abort_unless(
             $order->canRequestAdjustment(),
             422,
-            'Chỉ có thể gửi yêu cầu điều chỉnh khi đơn đã giao hoặc hoàn tất.'
+            'Chỉ có thể gửi yêu cầu điều chỉnh từ khi đơn đã được Kho nhận đóng hàng.'
         );
 
         abort_unless($order->canRequestAdjustmentBy($user), 403, 'Chỉ người tạo đơn thuộc bộ phận kinh doanh hoặc quản trị viên được gửi yêu cầu điều chỉnh đơn này.');

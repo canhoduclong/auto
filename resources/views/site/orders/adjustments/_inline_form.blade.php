@@ -53,6 +53,19 @@
     <div class="monitor-adjustment-details">
         <div><label for="{{ $uid }}-note">Ghi chú điều chỉnh</label><textarea id="{{ $uid }}-note" name="adjustment_note" class="form-control" rows="3" placeholder="Mô tả lý do điều chỉnh, thay đổi..."></textarea></div>
         <div><label for="{{ $uid }}-images">Hình ảnh minh chứng</label><input id="{{ $uid }}-images" type="file" name="evidence_images[]" class="form-control" accept="image/*" multiple></div>
+        @if(in_array((string) $order->status, [\App\Models\Order::STATUS_PACKING, \App\Models\Order::STATUS_PACKED, \App\Models\Order::STATUS_READY_TO_SHIP, 'picking'], true))
+            <input type="hidden" name="routing_target" value="warehouse">
+        @elseif(in_array((string) $order->status, [\App\Models\Order::STATUS_DELIVERED, \App\Models\Order::STATUS_COMPLETED], true))
+            <input type="hidden" name="routing_target" value="accounting">
+        @else
+            <div>
+                <label for="{{ $uid }}-routing">Gửi yêu cầu tới</label>
+                <select id="{{ $uid }}-routing" name="routing_target" class="form-select form-select-sm">
+                    <option value="warehouse">Kho</option>
+                    <option value="accounting">Kế toán</option>
+                </select>
+            </div>
+        @endif
     </div>
 
     <div class="monitor-adjustment-return" hidden>

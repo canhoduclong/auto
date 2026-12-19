@@ -26,7 +26,11 @@ class DeliveredOrderAdjustmentTest extends TestCase
             $order->setRelation('accountingReconciliation',null);
             self::assertTrue($order->canRequestAdjustment());
         }
-        foreach ([Order::STATUS_PACKED,Order::STATUS_DELIVERING,Order::STATUS_CANCELLED,Order::STATUS_RETURNED] as $status) {
+        foreach ([Order::STATUS_PACKED,Order::STATUS_DELIVERING] as $status) {
+            $order=new Order(['status'=>$status,'delivered_at'=>now()]);
+            self::assertTrue($order->canRequestAdjustment());
+        }
+        foreach ([Order::STATUS_CANCELLED,Order::STATUS_RETURNED] as $status) {
             $order=new Order(['status'=>$status,'delivered_at'=>now()]);
             self::assertFalse($order->canRequestAdjustment());
         }

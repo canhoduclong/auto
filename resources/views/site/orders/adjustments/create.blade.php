@@ -216,6 +216,19 @@
                             <label class="form-label small fw-semibold">Hình ảnh minh chứng</label>
                             <input type="file" name="evidence_images[]" class="form-control" accept="image/*" multiple>
                         </div>
+                        @if(in_array((string) $order->status, [\App\Models\Order::STATUS_PACKING, \App\Models\Order::STATUS_PACKED, \App\Models\Order::STATUS_READY_TO_SHIP, 'picking'], true))
+                            <input type="hidden" name="routing_target" value="warehouse">
+                        @elseif(in_array((string) $order->status, [\App\Models\Order::STATUS_DELIVERED, \App\Models\Order::STATUS_COMPLETED], true))
+                            <input type="hidden" name="routing_target" value="accounting">
+                        @else
+                            <div class="col-md-5">
+                                <label class="form-label small fw-semibold">Gửi yêu cầu tới</label>
+                                <select name="routing_target" class="form-select">
+                                    <option value="warehouse">Kho</option>
+                                    <option value="accounting">Kế toán</option>
+                                </select>
+                            </div>
+                        @endif
                         <div class="col-12" id="returnWarehouseWrap" style="display:none;">
                             <label class="form-label small fw-semibold">Kho trả hàng (bắt buộc khi giảm số lượng)</label>
                             <select name="return_warehouse_id" id="return_warehouse_id" class="form-select">

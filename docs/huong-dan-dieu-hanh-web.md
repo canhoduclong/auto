@@ -90,9 +90,9 @@ Trang kiểm kê có mục “Hàng tồn theo đơn đã đóng”, hiển th�
 
 Danh sách chỉ xem, nằm ngoài biểu mẫu cập nhật kiểm kê, không có ô sửa hoặc thao tác xóa. Chỉ các lượng giữ hàng còn tồn tại ở kho được hiển thị; đơn đã hủy, đã giao, hoàn tất hoặc đưa vào thùng rác được loại ra. Dữ liệu cũ thiếu kg hoặc thời điểm chốt hiển thị “Chưa ghi nhận”.
 
-## Sale điều chỉnh đơn sau khi giao hàng
+## Sale gửi yêu cầu điều chỉnh đơn
 
-Sale có thể bấm “Gửi yêu cầu điều chỉnh” trên đơn của mình đã giao hoặc hoàn tất, không cần chờ kế toán xác nhận doanh thu trước. Biểu mẫu hiện có hỗ trợ điều chỉnh sản phẩm, số lượng, khối lượng, đơn giá, phí và bằng chứng. Khi gửi, hệ thống lưu yêu cầu riêng; chưa áp dụng thay đổi vào số liệu đơn. Không gửi thêm khi đơn còn yêu cầu chờ duyệt hoặc đang xử lý.
+Sale có thể bấm “Gửi yêu cầu điều chỉnh” trên đơn của mình từ khi đơn đã được Kho nhận đóng hàng (bao gồm đang đóng gói, vận chuyển/giao hàng và các trạng thái sau giao) thay cho sửa trực tiếp. Biểu mẫu hỗ trợ điều chỉnh sản phẩm, số lượng, khối lượng, đơn giá, phí và bằng chứng. Khi gửi, hệ thống lưu yêu cầu riêng; chưa áp dụng thay đổi vào số liệu đơn. Không gửi thêm khi đơn còn yêu cầu chờ duyệt hoặc đang xử lý.
 
 Trong Đối soát đơn giao hàng, mục “Yêu cầu điều chỉnh đơn đã giao — chờ Kế toán duyệt” hiển thị tất cả yêu cầu tới bước kế toán, độc lập bộ lọc ngày của danh sách đơn. Mở yêu cầu để so sánh đơn đã giao và nội dung đề nghị, xem bằng chứng, duyệt hoặc từ chối có lý do. Điều chỉnh sau giao hàng cần kế toán duyệt thủ công; không tự động duyệt. Nếu phát sinh trả hàng, vẫn phải hoàn tất xử lý kho theo luồng hiện có. Đơn còn điều chỉnh chưa xử lý xong không được xác nhận doanh thu mới.
 
