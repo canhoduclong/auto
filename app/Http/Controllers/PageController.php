@@ -5406,12 +5406,17 @@ public function apiTruckRoutes(Request $request)
             'delivery_date' => ['required', 'date'],
             'delivery_time' => ['required', 'date_format:H:i'],
             'delivery_time_note' => ['nullable', 'string', 'max:1000'],
+            'warehouse_note' => ['nullable', 'string', 'max:1000'],
             'note' => ['nullable', 'string', 'max:1000'],
             'shipper_note' => ['nullable', 'string', 'max:1000'],
             'order_discount' => ['nullable', 'numeric', 'min:0'],
             'order_discount_type' => ['nullable', 'in:decrease,increase'],
             'charge_vat' => ['sometimes', 'boolean'],
-            'vat_percent' => [Rule::requiredIf($request->boolean('charge_vat')), 'nullable', 'numeric', 'gt:0', 'max:100'],
+            'vat_unit' => ['sometimes', 'in:percent,fixed'],
+            'vat_percent' => [Rule::requiredIf($request->boolean('charge_vat')), 'nullable', 'numeric', 'min:0.01',
+                $request->input('vat_unit') === 'fixed' ? 'max:999999999999.99' : 'max:100'],
+            'charge_foam_box_fee' => ['sometimes', 'boolean'],
+            'foam_box_price' => [Rule::requiredIf($request->boolean('charge_foam_box_fee')), 'nullable', 'numeric', 'min:0.01', 'max:999999999999.99'],
             'collect_customer_shipping_fee' => ['sometimes', 'boolean'],
             'customer_shipping_fee' => [Rule::requiredIf($request->boolean('collect_customer_shipping_fee')), 'nullable', 'numeric', 'gt:0', 'max:999999999999.99'],
             'warehouse_can_adjust' => ['nullable', 'boolean'],
@@ -5445,37 +5450,50 @@ public function apiTruckRoutes(Request $request)
             'delivery_time.date_format' => 'Giờ giao hàng phải đúng định dạng HH:mm.',
         ]);
 
-        // Once packed, an owner may still add or correct truck station details.
-        // Keep this as a logistics-only edit so rebuilding the order lines cannot
-        // clear packed quantities, weights, packing evidence, totals, or status.
         if (in_array((string) $order->status, [Order::STATUS_PACKED, Order::STATUS_READY_TO_SHIP], true)) {
-            $useTruckStation = (bool) ($validated['use_truck_station'] ?? false);
-            $station = $useTruckStation && !empty($validated['truck_station_id'])
-                ? TruckStation::query()->find($validated['truck_station_id'])
-                : null;
-            $statusBefore = (string) $order->status;
-            $order->forceFill(array_filter([
-                'use_truck_station' => $useTruckStation,
-                'truck_station_id' => $useTruckStation ? ($station?->id) : null,
-                'truck_station_name' => $useTruckStation ? (trim((string) ($validated['truck_station_name'] ?? '')) ?: $station?->name) : null,
-                'truck_station_address' => $useTruckStation ? (trim((string) ($validated['truck_station_address'] ?? '')) ?: $station?->address) : null,
-                'truck_station_phone' => $useTruckStation ? (trim((string) ($validated['truck_station_phone'] ?? '')) ?: $station?->phone) : null,
-                'truck_receive_time' => $useTruckStation ? (trim((string) ($validated['truck_receive_time'] ?? '')) ?: null) : null,
-            ], fn ($value, $column) => $this->hasOrderColumn($column), ARRAY_FILTER_USE_BOTH))->save();
+            // Keep packed items and actual weights intact. Only update logistics, fees and the internal note.
+            DB::transaction(function () use ($order, $validated, $user) {
+                $order = Order::query()->lockForUpdate()->findOrFail($order->id);
+                abort_unless($order->user_id === $user->id && $order->canBeDirectlyEditedByOwner()
+                    && in_array($order->status, [Order::STATUS_PACKED, Order::STATUS_READY_TO_SHIP], true), 409,
+                    'Đơn đã thay đổi. Vui lòng tải lại trang.');
+                $useTruckStation = (bool) ($validated['use_truck_station'] ?? false);
+                $station = $useTruckStation && !empty($validated['truck_station_id'])
+                    ? TruckStation::query()->find($validated['truck_station_id'])
+                    : null;
+                $statusBefore = (string) $order->status;
+                $order->forceFill(array_filter([
+                    'use_truck_station' => $useTruckStation,
+                    'truck_station_id' => $useTruckStation ? ($station?->id) : null,
+                    'truck_station_name' => $useTruckStation ? (trim((string) ($validated['truck_station_name'] ?? '')) ?: $station?->name) : null,
+                    'truck_station_address' => $useTruckStation ? (trim((string) ($validated['truck_station_address'] ?? '')) ?: $station?->address) : null,
+                    'truck_station_phone' => $useTruckStation ? (trim((string) ($validated['truck_station_phone'] ?? '')) ?: $station?->phone) : null,
+                    'truck_receive_time' => $useTruckStation ? (trim((string) ($validated['truck_receive_time'] ?? '')) ?: null) : null,
+                ], fn ($value, $column) => $this->hasOrderColumn($column), ARRAY_FILTER_USE_BOTH));
+                if (array_key_exists('charge_vat', $validated) || array_key_exists('collect_customer_shipping_fee', $validated)
+                    || array_key_exists('charge_foam_box_fee', $validated)) {
+                    app(\App\Services\SaleOrderFeeEditService::class)->updateFees($order, $validated);
+                } else {
+                    if (array_key_exists('warehouse_note', $validated)) {
+                        $order->warehouse_note = $validated['warehouse_note'];
+                    }
+                    $order->save();
+                }
 
-            \App\Models\OrderHistory::create([
-                'order_id' => $order->id,
-                'action' => 'update_truck_station_after_packing',
-                'user_id' => Auth::id(),
-                'role' => Auth::user()?->roles()->pluck('name')->first(),
-                'status_before' => $statusBefore,
-                'status_after' => (string) $order->status,
-                'note' => 'Cập nhật thông tin gửi nhà xe sau khi đóng hàng; giữ nguyên hàng hóa và trạng thái đóng gói.',
-            ]);
+                \App\Models\OrderHistory::create([
+                    'order_id' => $order->id,
+                    'action' => 'update_truck_station_after_packing',
+                    'user_id' => Auth::id(),
+                    'role' => Auth::user()?->roles()->pluck('name')->first(),
+                    'status_before' => $statusBefore,
+                    'status_after' => (string) $order->status,
+                    'note' => 'Cập nhật đơn sau đóng gói. Giữ nguyên hàng hóa và trạng thái đóng gói.',
+                ]);
+            });
 
             return $request->input('return_to') === 'monitoring'
-                ? redirect()->route('pages.my_orders.monitoring', ['date' => $order->created_at?->toDateString(), 'highlight' => $order->id])->with('success', 'Đã cập nhật thông tin nhà xe; trạng thái và dữ liệu đóng hàng được giữ nguyên.')
-                : redirect()->route('site.orders.show', $order)->with('success', 'Đã cập nhật thông tin nhà xe; trạng thái và dữ liệu đóng hàng được giữ nguyên.');
+                ? redirect()->route('pages.my_orders.monitoring', ['date' => $order->created_at?->toDateString(), 'highlight' => $order->id])->with('success', 'Đã lưu thay đổi. Trạng thái và dữ liệu đóng hàng được giữ nguyên.')
+                : redirect()->route('site.orders.show', $order)->with('success', 'Đã lưu thay đổi. Trạng thái và dữ liệu đóng hàng được giữ nguyên.');
         }
 
         $itemsInput = collect($validated['items'] ?? [])->values();
@@ -5502,14 +5520,14 @@ public function apiTruckRoutes(Request $request)
                 'order_id' => $locked->id, 'action' => 'sale_update_fees', 'user_id' => Auth::id(),
                 'role' => Auth::user()?->roles()->pluck('name')->first(),
                 'status_before' => (string) $locked->status, 'status_after' => (string) $locked->status,
-                'note' => 'Sale cập nhật VAT/phí ship, giữ nguyên hàng hóa và trạng thái đơn.',
+                'note' => 'Sale cập nhật chi phí hoặc ghi chú Kho, giữ nguyên hàng hóa và trạng thái đơn.',
             ]);
             return true;
         });
         if ($feesUpdated) {
             return $request->input('return_to') === 'monitoring'
-                ? redirect()->route('pages.my_orders.monitoring', ['date' => $order->created_at?->toDateString(), 'highlight' => $order->id])->with('success', 'Đã cập nhật phí VAT/phí ship, giữ nguyên trạng thái đơn hàng.')
-                : redirect()->route('site.orders.show', $order)->with('success', 'Đã cập nhật phí VAT/phí ship, giữ nguyên trạng thái đơn hàng.');
+                ? redirect()->route('pages.my_orders.monitoring', ['date' => $order->created_at?->toDateString(), 'highlight' => $order->id])->with('success', 'Đã lưu thay đổi, giữ nguyên trạng thái đơn hàng.')
+                : redirect()->route('site.orders.show', $order)->with('success', 'Đã lưu thay đổi, giữ nguyên trạng thái đơn hàng.');
         }
 
         foreach ($itemsInput as $item) {
@@ -5634,15 +5652,7 @@ public function apiTruckRoutes(Request $request)
                 ? -1 * $orderDiscountAmount
                 : $orderDiscountAmount;
             $productTotal = max($totalBeforeOrderDiscount - $orderAdjustment, 0);
-            if (array_key_exists('charge_vat', $validated)) {
-                $order->charge_vat = (bool) $validated['charge_vat'];
-                $order->vat_percent = $order->charge_vat ? (float) $validated['vat_percent'] : 0;
-            }
-            if (array_key_exists('collect_customer_shipping_fee', $validated)) {
-                $order->collect_customer_shipping_fee = (bool) $validated['collect_customer_shipping_fee'];
-                $order->customer_shipping_fee = $order->collect_customer_shipping_fee
-                    ? (float) $validated['customer_shipping_fee'] : 0;
-            }
+            app(\App\Services\SaleOrderFeeEditService::class)->applyFeeInputs($order, $validated);
             $vatAmount = $order->resolvedVatAmount($productTotal);
             $customerShippingFee = (bool) ($order->collect_customer_shipping_fee ?? false)
                 ? max(0, (float) ($order->customer_shipping_fee ?? 0))
@@ -5653,7 +5663,8 @@ public function apiTruckRoutes(Request $request)
             $foamBoxFee = (bool) ($order->charge_foam_box_fee ?? false)
                 ? max(0, (float) ($order->foam_box_price ?? 0))
                 : 0;
-            $newTotal = $productTotal + $vatAmount + $customerShippingFee + $assignedShippingFee + $foamBoxFee;
+            $otherNet = app(\App\Services\OrderFeeService::class)->customNetAmount($order);
+            $newTotal = max(0, $productTotal + $vatAmount + $customerShippingFee + $assignedShippingFee + $foamBoxFee + $otherNet);
             $totalDiscount = $itemDiscountTotal + $orderAdjustment;
 
             $paid = (float) $order->transactions()->where('type', 'payment')->sum('amount')
@@ -5669,6 +5680,7 @@ public function apiTruckRoutes(Request $request)
                 'delivery_date' => $validated['delivery_date'],
                 'delivery_time' => $validated['delivery_time'] ?? null,
                 'delivery_time_note' => $validated['delivery_time_note'] ?? null,
+                'warehouse_note' => array_key_exists('warehouse_note', $validated) ? $validated['warehouse_note'] : $order->warehouse_note,
                 'note' => $validated['note'] ?? null,
                 'shipper_note' => $validated['shipper_note'] ?? null,
                 'total_weight' => round($estimatedOrderWeight, 3),

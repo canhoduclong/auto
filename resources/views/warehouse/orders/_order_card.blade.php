@@ -440,6 +440,12 @@
                                 <i class="bi bi-clock me-1"></i>
                                 Giờ giao: {{ $order->delivery_time ?: ($order->customer?->delivery_time ?: 'Chưa cập nhật') }}
                             </div>
+                            @if(filled($order->warehouse_note))
+                                <div class="alert alert-info mt-2 mb-1">
+                                    <strong>Ghi chú cho Kho</strong>
+                                    <div style="white-space: pre-wrap; overflow-wrap: anywhere">{{ $order->warehouse_note }}</div>
+                                </div>
+                            @endif
                             @if($order->delivery_time_note ?: $order->customer?->delivery_time_note)
                                 <div class="small text-muted mt-1"><i class="bi bi-chat-left-text me-1"></i>Ghi chú giờ giao: {{ $order->delivery_time_note ?: $order->customer?->delivery_time_note }}</div>
                             @endif

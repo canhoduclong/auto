@@ -10,7 +10,7 @@
 <section class="acc-workspace mb-4" aria-labelledby="acc-work-title">
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
         <div><h2 id="acc-work-title" class="h5 mb-1">Công việc cần xử lý</h2><div class="small text-muted">Bao gồm việc tồn từ các ngày trước</div></div>
-        @if(auth()->user()->canManageCustomerDebt())
+        @if(auth()->user()?->canManageCustomerDebt())
             <form method="POST" action="{{ route('accounting.google-sheet.refresh') }}"
                 onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Đang cập nhật Google Sheet…';">
                 @csrf

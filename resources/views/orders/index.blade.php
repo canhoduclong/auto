@@ -268,20 +268,22 @@
                                 </td>
                                 <td class="text-end">
                                     <div class="fw-semibold mb-1">{{ number_format((float) $order->total, 0, ',', '.') }} đ</div>
-                                    @if($isPaid || $order->status === \App\Models\Order::STATUS_COMPLETED)
+                                    @if($order->payment_status === 'paid')
                                         <span class="badge bg-success">Đã thanh toán đủ</span>
-                                    @elseif($paid > 0 && !$isPaid)
+                                    @elseif($order->payment_status === 'refunded')
+                                        <span class="badge bg-secondary">Đã hoàn tiền</span>
+                                    @elseif(in_array($order->payment_status, ['partial', 'partially_paid'], true))
                                         <div class="fw-semibold text-warning">
-                                            Đã thanh toán: {{ number_format((float) $paid, 0, ',', '.') }} đ
+                                            Đã thanh toán: {{ number_format((float) ($order->amount_paid ?? $paid), 0, ',', '.') }} đ
                                         </div>
-                                        <div class="small text-muted">Còn lại: {{ number_format((float) max(0, $order->total - $paid), 0, ',', '.') }} đ</div>
+                                        <div class="small text-muted">Còn lại: {{ number_format((float) max(0, $order->amount_due ?? ($order->total - $paid)), 0, ',', '.') }} đ</div>
                                     @else
                                         <span class="badge bg-danger">Chưa thanh toán</span>
                                     @endif
                                 </td>
                                 <td>
                                     <div class="mb-1">
-                                        <button class="btn btn-sm btn-outline-secondary btn-toggle-status" data-id="{{ $order->id }}" data-status="{{ $states[$order->status] ?? $order->status }}">
+                                        <button class="btn btn-sm btn-outline-secondary btn-toggle-status" data-id="{{ $order->id }}" data-status="{{ $order->status }}">
                                             {{ $states[$order->status] ?? $order->status }}
                                         </button>
                                         @if($order->skip_auto_cancel)

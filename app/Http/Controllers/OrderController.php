@@ -725,6 +725,7 @@ class OrderController extends Controller
             'items.*.total_weight' => ['nullable', 'numeric', 'between:0.001,99999999'],
             'delivery_time' => ['nullable', 'string', 'max:255'],
             'delivery_time_note' => ['nullable', 'string', 'max:1000'],
+            'warehouse_note' => ['nullable', 'string', 'max:1000'],
             'recipient_address' => ['nullable', 'string', 'max:1000'],
             'note' => ['nullable', 'string', 'max:2000'],
             'use_truck_station' => ['nullable', 'boolean'],
@@ -801,6 +802,7 @@ class OrderController extends Controller
                         ? $validated['delivery_time_note'] : $customer->delivery_time_note,
                     'remember_delivery_time_note' => array_key_exists('delivery_time_note', $validated),
                     'note' => $validated['note'] ?? null,
+                    'warehouse_note' => $validated['warehouse_note'] ?? null,
                     'use_truck_station' => $useTruckStation,
                     'truck_station_id' => $useTruckStation ? ($validated['truck_station_id'] ?? null) : null,
                     'truck_station_name' => $useTruckStation ? trim((string) ($validated['truck_station_name'] ?? '')) ?: null : null,
@@ -1075,7 +1077,7 @@ class OrderController extends Controller
         $totalOutstandingAmount = $totalInvoiceAmount - $totalPaidAmount;
         $fullyPaidOrders = (clone $statsQuery)->where('payment_status', 'paid')->count();
         $unpaidOrders = (clone $statsQuery)->where('payment_status', 'unpaid')->count();
-        $partiallyPaidOrders = (clone $statsQuery)->where('payment_status', 'partially_paid')->count();
+        $partiallyPaidOrders = (clone $statsQuery)->whereIn('payment_status', ['partial', 'partially_paid'])->count();
 
         // Product stats aggregated by filter
         $productStats = DB::table('order_items as oi')
@@ -1104,9 +1106,13 @@ class OrderController extends Controller
             $oldDebtCollections = app(OrderOldDebtCollection::class)->forOrders($orders->getCollection());
             $eligibleOrders = $orders->getCollection()->whereIn('status', [Order::STATUS_DELIVERED, Order::STATUS_COMPLETED])
                 ->reject(fn ($order) => $order->accountingReconciliation?->status === \App\Models\AccountingReconciliation::STATUS_CONFIRMED);
+            $available = app(\App\Services\AccountingWorkQueueService::class)->revenueOrders()
+                ->whereKey($eligibleOrders->modelKeys())->pluck('id')->flip();
             $eligibleOrders->load(['adjustments:id,order_id,status', 'returnRecords', 'items.product', 'items.variant.product', 'additionalFees']);
             foreach ($eligibleOrders as $order) {
-                $eligibility[$order->id] = \App\Support\OrderReconciliation::eligibility($order);
+                $eligibility[$order->id] = $available->has($order->id)
+                    ? \App\Support\OrderReconciliation::eligibility($order)
+                    : [false, 'Đơn ngoài danh sách đối soát.'];
             }
         }
 
@@ -2237,6 +2243,7 @@ class OrderController extends Controller
                 'truck_station_phone' => $orderData['truck_station_phone'] ?? null,
                 'truck_receive_time' => $orderData['truck_receive_time'] ?? null,
                 'note' => $orderData['note'] ?? null,
+                'warehouse_note' => $orderData['warehouse_note'] ?? null,
                 'status' => $orderData['status'] ?? OrderStatus::Pending->value,
                 'payment_status' => $orderData['payment_status'] ?? PaymentStatus::Unpaid->value,
                 'delivery_status' => $orderData['delivery_status'] ?? DeliveryStatus::NotShipped->value,

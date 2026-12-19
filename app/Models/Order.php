@@ -31,7 +31,7 @@ class Order extends Model
         'commission_percent_snapshot', 'commission_amount_snapshot', 'commission_created_at',
         'copied_from_order_id', 'order_type', 'workflow_code', 'is_return_order', 'parent_order_id',
         'warehouse_id', 'warehouse_product_permissions', 'warehouse_can_adjust', 'warehouse_allowed_sizes', 'return_warehouse_id',
-        'recipient_name', 'recipient_phone', 'recipient_email', 'recipient_address', 'note',
+        'recipient_name', 'recipient_phone', 'recipient_email', 'recipient_address', 'note', 'warehouse_note',
         'subtotal_amount', 'item_discount_total', 'extra_discount_total',
         'total_discount', 'order_discount', 'order_discount_type', 'total_weight', 'actual_weight', 'charge_shipping_fee', 'shipping_fee', 'shipping_fee_transaction_id',
         'charge_vat', 'vat_percent', 'vat_amount', 'collect_customer_shipping_fee', 'customer_shipping_fee',

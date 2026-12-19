@@ -41,7 +41,7 @@ class SaleOrderFeeEditService
                 if ($normalizeSizes(array_merge($policy['sizes'] ?? [], $orderedSizes)) !== $normalizeSizes(array_merge($order->packingSizesForProduct((int) $productId) ?? [], $orderedSizes))) return false;
             }
         }
-        $ignored = ['items', 'item_discount', 'item_discount_type', 'item_total_weight', 'item_weight', 'charge_vat', 'vat_percent', 'collect_customer_shipping_fee', 'customer_shipping_fee', 'warehouse_product_permissions'];
+        $ignored = ['items', 'item_discount', 'item_discount_type', 'item_total_weight', 'item_weight', 'charge_vat', 'vat_percent', 'vat_unit', 'charge_foam_box_fee', 'foam_box_price', 'warehouse_note', 'collect_customer_shipping_fee', 'customer_shipping_fee', 'warehouse_product_permissions'];
         foreach ($input as $key => $value) {
             if (in_array($key, $ignored, true)) continue;
             $saved = $order->getAttribute($key);
@@ -66,22 +66,40 @@ class SaleOrderFeeEditService
         return $value;
     }
 
+    public function applyFeeInputs(Order $order, array $input): void
+    {
+        if (array_key_exists('charge_vat', $input)) {
+            $order->charge_vat = (bool) $input['charge_vat'];
+            $fixedVat = ($input['vat_unit'] ?? 'percent') === 'fixed';
+            $vatValue = $order->charge_vat ? round((float) $input['vat_percent'], 2) : 0;
+            $order->vat_percent = $fixedVat ? 0 : $vatValue;
+            $order->vat_amount = $fixedVat ? $vatValue : 0;
+        }
+        if (array_key_exists('charge_foam_box_fee', $input)) {
+            $order->charge_foam_box_fee = (bool) $input['charge_foam_box_fee'];
+            $order->foam_box_price = $order->charge_foam_box_fee ? (float) $input['foam_box_price'] : 0;
+        }
+        if (array_key_exists('collect_customer_shipping_fee', $input)) {
+            $order->collect_customer_shipping_fee = (bool) $input['collect_customer_shipping_fee'];
+            $order->customer_shipping_fee = $order->collect_customer_shipping_fee
+                ? (float) $input['customer_shipping_fee'] : 0;
+        }
+    }
+
     public function updateFees(Order $order, array $input): void
     {
         $oldVat = (float) $order->vat_amount;
         $oldShipping = $order->collect_customer_shipping_fee ? (float) $order->customer_shipping_fee : 0;
-        if (array_key_exists('charge_vat', $input)) {
-            $order->charge_vat = (bool) $input['charge_vat'];
-            $order->vat_percent = $order->charge_vat ? (float) $input['vat_percent'] : 0;
+        $oldFoam = $order->charge_foam_box_fee ? (float) $order->foam_box_price : 0;
+        $this->applyFeeInputs($order, $input);
+        if (array_key_exists('warehouse_note', $input)) {
+            $order->warehouse_note = $input['warehouse_note'];
         }
-        if (array_key_exists('collect_customer_shipping_fee', $input)) {
-            $order->collect_customer_shipping_fee = (bool) $input['collect_customer_shipping_fee'];
-            $order->customer_shipping_fee = $order->collect_customer_shipping_fee ? (float) $input['customer_shipping_fee'] : 0;
-        }
+        $foam = $order->charge_foam_box_fee ? (float) $order->foam_box_price : 0;
         $taxable = max(0, (float) $order->items->sum('total') - (float) $order->extra_discount_total);
         $order->vat_amount = $order->resolvedVatAmount($taxable);
         $shipping = $order->collect_customer_shipping_fee ? (float) $order->customer_shipping_fee : 0;
-        $order->total = max(0, round((float) $order->total - $oldVat - $oldShipping + $order->vat_amount + $shipping, 2));
+        $order->total = max(0, round((float) $order->total - $oldVat - $oldShipping - $oldFoam + $foam + $order->vat_amount + $shipping, 2));
         $paid = (float) $order->transactions()->where('type', 'payment')->sum('amount')
             - (float) $order->transactions()->where('type', 'refund')->sum('amount');
         $order->amount_due = max(0, $order->total - $paid);

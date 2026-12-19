@@ -3466,6 +3466,10 @@ class AccountingDashboardController extends Controller
     {
         return DB::transaction(function () use ($order, $confirmedBy, $note): AccountingReconciliation {
             $order = Order::query()->lockForUpdate()->findOrFail($order->id);
+            if ($order->trash_at || (Schema::hasTable('accounting_reconciliation_exclusions')
+                && DB::table('accounting_reconciliation_exclusions')->where('order_id', $order->id)->exists())) {
+                throw new \DomainException('Đơn ngoài danh sách đối soát.');
+            }
             $order->load(['returnRecords.returnItems', 'accountingReconciliation', 'user']);
             [$canConfirm, $blockReason] = $this->canAccountingConfirmOrder($order);
             if (! $canConfirm || $order->accountingReconciliation?->status === AccountingReconciliation::STATUS_CONFIRMED) {

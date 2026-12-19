@@ -1907,6 +1907,10 @@
                                 <textarea class="form-control form-control-sm" id="monitorDeliveryTimeNote" rows="2" maxlength="1000"
                                           placeholder="Ví dụ: Gọi trước khi giao, giao sau 17h"></textarea>
                             </div>
+                            <div class="mt-2">
+                                <label class="form-label small fw-bold" for="monitorWarehouseNote">Ghi chú cho Kho</label>
+                                <textarea class="form-control form-control-sm" id="monitorWarehouseNote" rows="2" maxlength="1000" placeholder="Hướng dẫn soạn hàng, đóng gói. Không in trên phiếu giao hàng."></textarea>
+                            </div>
                             <div class="mt-3 border-top pt-3">
                                 <div class="form-check mb-2">
                                     <input class="form-check-input" type="checkbox" id="monitorUseTruckStation">
@@ -2734,39 +2738,61 @@
                                                     <div class="monitor-edit-picker-results monitor-edit-product-results"></div>
                                                 </div>
                                             </div>
-                                            <div class="collapse" id="monitorEditFees{{ $order->id }}">
-                                                <div class="monitor-edit-picker" data-monitor-edit-fees
-                                                    data-existing-fees="{{ ($order->charge_shipping_fee ? (float) $order->shipping_fee : 0) + ($order->charge_foam_box_fee ? (float) $order->foam_box_price : 0) }}">
-                                                    <div class="monitor-edit-picker-label">Chi phí khác</div>
-                                                    <div class="mb-3">
-                                                        <input type="hidden" name="charge_vat" value="0">
-                                                        <label class="monitor-fee-choice" for="editVat{{ $order->id }}">
-                                                            <input type="checkbox" class="monitor-edit-fee" id="editVat{{ $order->id }}" name="charge_vat" value="1" @checked($order->charge_vat)>
-                                                            <span>Tính chi phí VAT</span>
-                                                        </label>
-                                                        <div class="input-group input-group-sm mt-2">
-                                                            <input type="number" class="form-control monitor-edit-fee" name="vat_percent" aria-label="Thuế VAT (%)" min="0.01" max="100" step="0.01" value="{{ $order->vat_percent > 0 ? $order->vat_percent : '' }}" placeholder="Nhập thuế VAT (%)">
-                                                            <span class="input-group-text">%</span>
+                                            @php
+                                                $fixedVat = $order->charge_vat && (float) $order->vat_percent === 0.0;
+                                                $packedBase = (float) $order->total - (float) $order->vat_amount
+                                                    - ($order->collect_customer_shipping_fee ? (float) $order->customer_shipping_fee : 0)
+                                                    - ($order->charge_foam_box_fee ? (float) $order->foam_box_price : 0);
+                                                $assignedShip = $order->charge_shipping_fee ? (float) $order->shipping_fee : 0;
+                                                $otherNet = $order->additionalFees->sum(fn ($fee) => ($fee->direction === 'discount' ? -1 : 1) * (float) $fee->amount);
+                                            @endphp
+                                            <fieldset class="monitor-edit-picker mt-3" data-monitor-edit-fees
+                                                @unless($canEditOrderDiscount)
+                                                    data-packed-base="{{ $packedBase }}"
+                                                    data-taxable="{{ max(0, $order->items->sum('total') - $order->extra_discount_total) }}"
+                                                @endunless
+                                                data-existing-fees="{{ $assignedShip + $otherNet }}">
+                                                <legend class="float-none w-auto px-1 monitor-edit-picker-label">Chi phí khác</legend>
+                                                <div class="row g-3">
+                                                    @foreach([
+                                                        ['charge_vat', 'VAT', 'vat_percent', $fixedVat ? $order->vat_amount : $order->vat_percent],
+                                                        ['collect_customer_shipping_fee', 'Ship thu khách', 'customer_shipping_fee', $order->customer_shipping_fee],
+                                                        ['charge_foam_box_fee', 'Phí thùng xốp', 'foam_box_price', $order->foam_box_price],
+                                                    ] as [$flag, $title, $field, $amount])
+                                                        <div class="col-sm-4">
+                                                            <input type="hidden" name="{{ $flag }}" value="0">
+                                                            <label class="d-flex align-items-center gap-2 small fw-semibold mb-2">
+                                                                <input class="form-check-input monitor-edit-fee mt-0" type="checkbox" name="{{ $flag }}" value="1" @checked($order->$flag)>
+                                                                {{ $title }}
+                                                            </label>
+                                                            <div class="input-group input-group-sm">
+                                                                <input class="form-control monitor-edit-fee" type="number" name="{{ $field }}" aria-label="{{ $title }}" min="0.01" step="0.01" value="{{ $amount > 0 ? $amount : '' }}" placeholder="0">
+                                                                @if($flag === 'charge_vat')
+                                                                    @foreach(['percent' => '%', 'fixed' => 'đ'] as $unit => $symbol)
+                                                                        <input type="radio" class="btn-check monitor-edit-fee" name="vat_unit" value="{{ $unit }}" id="vat{{ $unit }}{{ $order->id }}" @checked($fixedVat === ($unit === 'fixed'))>
+                                                                        <label class="btn btn-outline-secondary" for="vat{{ $unit }}{{ $order->id }}">{{ $symbol }}</label>
+                                                                    @endforeach
+                                                                @else
+                                                                    <span class="input-group-text">đ</span>
+                                                                @endif
+                                                            </div>
                                                         </div>
-                                                    </div>
-                                                    <div>
-                                                        <input type="hidden" name="collect_customer_shipping_fee" value="0">
-                                                        <label class="monitor-fee-choice" for="editShip{{ $order->id }}">
-                                                            <input type="checkbox" class="monitor-edit-fee" id="editShip{{ $order->id }}" name="collect_customer_shipping_fee" value="1" @checked($order->collect_customer_shipping_fee)>
-                                                            <span>Thu tiền ship của khách hàng</span>
-                                                        </label>
-                                                        <div class="input-group input-group-sm mt-2">
-                                                            <input type="number" class="form-control monitor-edit-fee" name="customer_shipping_fee" aria-label="Tiền ship thu khách" min="1" max="999999999999.99" step="0.01" value="{{ $order->customer_shipping_fee > 0 ? $order->customer_shipping_fee : '' }}" placeholder="Nhập số tiền">
-                                                            <span class="input-group-text">đ</span>
-                                                        </div>
-                                                        <div class="form-text">Khoản thu khách này độc lập với phí ship do Shipper Manager ấn định.</div>
-                                                    </div>
+                                                    @endforeach
                                                 </div>
-                                            </div>
+                                                @if($assignedShip > 0)
+                                                    <div class="form-text">Phí ship do quản lý ấn định riêng · {{ number_format($assignedShip, 0, ',', '.') }} đ</div>
+                                                @endif
+                                                @foreach($order->additionalFees as $fee)
+                                                    <div class="form-text">{{ $fee->fee_name ?: $fee->fee_code }} · {{ $fee->direction === 'discount' ? '−' : '+' }}{{ number_format($fee->amount, 0, ',', '.') }} đ</div>
+                                                @endforeach
+                                            </fieldset>
+                                            <label for="warehouseNote{{ $order->id }}" class="small fw-semibold mb-1">Ghi chú cho Kho</label>
+                                            <textarea name="warehouse_note" id="warehouseNote{{ $order->id }}" class="form-control form-control-sm mb-2" maxlength="1000" rows="2" placeholder="Hướng dẫn soạn hàng, đóng gói. Không in trên phiếu giao hàng.">{{ $order->warehouse_note }}</textarea>
                                             <div class="monitor-inline-edit-summary">
                                                 <div class="monitor-inline-edit-total">Tổng: <span>{{ number_format((float) $order->items->sum('total'), 0, ',', '.') }}đ</span></div>
                                                 <div class="small text-end mt-1">VAT: <span data-edit-vat-total>0đ</span></div>
                                                 <div class="small text-end mt-1">Ship thu khách: <span data-edit-shipping-total>0đ</span></div>
+                                                <div class="small text-end mt-1">Phí thùng xốp: <span data-edit-foam-total>0đ</span></div>
                                                 <div class="monitor-inline-edit-total mt-1">Tổng đơn sau phí/chiết khấu: <span data-edit-grand-total>{{ number_format($order->total, 0, ',', '.') }}đ</span></div>
                                             </div>
                                             <div class="monitor-inline-edit-actions">
@@ -2776,7 +2802,6 @@
                                                         <button type="button" class="btn btn-sm btn-outline-success monitor-edit-discount-add"
                                                             aria-controls="monitorEditDiscount{{ $order->id }}" @if($orderDiscountAmount > 0) hidden @endif>Thêm chiết khấu</button>
                                                     @endif
-                                                    <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="collapse" data-bs-target="#monitorEditFees{{ $order->id }}" aria-expanded="false" aria-controls="monitorEditFees{{ $order->id }}"><i class="bi bi-plus-circle me-1"></i>Chi phí khác</button>
                                                 </div>
                                                 <div class="monitor-inline-edit-action-group">
                                                     <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#monitorEdit{{ $order->id }}">Đóng</button>
@@ -3547,6 +3572,7 @@ document.addEventListener('click', async event => {
                 applyCustomerRepaymentDefault();
             }
             if (previousCustomer?.id !== customerId) {
+                if (previousCustomer) document.getElementById('monitorWarehouseNote').value = '';
                 document.getElementById('monitorDeliveryTimeNote').value = customerButton.dataset.customerDeliveryTimeNote || '';
             }
             applyCustomerTruckStation();
@@ -3705,6 +3731,7 @@ document.addEventListener('click', async event => {
                     delivery_time: document.getElementById('monitorDeliveryTime').value.trim(),
                     delivery_time_note: document.getElementById('monitorDeliveryTimeNote').value.trim(),
                     note: selectedCustomer.note.trim(),
+                    warehouse_note: document.getElementById('monitorWarehouseNote').value.trim(),
                     use_truck_station: document.getElementById('monitorUseTruckStation').checked,
                     truck_station_id: document.getElementById('monitorTruckStationId').value || null,
                     truck_station_name: document.getElementById('monitorTruckStationName').value.trim(),
@@ -3775,20 +3802,26 @@ document.addEventListener('click', async event => {
         if (adjustmentLabel) adjustmentLabel.textContent = isIncrease ? 'Điều chỉnh tăng' : 'Chiết khấu đơn';
         if (adjustmentTotal) adjustmentTotal.textContent = money(adjustment);
         const productTotal = Math.max(0, total + adjustment);
-        const vatEnabled = form.querySelector('input[type="checkbox"][name="charge_vat"]').checked;
-        const shippingEnabled = form.querySelector('input[type="checkbox"][name="collect_customer_shipping_fee"]').checked;
-        const vatInput = form.elements.vat_percent;
-        const shippingInput = form.elements.customer_shipping_fee;
-        vatInput.disabled = !vatEnabled;
-        vatInput.required = vatEnabled;
-        shippingInput.disabled = !shippingEnabled;
-        shippingInput.required = shippingEnabled;
-        const vat = vatEnabled ? Math.round(productTotal * Math.min(100, Math.max(0, Number(vatInput.value) || 0))) / 100 : 0;
-        const shipping = shippingEnabled ? Math.max(0, Number(shippingInput.value) || 0) : 0;
-        const existingFees = Number(form.querySelector('[data-monitor-edit-fees]').dataset.existingFees) || 0;
+        const feeValue = (flag, field, max = 999999999999.99) => {
+            const enabled = form.querySelector(`input[type="checkbox"][name="${flag}"]`).checked;
+            const input = form.elements[field];
+            input.disabled = !enabled;
+            input.required = enabled;
+            input.max = max;
+            return enabled ? Math.min(max, Math.max(0, Number(input.value) || 0)) : 0;
+        };
+        const fixedVat = form.elements.vat_unit.value === 'fixed';
+        const rate = feeValue('charge_vat', 'vat_percent', fixedVat ? 999999999999.99 : 100);
+        const fees = form.querySelector('[data-monitor-edit-fees]').dataset;
+        const taxable = Number(fees.taxable ?? productTotal);
+        const vat = fixedVat ? rate : Math.round(taxable * rate) / 100;
+        const shipping = feeValue('collect_customer_shipping_fee', 'customer_shipping_fee');
+        const foam = feeValue('charge_foam_box_fee', 'foam_box_price');
+        form.querySelector('[data-edit-foam-total]').textContent = money(foam);
+        const base = Number(fees.packedBase ?? (productTotal + Number(fees.existingFees)));
         form.querySelector('[data-edit-vat-total]').textContent = money(vat);
         form.querySelector('[data-edit-shipping-total]').textContent = money(shipping);
-        form.querySelector('[data-edit-grand-total]').textContent = money(productTotal + vat + shipping + existingFees);
+        form.querySelector('[data-edit-grand-total]').textContent = money(Math.max(0, base + vat + shipping + foam));
 
     }
 
@@ -4097,6 +4130,10 @@ document.addEventListener('click', async event => {
     });
 
     document.addEventListener('change', event => {
+        if (event.target.matches('[data-monitor-edit-form] .monitor-edit-fee')) {
+            updateInlineEditTotals(event.target.closest('form'));
+            return;
+        }
         if (event.target.matches('[data-monitor-edit-form] .monitor-edit-use-truck')) {
             event.target.closest('[data-monitor-edit-truck]').querySelector('.monitor-edit-truck-fields').hidden = !event.target.checked;
             return;
