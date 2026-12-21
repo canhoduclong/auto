@@ -12,6 +12,17 @@
     </header>
     @php($totals = $voucherRegister['purchaseTotals'])
     <div class="border-top px-3 py-2 small">
+        @if($voucherRegister['purchaseLoadedAt'])
+            <div class="text-muted mb-1">Dữ liệu nguồn đã tải lúc {{ \Carbon\Carbon::parse($voucherRegister['purchaseLoadedAt'])->format('H:i d/m/Y') }}</div>
+        @endif
+        @if($voucherRegister['purchaseSources']->count() > 1)
+            <div class="alert alert-warning py-2 mb-2">
+                <strong>Phiếu tính gộp các nguồn đã liên kết.</strong> Kiểm tra trước khi gửi khách.
+                @foreach($voucherRegister['purchaseSources'] as $source)
+                    <div>{{ $source['code'] }} · {{ $source['name'] }} · {{ $source['balance'] < 0 ? 'Dư có' : 'Phải thu' }} {{ $currency(abs($source['balance'])) }}</div>
+                @endforeach
+            </div>
+        @endif
         <div class="d-flex flex-wrap gap-3">
             <span>Phải thu <strong>{{ $currency($totals['due']) }}</strong></span>
             <span>Thanh toán <strong>{{ $currency($totals['payments'] + $voucherRegister['reviewTotal'] + $voucherRegister['discountTotal']) }}</strong></span>
@@ -39,6 +50,9 @@
                     <td class="text-end text-nowrap">{{ $currency($day['due']) }}</td>
                     <td class="text-end text-nowrap">
                         {{ $currency($day['paid'] + $day['held']) }}
+                        @if($day['sale_offset'] !== 0)
+                            <div class="small text-muted">{{ $day['sale_offset'] > 0 ? 'Bù trừ từ dòng âm' : 'Đã dùng để bù trừ' }} {{ $currency(abs($day['sale_offset'])) }}</div>
+                        @endif
                         @if($day['held'] > $day['discount'])
                             <div class="small text-warning">Từ công nợ cần xác định {{ $currency($day['held'] - $day['discount']) }}</div>
                         @endif
@@ -56,7 +70,7 @@
                                 data-voucher-date="{{ $day['date'] }}" data-amount="{{ $day['remaining'] }}"
                                 aria-label="Thêm ngày {{ $label }} vào phiếu" aria-pressed="false">Thêm</button>
                         @elseif(!$day['selectable'])
-                            <span class="small text-muted">{{ $day['held'] > $day['discount'] ? 'Tạm ngưng thu' : 'Đã đủ' }}</span>
+                            <span class="small text-muted">{{ $day['due'] < 0 ? 'Giảm trừ' : ($day['held'] > $day['discount'] ? 'Tạm ngưng thu' : 'Đã đủ') }}</span>
                             @if($day['can_review_paid'])
                                 <form method="POST" action="{{ route('customer-debt.vouchers.debt-review') }}" class="d-inline">
                                     @csrf

@@ -609,6 +609,7 @@ class CustomerDebtVouchers
                     'date' => $date,
                     'sales' => (int) $sales->sum('amount'),
                     'due' => $due,
+                    'sale_offset' => (int) $lines->sum('sale_offset'),
                     'paid' => $paid,
                     'remaining' => $remaining,
                     'held' => $held,

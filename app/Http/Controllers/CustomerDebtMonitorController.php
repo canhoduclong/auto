@@ -185,6 +185,11 @@ class CustomerDebtMonitorController extends Controller
                 ),
                 'latest' => $latest,
                 'totalReceivable' => $totalReceivable,
+                'purchaseSources' => collect($groups)->only($selected['source_keys'] ?? [])->map(fn ($group) => [
+                    'code' => $group['code'], 'name' => $group['name'],
+                    'balance' => collect($group['entries'])->where('date', '<=', $today)->sum(fn ($entry) => $service->movement($entry)),
+                ]),
+                'purchaseLoadedAt' => $snapshot['loaded_at'] ?? null,
                 'purchaseTotals' => [
                     'due' => $purchaseDays->sum('due'),
                     'payments' => $ledgerEntries->where('type', 'payment')->sum('amount'),

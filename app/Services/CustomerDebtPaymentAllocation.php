@@ -244,6 +244,11 @@ class CustomerDebtPaymentAllocation
         $transfersApplied = $applyTransfers
             ? $this->applyPaymentTransfers($manual, $receipts, $lines, $automatic, $manualApplied)
             : [];
+        // Recursive periods pass their balances to the final reconciliation.
+        // Preserve explicit receipt matches and apply sale credits only once.
+        if ($applyTransfers) {
+            $this->offsetNegativeSales($lines);
+        }
         $paidThrough = $firstOpen = null;
         foreach ($lines as $line) {
             if ($line['amount'] <= 0) {
@@ -257,6 +262,47 @@ class CustomerDebtPaymentAllocation
         }
 
         return compact('lines', 'unmatched', 'credit', 'paidThrough', 'firstOpen', 'automatic', 'manualApplied', 'confirmedApplied', 'invalidManual', 'batchSurplus', 'transfersApplied');
+    }
+
+    private function offsetNegativeSales(array &$lines): void
+    {
+        $available = 0;
+        foreach ($lines as $line) {
+            $available += max(0, -$line['remaining']);
+        }
+        if (!$available) {
+            return;
+        }
+
+        // Lines are ordered by purchase date and source row. Never count an
+        // offset as cash or allow a payment transfer to spend it again.
+        $used = 0;
+        foreach ($lines as &$line) {
+            $offset = min($available - $used, max(0, $line['remaining']));
+            if ($offset > 0) {
+                $line['sale_offset'] = $offset;
+                $line['remaining'] -= $offset;
+                $used += $offset;
+            }
+            if ($used === $available) {
+                break;
+            }
+        }
+        unset($line);
+
+        // Keep any unused credit as a negative balance on its source row.
+        foreach ($lines as &$line) {
+            $offset = min($used, max(0, -$line['remaining']));
+            if ($offset > 0) {
+                $line['sale_offset'] = -$offset;
+                $line['remaining'] += $offset;
+                $used -= $offset;
+            }
+            if (!$used) {
+                break;
+            }
+        }
+        unset($line);
     }
 
     private function applyPaymentTransfers(array $records, Collection $receipts, array &$lines, array &$automatic, array &$manualApplied): array

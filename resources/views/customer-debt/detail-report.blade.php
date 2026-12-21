@@ -267,6 +267,9 @@
                         @if(!empty($changeDate) && isset($entry['allocation']))<small>{{ $entry['allocation']['legacy'] ? 'Nợ cũ' : \App\Services\CustomerDebtPolicyService::PAYMENT_FORMS[$currentSettlementMethod] }}</small>@endif</td><td class="text-end">{{ number_format($entry['amount'], 0, ',', '.') }}</td><td class="text-end">{{ number_format($entry['amount'] - ($entry['gift'] ?? 0), 0, ',', '.') }}</td>
                         <td class="text-end text-success">
                             {{ isset($entry['allocation']) ? number_format($entry['allocation']['paid'] + ($entry['allocation']['held'] ?? 0), 0, ',', '.') : '—' }}
+                            @if(!empty($entry['allocation']['sale_offset']))
+                                <div class="small text-muted">{{ $entry['allocation']['sale_offset'] > 0 ? 'Bù trừ từ dòng âm' : 'Đã dùng để bù trừ' }} {{ number_format(abs($entry['allocation']['sale_offset']), 0, ',', '.') }} đ</div>
+                            @endif
                             @if(!empty($entry['allocation']['held']))<small>Khoanh {{ number_format($entry['allocation']['held'], 0, ',', '.') }} đ</small>@endif
                         </td>
                         <td class="text-end {{ ($entry['allocation']['remaining'] ?? 0) > 0 ? 'text-danger' : 'text-success' }}">{{ isset($entry['allocation']) ? number_format($entry['allocation']['remaining'], 0, ',', '.') : '—' }}</td></tr>

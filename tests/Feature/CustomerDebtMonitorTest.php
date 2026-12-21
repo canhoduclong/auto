@@ -1644,6 +1644,92 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertFalse($updated['editPurchases']);
     }
 
+    public function test_voucher_identifies_linked_sources_and_offsets_credit_once(): void
+    {
+        $service = $this->service([
+            array_replace($this->entry('A01', 'Chị Bình', 1), ['amount' => 86658300]),
+            array_replace($this->entry('B01', 'Tên khác', 2), ['amount' => -109400, 'date' => today()->subDay()->toDateString()]),
+        ]);
+        foreach (array_keys($service->summarize($service->snapshot()['entries'])) as $key) {
+            $service->mapCustomer($key, 1, 7);
+        }
+        $view = (new CustomerDebtMonitorController)->index($this->request([
+            'system_customer' => 1, 'debt_section' => 'vouchers', 'window' => 'all',
+        ], 'accountant'), $service);
+        $register = $view->getData()['voucherRegister'];
+        self::assertSame(86548900, $register['purchaseTotals']['remaining']);
+        self::assertSame(86548900, $register['purchaseChoices']->sum('remaining'));
+        self::assertSame(-109400, $register['purchaseSources']->firstWhere('code', 'B01')['balance']);
+        $html = view('customer-debt.voucher-purchases', [
+            'voucherRegister' => $register, 'purchases' => $register['purchases'],
+            'currency' => fn ($amount) => number_format($amount, 0, ',', '.').' đ',
+            'selectPurchases' => true, 'editing' => null,
+        ])->render();
+        self::assertStringContainsString('Phiếu tính gộp các nguồn đã liên kết', $html);
+        self::assertStringContainsString('Dư có 109.400 đ', $html);
+    }
+
+    public function test_excess_sale_credit_is_carried_without_creating_cash_or_collectible_dates(): void
+    {
+        $entries = [];
+        foreach ([500, -700, 400, -300] as $index => $amount) {
+            $entries[] = array_replace($this->entry('CRM01', 'Chị Bình', $index + 1), [
+                'date' => today()->subDays(4 - $index)->toDateString(), 'amount' => $amount,
+            ]);
+        }
+        $sheets = $this->service($entries);
+        $register = (new CustomerDebtMonitorController)->index($this->request([
+            'system_customer' => 1, 'debt_section' => 'vouchers', 'window' => 'all',
+        ], 'accountant'), $sheets)->getData()['voucherRegister'];
+        $days = $register['purchases']->getCollection();
+        self::assertSame(-100, $days->sum('remaining'));
+        self::assertSame(0, $days->sum('paid'));
+        self::assertSame(0, $days->sum('sale_offset'));
+        self::assertSame(0, $register['purchaseTotals']['remaining']);
+        self::assertTrue($register['purchaseChoices']->isEmpty());
+    }
+
+    public function test_negative_sales_offset_oldest_open_purchases_before_requesting_payment(): void
+    {
+        $this->collectionClock('2026-12-21 12:00:00');
+        $entries = [];
+        foreach ([
+            '2026-06-30' => 890800050, '2026-07-01' => -650000,
+            '2026-10-01' => -1546650, '2026-11-05' => 12105000,
+            '2026-12-09' => 25730000, '2026-12-10' => 15354300,
+            '2026-12-16' => 27346000, '2026-12-17' => 18228000,
+        ] as $date => $amount) {
+            $entries[] = array_replace($this->entry('CRM01', 'Chị Bình', count($entries) + 1), compact('date', 'amount'));
+        }
+        $entries[] = array_replace($this->entry('CRM01', 'Chị Bình', 9), [
+            'date' => '2026-11-23', 'type' => 'payment', 'amount' => 900708400,
+        ]);
+        $sheets = $this->service($entries);
+        $controller = new CustomerDebtMonitorController;
+        $query = ['system_customer' => 1, 'debt_section' => 'vouchers', 'window' => 'all'];
+        $register = fn () => $controller->index($this->request($query, 'accountant'), $sheets)->getData()['voucherRegister'];
+        $before = $register();
+        self::assertSame(987366700, $before['purchaseTotals']['due']);
+        self::assertSame(900708400, $before['purchaseTotals']['allocated']);
+        self::assertSame(86658300, $before['purchaseTotals']['remaining']);
+        $days = $before['purchases']->getCollection()->keyBy('date');
+        self::assertSame(2196650, $days['2026-11-05']['sale_offset']);
+        self::assertSame(0, $days['2026-11-05']['remaining']);
+        self::assertFalse($days['2026-11-05']['selectable']);
+        self::assertSame(0, $days->sum('sale_offset'));
+        $dates = ['2026-12-09', '2026-12-10', '2026-12-16', '2026-12-17'];
+        $controller->saveVoucher($this->request($query + [
+            'revision' => $before['revision'], 'type' => 'payment-request',
+            'paid' => 0, 'purchase_dates' => $dates,
+        ], 'accountant'), $sheets, app(CustomerDebtVouchers::class));
+        $row = $register()['latest'];
+        self::assertSame($dates, array_keys($row['purchase_days']));
+        self::assertSame(86658300, $row['remaining']);
+        $print = $controller->printVoucher($this->request($query, 'accountant'), $row['id'], $sheets, app(CustomerDebtVouchers::class))->getContent();
+        self::assertStringContainsString('86.658.300', $print);
+        self::assertStringNotContainsString('05/11/2026', $print);
+    }
+
     public function test_voucher_can_select_purchase_days_and_preserves_unselected_older_debt(): void
     {
         $this->collectionClock('2026-11-20 12:00:00');
@@ -2609,7 +2695,13 @@ class CustomerDebtMonitorTest extends TestCase
             $this->request(['customer' => $key, 'window' => 'all'], 'admin'), $service
         )->getData();
         $line = $detail['purchases']->getCollection()->firstWhere('row', 2);
-        self::assertSame(-404700, $line['allocation']['remaining']);
+        self::assertSame(-404700, $line['allocation']['amount']);
+        self::assertSame(-404700, $line['allocation']['sale_offset']);
+        self::assertSame(0, $line['allocation']['remaining']);
+        $purchase = $detail['purchases']->getCollection()->firstWhere('row', 1)['allocation'];
+        self::assertSame(404700, $purchase['sale_offset']);
+        self::assertSame(2630550, $purchase['remaining']);
+        self::assertSame(0, $purchase['paid']);
         self::assertSame(0, $line['allocation']['paid']);
         self::assertSame(2630550, $detail['detailSales']);
         self::assertSame(2630550, $detail['closing']);
