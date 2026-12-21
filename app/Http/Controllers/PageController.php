@@ -1550,11 +1550,6 @@ class PageController extends Controller
             'orderReviewSheetState' => $orderReviewSheetState,
             'activeTab' => $activeTab,
             'tabContentHtml' => $tabContentHtml,
-            'truckStations' => TruckStation::query()
-                ->where('is_active', true)
-                ->with(['brand', 'province', 'ward'])
-                ->orderBy('name')
-                ->get(),
         ]);
     }
 

@@ -1908,26 +1908,16 @@
                                           placeholder="Ví dụ: Gọi trước khi giao, giao sau 17h"></textarea>
                             </div>
                             <div class="mt-3 border-top pt-3">
-                                <div class="form-check mb-2">
-                                    <input class="form-check-input" type="checkbox" id="monitorUseTruckStation">
-                                    <label class="form-check-label small fw-bold" for="monitorUseTruckStation">Gửi hàng qua trạm xe / nhà xe</label>
+                                <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                                    <div class="form-check mb-0">
+                                        <input class="form-check-input" type="checkbox" id="monitorUseTruckStation" aria-controls="monitorTruckStationFields">
+                                        <label class="form-check-label small fw-bold" for="monitorUseTruckStation">Trạm xe / nhà xe</label>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline-primary text-nowrap monitor-edit-open-truck-picker"
+                                            aria-haspopup="dialog" aria-controls="monitorTruckStationPickerModal">Tìm chành xe</button>
                                 </div>
                                 <div id="monitorTruckStationFields" hidden>
-                                    <div class="mb-2">
-                                        <label class="form-label small fw-bold" for="monitorTruckStationId">Chọn trạm xe</label>
-                                        <select class="form-select form-select-sm" id="monitorTruckStationId">
-                                            <option value="">-- Nhập thông tin trạm xe thủ công --</option>
-                                            @foreach($truckStations as $truckStation)
-                                                <option value="{{ $truckStation->id }}"
-                                                    data-name="{{ $truckStation->name }}"
-                                                    data-address="{{ $truckStation->address ?? '' }}"
-                                                    data-phone="{{ $truckStation->phone ?? '' }}">
-                                                    {{ $truckStation->name }}{{ $truckStation->brand?->name ? ' · ' . $truckStation->brand->name : '' }}{{ $truckStation->province?->name ? ' · ' . $truckStation->province->name : '' }}
-                                                </option>
-                                            @endforeach
-                                        </select>
-                                        <button type="button" class="btn btn-sm btn-outline-primary mt-2 monitor-edit-open-truck-picker">Tìm hoặc thêm chành xe</button>
-                                    </div>
+                                    <input type="hidden" id="monitorTruckStationId">
                                     <div class="row g-2">
                                         <div class="col-12">
                                             <label class="form-label small fw-bold" for="monitorTruckStationName">Tên trạm / nhà xe</label>
@@ -3682,15 +3672,6 @@ document.addEventListener('click', async event => {
             document.getElementById('monitorTruckStationFields').hidden = !event.target.checked;
             return;
         }
-        if (event.target.matches('#monitorTruckStationId')) {
-            const option = event.target.selectedOptions[0];
-            if (option?.value) {
-                document.getElementById('monitorTruckStationName').value = option.dataset.name || '';
-                document.getElementById('monitorTruckStationAddress').value = option.dataset.address || '';
-                document.getElementById('monitorTruckStationPhone').value = option.dataset.phone || '';
-            }
-            return;
-        }
         if (event.target.matches('#monitorVariantResults #per-page-select')) {
             const target = new URL(variantEndpoint, window.location.origin);
             target.searchParams.set('search', document.getElementById('monitorVariantSearch').value.trim());
@@ -4281,16 +4262,12 @@ document.addEventListener('click', async event => {
             activeForm.querySelector('.monitor-edit-truck-selected').textContent = station.name;
             activeForm.querySelector('.monitor-edit-clear-truck').disabled = false;
         } else {
-            const select = document.getElementById('monitorTruckStationId');
-            let option = Array.from(select.options).find(item => item.value === String(station.id));
-            if (!option) {
-                option = new Option(station.name, station.id);
-                select.add(option);
-            }
-            for (const key of ['name', 'address', 'phone']) option.dataset[key] = station[key] ?? '';
-            select.value = station.id;
-            select.dispatchEvent(new Event('change', {bubbles: true}));
-            if (window.jQuery?.fn.niceSelect) window.jQuery(select).niceSelect('update');
+            document.getElementById('monitorUseTruckStation').checked = true;
+            document.getElementById('monitorTruckStationFields').hidden = false;
+            document.getElementById('monitorTruckStationId').value = station.id;
+            document.getElementById('monitorTruckStationName').value = station.name ?? '';
+            document.getElementById('monitorTruckStationAddress').value = station.address ?? '';
+            document.getElementById('monitorTruckStationPhone').value = station.phone ?? '';
         }
         pickerModal.hide();
     }
