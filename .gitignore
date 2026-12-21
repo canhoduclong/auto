@@ -32,6 +32,7 @@ readme.txt
 /tests/Feature/*
 !/tests/Feature/TransferWorkbenchTest.php
 !/tests/Feature/OrderEstimatedWeightTest.php
+!/tests/Feature/OrderEntryFeesTest.php
 *:Zone.Identifier
 
 !/tests/Feature/GitPushServiceTest.php

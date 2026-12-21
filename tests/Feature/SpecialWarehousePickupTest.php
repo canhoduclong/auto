@@ -33,6 +33,8 @@ class SpecialWarehousePickupTest extends TestCase
         $this->table('inventory_document_items', [], ['quantity', 'weight_kg', 'unit_cost'], ['inventory_document_id', 'product_variant_id']);
         $this->table('inventory_movements', ['type', 'reference_type'], ['quantity'], ['inventory_id', 'reference_id', 'user_id']);
         $this->table('orders', ['creation_token', 'creation_payload_hash', 'code', 'recipient_name', 'recipient_phone', 'recipient_address', 'delivery_time', 'delivery_date', 'delivered_at', 'note', 'status', 'delivery_status', 'payment_status', 'payment_method', 'shipper_note', 'commission_created_at', 'operational_completion_note', 'operational_completed_at'], ['total', 'subtotal_amount', 'item_discount_total', 'extra_discount_total', 'total_discount', 'order_discount', 'total_weight', 'amount_paid', 'amount_due', 'collected_amount', 'shipping_fee', 'charge_shipping_fee', 'charge_vat', 'vat_percent', 'vat_amount', 'collect_customer_shipping_fee', 'customer_shipping_fee', 'is_special_pickup', 'skip_auto_cancel', 'needs_operational_completion', 'commission_percent_snapshot', 'commission_amount_snapshot'], ['customer_id', 'user_id', 'shipper_id', 'warehouse_id', 'special_import_document_id', 'special_export_document_id', 'special_payment_id', 'accounting_sales_import_batch_id', 'operational_completed_by']);
+        $this->table('order_fees', ['fee_code', 'fee_name', 'direction', 'calculation_type'], ['rate', 'amount', 'base_amount'], ['order_id']);
+        $this->table('order_adjustments', ['status'], [], ['order_id']);
         $this->table('order_items', ['discount_type'], ['quantity', 'price', 'base_price', 'unit_discount', 'discount_total', 'unit_weight', 'is_priced_by_kg', 'total_weight', 'total', 'packed_weight', 'actual_weight', 'packed_quantity'], ['order_id', 'product_id', 'product_variant_id']);
         $this->table('order_returns', ['status'], ['refund_amount'], ['order_id', 'order_adjustment_id']);
         $this->table('order_histories', ['role', 'action', 'status_before', 'status_after', 'note'], [], ['order_id', 'user_id']);
@@ -66,13 +68,40 @@ class SpecialWarehousePickupTest extends TestCase
     private function table(string $name, array $texts = [], array $numbers = [], array $ids = []): void
     {
         Schema::create($name, function (Blueprint $t) use ($texts, $numbers, $ids) {
-            $t->id(); foreach ($texts as $field) $t->text($field)->nullable(); foreach ($numbers as $field) $t->decimal($field, 18, 3)->nullable(); foreach ($ids as $field) $t->unsignedBigInteger($field)->nullable(); $t->timestamps();
+            $t->id(); foreach ($texts as $field) $t->text($field)->nullable(); foreach ($numbers as $field) {
+                if (in_array($field, ['collect_customer_shipping_fee', 'charge_shipping_fee', 'charge_vat'], true)) {
+                    $t->boolean($field)->nullable();
+                } else {
+                    $t->decimal($field, 18, 3)->nullable();
+                }
+            }
+            foreach ($ids as $field) $t->unsignedBigInteger($field)->nullable(); $t->timestamps();
         }); $this->tables[] = $name;
     }
     private function data(): array
     {
         return ['creation_token' => '123e4567-e89b-42d3-a456-426614174000', 'customer_id' => 1, 'warehouse_id' => 1, 'stock_source' => 'existing', 'goods_received' => true, 'items' => [['variant_id' => 1, 'quantity' => 2, 'actual_weight' => 3.123, 'unit_price' => 11000]]];
     }
+    public function test_pickup_applies_entry_fees_only_once_and_excludes_shipping(): void
+    {
+        Model::withoutEvents(function () {
+            $data = $this->data() + [
+                'manual_fees' => [
+                    ['name' => 'Đóng gói', 'direction' => 'charge', 'amount' => 3000],
+                    ['name' => 'Ưu đãi', 'direction' => 'discount', 'amount' => 1000],
+                ],
+                'charge_vat' => true, 'vat_percent' => 8, 'order_discount' => 1000,
+            ];
+            $service = new SpecialWarehousePickupService;
+            $order = $service->create($data, auth()->user());
+            $goods = (float) $order->items->sum('total') - 1000;
+            self::assertEqualsWithDelta($goods + round($goods * .08, 2) + 2000, $order->total, 0.001);
+            self::assertFalse($order->collect_customer_shipping_fee);
+            self::assertSame($order->id, $service->create($data, auth()->user())->id);
+            self::assertSame(2, DB::table('order_fees')->count());
+        });
+    }
+
     public function test_pickup_exports_once_and_waits_for_accounting_without_receiving_any_money(): void
     {
         Model::withoutEvents(function () {

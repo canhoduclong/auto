@@ -25,6 +25,9 @@ class SpecialWarehousePickupController extends Controller
     public function store(Request $request, SpecialWarehousePickupService $service)
     {
         $data = $request->validate([
+            ...\App\Services\OrderFeeService::ENTRY_RULES,
+            'order_discount' => 'nullable|numeric|min:0|max:999999999999',
+            'order_discount_type' => 'nullable|in:increase,decrease',
             'creation_token' => 'required|uuid', 'customer_id' => 'required|integer|exists:customers,id',
             'warehouse_id' => 'required|integer|exists:warehouses,id',
             'account_id' => 'prohibited', 'amount_received' => 'prohibited', 'cash_received' => 'prohibited',

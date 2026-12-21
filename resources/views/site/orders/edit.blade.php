@@ -729,6 +729,26 @@
                                     <span>Giảm thêm (discount ngoài)</span>
                                     <strong id="breakdownExtraDiscount">0đ</strong>
                                 </div>
+                                @php
+                                    $shippingTotal = ($order->collect_customer_shipping_fee ? $order->customer_shipping_fee : 0)
+                                        + ($order->charge_shipping_fee ? $order->shipping_fee : 0);
+                                    $otherDiscounts = (float) $order->additionalFees->where('direction', 'discount')->sum('amount');
+                                    $foamTotal = $order->charge_foam_box_fee ? $order->foam_box_price : 0;
+                                @endphp
+                                @foreach(['Phí giao hàng' => $shippingTotal, 'Phí thùng xốp' => $foamTotal] as $label => $amount)
+                                    @if($amount > 0)
+                                        <div class="checkout-breakdown-item"><span>{{ $label }}</span><strong>+{{ number_format($amount, 0, ',', '.') }}đ</strong></div>
+                                    @endif
+                                @endforeach
+                                @if($order->charge_vat)
+                                    <div class="checkout-breakdown-item"><span>VAT</span><strong id="editVatAmount"></strong></div>
+                                @endif
+                                @foreach($order->additionalFees as $fee)
+                                    <div class="checkout-breakdown-item">
+                                        <span class="text-break">{{ $fee->fee_name }}</span>
+                                        <strong>{{ $fee->direction === 'discount' ? '−' : '+' }}{{ number_format($fee->amount, 0, ',', '.') }}đ</strong>
+                                    </div>
+                                @endforeach
                                 <div class="checkout-breakdown-item total">
                                     <strong>Tổng tiền cuối cùng</strong>
                                     <strong id="breakdownFinalTotal">0đ</strong>
@@ -1150,8 +1170,14 @@ document.addEventListener('DOMContentLoaded', function () {
             orderDiscountInput.value = String(Math.round(orderDiscount));
         }
 
-        const totalDiscount = itemDiscount + orderAdjustment;
-        const finalTotal = Math.max(subtotalAfterItemDiscount - orderAdjustment, 0);
+        const goods = Math.max(subtotalAfterItemDiscount - orderAdjustment, 0);
+        const vatPercent = @json($order->charge_vat ? (float) $order->vat_percent : 0);
+        const vat = vatPercent ? Math.round(goods * vatPercent) / 100 : @json($order->charge_vat ? (float) $order->vat_amount : 0);
+        const vatLabel = document.getElementById('editVatAmount');
+        if (vatLabel) vatLabel.textContent = '+' + formatNumber(vat) + 'đ';
+        const fees = @json($shippingTotal + $foamTotal + \App\Services\OrderFeeService::net($order->additionalFees));
+        const totalDiscount = itemDiscount + orderAdjustment + @json($otherDiscounts);
+        const finalTotal = Math.max(0, Math.round((goods + vat + fees) * 100) / 100);
         const lineCount = cartContainer.querySelectorAll('.cart-item-row').length;
 
         const formatSigned = (value) => `${value < 0 ? '+' : '-'}${formatNumber(Math.abs(value))}đ`;

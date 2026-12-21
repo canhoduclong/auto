@@ -95,12 +95,17 @@ class WarehouseOrderAdjustmentService
         $foamBox = (bool) ($order->charge_foam_box_fee ?? false) ? (float) ($order->foam_box_price ?? 0) : 0;
         $weight = (float) $order->items->sum(fn ($item) => (float) ($item->total_weight
             ?? ((float) ($item->quantity ?? 0) * (float) ($item->unit_weight ?? 0))));
-        $total = max(0, round($subtotal - $totalDiscount + $shipping + $foamBox, 2));
+        $goods = max(0, $subtotal - $totalDiscount);
+        $vat = $order->resolvedVatAmount($goods);
+        $customerShipping = $order->collect_customer_shipping_fee ? (float) $order->customer_shipping_fee : 0;
+        $total = max(0, round($goods + $shipping + $foamBox + $vat + $customerShipping
+            + OrderFeeService::net($order->additionalFees), 2));
 
         $order->update([
             'subtotal_amount' => round($subtotal, 2),
             'item_discount_total' => round($itemDiscount, 2),
             'total_discount' => round($totalDiscount, 2),
+            'vat_amount' => $vat,
             'total_weight' => round($weight, 3),
             'total' => $total,
             'amount_due' => max(0, round($total - (float) ($order->amount_paid ?? 0), 2)),

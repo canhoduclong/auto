@@ -2258,7 +2258,7 @@ class OrderController extends Controller
                 + $vatAmount
                 + $customerShippingFee;
             if ($total < 0) {
-                throw new \InvalidArgumentException('Chiết khấu vượt tổng tiền đơn hàng. Vui lòng kiểm tra lại.');
+                throw \Illuminate\Validation\ValidationException::withMessages(['manual_fees' => 'Chiết khấu vượt tổng tiền đơn hàng. Vui lòng kiểm tra lại.']);
             }
             $totalDiscount = $itemDiscountTotal + $orderLevelDiscount;
 
@@ -2306,7 +2306,6 @@ class OrderController extends Controller
                 'vat_amount' => $vatAmount,
                 'collect_customer_shipping_fee' => $collectCustomerShippingFee,
                 'customer_shipping_fee' => $customerShippingFee,
-                ... (isset($orderData['manual_fees']) ? ['amount_due' => $total] : []),
                 'total' => $total,
                 'commission_percent_snapshot' => $commissionPercentSnapshot,
                 'commission_amount_snapshot' => $commissionAmountSnapshot,
@@ -2335,7 +2334,6 @@ class OrderController extends Controller
                 $order->additionalFees()->createMany($manualRows);
                 $order->unsetRelation('additionalFees');
             }
-
 
             if ($customer && !empty($orderData['remember_delivery_time_note'])) {
                 $customer->update(['delivery_time_note' => $order->delivery_time_note]);

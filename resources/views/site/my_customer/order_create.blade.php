@@ -1245,13 +1245,19 @@ document.addEventListener('DOMContentLoaded', function () {
 document.addEventListener('DOMContentLoaded', () => {
     const form = document.getElementById('my-customer-order-create-form');
     document.getElementById('customerSpecialPickup').addEventListener('click', event => {
-        if (document.querySelector('[data-fee-row]') || Number(form.elements.order_discount.value)) {
-            event.stopImmediatePropagation();
-            alert('Hoàn tất tại kho chưa hỗ trợ phí khác và điều chỉnh tổng đơn. Dùng nút Tạo đơn để giữ các khoản này.');
+        for (const field of form.querySelectorAll('#orderFees input, #orderDiscountInput')) {
+            if (!field.reportValidity()) {
+                event.stopImmediatePropagation();
+                return;
+            }
         }
     });
     const special = window.SpecialWarehousePickup.mount(document.getElementById('customerSpecialPickup'), () => ({
         customer_id: @json($customer->id),
+        order_discount: Number(form.elements.order_discount.value),
+        order_discount_type: form.elements.order_discount_type.value,
+        manual_fees: Array.from(form.querySelectorAll('[data-fee-row]'), row =>
+            Object.fromEntries(Array.from(row.querySelectorAll('[data-field]'), field => [field.dataset.field, field.value]))),
         items: Array.from(form.querySelectorAll('.cart-item-row')).map(row => {
             const id = Number(row.dataset.variantId);
             const quantity = Number(row.querySelector('.quantity-input').value);

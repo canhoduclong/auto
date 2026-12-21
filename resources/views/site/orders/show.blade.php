@@ -811,6 +811,18 @@
                                 <span class="order-meta-label">Điều chỉnh đơn</span>
                                 <div class="order-meta-value">{{ $formatSignedMoney($orderExtraDiscount) }}</div>
                             </div>
+                            @foreach([
+                                'VAT' => $order->charge_vat ? $order->vat_amount : 0,
+                                'Phí giao hàng' => ($order->collect_customer_shipping_fee ? $order->customer_shipping_fee : 0) + ($order->charge_shipping_fee ? $order->shipping_fee : 0),
+                                'Phí thùng xốp' => $order->charge_foam_box_fee ? $order->foam_box_price : 0,
+                            ] as $label => $amount)
+                                @if($amount > 0)
+                                    <div class="order-meta-item">
+                                        <span class="order-meta-label">{{ $label }}</span>
+                                        <div class="order-meta-value">+{{ number_format($amount, 0, ',', '.') }}đ</div>
+                                    </div>
+                                @endif
+                            @endforeach
                             @foreach($orderAdditionalFees as $additionalFee)
                                 <div class="order-meta-item">
                                     <span class="order-meta-label">{{ $additionalFee->fee_name }}</span>

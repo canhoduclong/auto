@@ -202,8 +202,9 @@ class CompletedSalesJournalService
             ]));
         }
 
-        if ((bool) $order->charge_shipping_fee && (float) ($order->shipping_fee ?? 0) > 0) {
-            $shippingFee = (float) $order->shipping_fee;
+        $shippingFee = ($order->charge_shipping_fee ? (float) $order->shipping_fee : 0)
+            + ($order->collect_customer_shipping_fee ? (float) $order->customer_shipping_fee : 0);
+        if ($shippingFee > 0) {
             $rows->push((object) array_merge($base, [
                 'row_key' => 'shipping',
                 'unit' => 'Phí Ship',
@@ -218,18 +219,18 @@ class CompletedSalesJournalService
             ]));
         }
 
-        if ((float) ($order->extra_discount_total ?? 0) > 0) {
+        if ((float) ($order->extra_discount_total ?? 0) != 0) {
             $discountAmount = -1 * (float) $order->extra_discount_total;
             $rows->push((object) array_merge($base, [
                 'row_key' => 'discount',
-                'unit' => 'Chiết khấu đơn',
+                'unit' => $discountAmount < 0 ? 'Chiết khấu đơn' : 'Tăng giá tổng đơn',
                 'quantity' => 1.0,
                 'unit_weight' => 0.0,
                 'total_quantity' => 0.0,
                 'unit_price' => $discountAmount,
                 'total_amount' => $discountAmount,
                 'entry_type' => 'fee',
-                'direction' => 'discount',
+                'direction' => $discountAmount < 0 ? 'discount' : 'charge',
                 'adjustment_id' => $feeAdjustmentIds['discount'] ?? null,
             ]));
         }

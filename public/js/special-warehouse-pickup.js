@@ -42,6 +42,8 @@
                 dialog.style.cssText = 'width:min(960px,95vw);max-height:92vh;overflow:auto;border:1px solid #cbd5e1;border-radius:12px;padding:24px;';
                 const creationToken = token();
                 const variants = new Map((options.variants || []).map(variant => [Number(variant.id), variant]));
+                const fees = cart.manual_fees || [];
+                const netFees = fees.reduce((sum, fee) => sum + (fee.direction === 'discount' ? -1 : 1) * Number(fee.amount), 0);
                 dialog.innerHTML = `<form><h4>Tạo và hoàn tất tại kho</h4>
                     <p>Khách đã nhận hàng tại kho; chờ kế toán xác nhận doanh thu và cập nhật thanh toán. Shipper ghi nhận trên đơn: <strong>${escape(options.shipper?.name || 'Chưa cấu hình shipper mặc định')}</strong>.</p>
                     <p class="small text-muted">Kiểm tra số lượng, khối lượng và giá thực bán. Không thu phí vận chuyển; giá và tổng tiền bên dưới là số liệu để hoàn tất.</p>
@@ -53,6 +55,8 @@
                         const variant = variants.get(Number(item.variant_id));
                         return `<tr data-id="${item.variant_id}" data-priced-by-kg="${variant?.is_priced_by_kg ? '1' : '0'}"><td>${escape(variant?.name || item.name || '#' + item.variant_id)}</td><td><input class="form-control form-control-sm" name="quantity" type="number" min="1" max="100000" step="1" required value="${Number(item.quantity)}"></td><td><input class="form-control form-control-sm" name="actual_weight" type="number" min="0.001" step="0.001" required value="${Number(item.actual_weight).toFixed(3)}"></td><td><input class="form-control form-control-sm" name="unit_price" type="number" min="0.01" step="0.01" required value="${Number(item.unit_price).toFixed(2)}"></td><td data-receipt hidden><input class="form-control form-control-sm" name="unit_cost" type="number" min="0" step="0.01"></td><td data-line-total></td></tr>`;
                     }).join('')}</tbody></table></div>
+                    <div data-adjustment></div>
+                    ${fees.map(fee => `<div>${escape(fee.name)} · ${fee.direction === 'discount' ? '−' : '+'}${money(fee.amount)}</div>`).join('')}
                     <div class="fw-bold">Giá trị đơn chờ kế toán xác nhận <span data-total></span>${cart.charge_vat ? ` (đã gồm VAT ${Number(cart.vat_percent)}%)` : ''}</div>
                     <label class="form-label d-block">Ghi chú<textarea name="note" class="form-control" maxlength="2000">${escape(cart.note || '')}</textarea></label>
                     <label class="d-block"><input type="checkbox" name="goods_received" required> Tôi xác nhận khách đã nhận hàng tại kho</label>
@@ -71,7 +75,11 @@
                         row.querySelector('[data-line-total]').textContent = money(total);
                         subtotal += total;
                     }
-                    const total = Math.round((subtotal + (cart.charge_vat ? Math.round(subtotal * Number(cart.vat_percent || 0)) / 100 : 0)) * 100) / 100;
+                    const adjustment = Number(cart.order_discount || 0) * (cart.order_discount_type === 'increase' ? 1 : -1);
+                    const goods = Math.max(0, subtotal + adjustment);
+                    form.querySelector('[data-adjustment]').textContent = adjustment ? 'Điều chỉnh tổng đơn · ' + money(goods - subtotal) : '';
+                    const total = Math.round((goods + netFees + (cart.charge_vat ? Math.round(goods * Number(cart.vat_percent || 0)) / 100 : 0)) * 100) / 100;
+                    form.elements.namedItem('goods_received').setCustomValidity(total < 0 ? 'Chiết khấu vượt tổng tiền đơn hàng.' : '');
                     form.querySelector('[data-total]').textContent = money(total);
                 }
                 rows.forEach(row => row.addEventListener('input', recalculate));
@@ -94,6 +102,7 @@
                     const data = {
                         creation_token: creationToken, customer_id: cart.customer_id, warehouse_id: Number(field('warehouse_id')),
                         stock_source: field('stock_source'), receipt_source: field('receipt_source'),
+                        order_discount: cart.order_discount, order_discount_type: cart.order_discount_type, manual_fees: cart.manual_fees,
                         charge_vat: Boolean(cart.charge_vat), vat_percent: Number(cart.vat_percent || 0), note: field('note'), goods_received: true,
                         items: rows.map(row => ({variant_id: Number(row.dataset.id), quantity: Number(row.querySelector('[name="quantity"]').value), actual_weight: Number(row.querySelector('[name="actual_weight"]').value), unit_price: Number(row.querySelector('[name="unit_price"]').value), ...(field('stock_source') === 'new_receipt' ? {unit_cost: Number(row.querySelector('[name="unit_cost"]').value)} : {})})),
                     };
