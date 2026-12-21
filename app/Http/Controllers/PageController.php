@@ -514,6 +514,15 @@ class PageController extends Controller
             return redirect()->route('login');
         }
 
+        return view('site.my_dashboard', [
+            'settings' => $this->settings,
+            'user' => $user,
+            'customer' => $this->profileCustomer($user)
+        ]);
+    }
+
+    private function profileCustomer(User $user): Customer
+    {
         // customers.user_id is unique, so always resolve profile by user_id first.
         $customer = Customer::where('user_id', $user->id)->first();
 
@@ -547,11 +556,7 @@ class PageController extends Controller
             }
         }
 
-        return view('site.my_dashboard', [
-            'settings' => $this->settings,
-            'user' => $user,
-            'customer' => $customer
-        ]);
+        return $customer;
     }
 
     public function updateProfile(Request $request)
@@ -562,13 +567,11 @@ class PageController extends Controller
             return redirect()->route('login');
         }
 
-        $customer = $user->customer;
-
         $request->validate([
             'name' => 'required|string|max:255', 
             'email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
             'phone' => 'nullable|string|max:20',
-            'dob' => 'nullable|date',
+            'dob' => 'nullable|date_format:Y-m-d',
             'gender' => 'nullable|in:male,female,other',
             'note' => 'nullable|string',
             'avatar' => 'nullable|image|max:2048',
@@ -576,7 +579,7 @@ class PageController extends Controller
 
         $payload = $request->only(['name', 'email', 'phone', 'dob', 'gender', 'note']);
 
-        $customer?->update($payload);
+        $this->profileCustomer($user)->update($payload);
 
         $user->name = $request->input('name');
         if ($request->filled('email')) {

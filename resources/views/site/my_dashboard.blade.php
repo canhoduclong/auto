@@ -1,11 +1,12 @@
 @extends('layouts.site')
 
 @php
+    $birthDate = old('dob', $customer->dob?->toDateString());
     $profileFields = [
         old('name', $customer->name ?? $user->name),
         old('email', $customer->email ?? $user->email),
         old('phone', $customer->phone ?? ''),
-        old('dob', $customer->dob ?? ''),
+        $birthDate,
         old('gender', $customer->gender ?? ''),
         old('note', $customer->note ?? ''),
         $user->avatar,
@@ -613,7 +614,7 @@
                                 <span class="profile-detail-icon"><i class="bi bi-calendar-event"></i></span>
                                 <div>
                                     <strong>Ngày sinh</strong>
-                                    <span>{{ old('dob', $customer->dob ?? '') ? \Carbon\Carbon::parse(old('dob', $customer->dob))->format('d/m/Y') : 'Chưa cập nhật' }}</span>
+                                    <span>{{ $customer->dob?->format('d/m/Y') ?? 'Chưa cập nhật' }}</span>
                                 </div>
                             </div>
                             <div class="profile-detail-item">
@@ -682,7 +683,7 @@
 
                                     <div class="col-md-6 profile-field">
                                         <label for="dob">Ngày sinh</label>
-                                        <input type="date" class="form-control" id="dob" name="dob" value="{{ old('dob', $customer->dob ?? '') }}">
+                                        <input type="date" class="form-control" id="dob" name="dob" autocomplete="bday" value="{{ $birthDate }}">
                                         @error('dob')
                                             <span class="profile-error">{{ $message }}</span>
                                         @else
