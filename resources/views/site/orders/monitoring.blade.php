@@ -3007,7 +3007,11 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title" id="monitorTruckStationPickerTitle"><i class="bi bi-truck me-2"></i>Tìm và chọn trạm xe</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    <button type="button" class="btn btn-sm btn-primary ms-auto me-2 text-nowrap"
+                            id="monitorStationAddButton" aria-controls="monitorStationAdd" aria-expanded="false">
+                        <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Thêm trạm xe
+                    </button>
+                    <button type="button" class="btn-close ms-0" data-bs-dismiss="modal" aria-label="Đóng"></button>
                 </div>
                 <div class="modal-body">
                     <div class="input-group mb-3">
@@ -4291,13 +4295,26 @@ document.addEventListener('click', async event => {
         pickerModal.hide();
     }
 
-    addPanel.addEventListener('toggle', () => {
-        if (addPanel.open) {
-            if (!stationForm.elements.namedItem('name').value) stationForm.elements.namedItem('name').value = searchInput.value.trim();
-            stationForm.elements.namedItem('name').focus();
-        }
+    const addStationButton = document.getElementById('monitorStationAddButton');
+    function focusStationForm() {
+        const name = stationForm.elements.namedItem('name');
+        if (!name.value) name.value = searchInput.value.trim();
+        addPanel.scrollIntoView({block: 'nearest'});
+        name.focus();
+    }
+
+    addStationButton.addEventListener('click', () => {
+        if (addPanel.open) focusStationForm();
+        else addPanel.open = true;
     });
-    document.getElementById('monitorStationCancel').onclick = () => { addPanel.open = false; };
+    addPanel.addEventListener('toggle', () => {
+        addStationButton.setAttribute('aria-expanded', String(addPanel.open));
+        if (addPanel.open) focusStationForm();
+    });
+    document.getElementById('monitorStationCancel').onclick = () => {
+        addPanel.open = false;
+        addStationButton.focus();
+    };
     stationForm.addEventListener('input', () => { stationAlert.hidden = true; });
     stationForm.addEventListener('submit', async event => {
         event.preventDefault();
