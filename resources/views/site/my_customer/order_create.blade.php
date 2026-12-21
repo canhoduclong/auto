@@ -553,7 +553,7 @@
                                     <span class="checkout-kpi-value discount" id="summaryItemDiscount">0đ</span>
                                 </div>
                                 <div class="checkout-kpi">
-                                    <span class="checkout-kpi-label">CK tổng đơn</span>
+                                    <span class="checkout-kpi-label">Điều chỉnh tổng đơn (đ)</span>
                                     <div class="btn-group discount-switch mb-1" role="group" aria-label="Loai chiet khau tong don">
                                         <input class="btn-check order-discount-type-input" type="radio" name="order_discount_type" id="my-customer-order-discount-decrease" value="decrease" {{ old('order_discount_type', 'decrease') === 'decrease' ? 'checked' : '' }}>
                                         <label class="btn btn-outline-secondary" for="my-customer-order-discount-decrease">Giảm</label>
@@ -563,12 +563,13 @@
                                     <input
                                         type="number"
                                         min="0"
-                                        step="1000"
+                                        step="1"
                                         class="form-control form-control-sm"
                                         id="orderDiscountInput"
                                         name="order_discount"
                                         value="{{ old('order_discount', 0) }}">
                                 </div>
+                                @include('site.my_customer.order-fees')
                                 <div class="checkout-kpi">
                                     <span class="checkout-kpi-label">Tổng giảm</span>
                                     <span class="checkout-kpi-value discount" id="summaryDiscount">0đ</span>
@@ -598,9 +599,10 @@
                                     <strong id="breakdownItemDiscount">0đ</strong>
                                 </div>
                                 <div class="checkout-breakdown-item">
-                                    <span>Giảm thêm (discount ngoài)</span>
+                                    <span>Điều chỉnh tổng đơn</span>
                                     <strong id="breakdownExtraDiscount">0đ</strong>
                                 </div>
+                                <div id="feeBreakdown"></div>
                                 <div class="checkout-breakdown-item total">
                                     <strong>Tổng tiền cuối cùng</strong>
                                     <strong id="breakdownFinalTotal">0đ</strong>
@@ -749,6 +751,67 @@ document.addEventListener('DOMContentLoaded', function () {
         return invalid;
     }
 
+    const feePanel = document.getElementById('orderFees');
+    const feeList = document.getElementById('manualFeeList');
+    const shippingInput = form.elements.customer_shipping_fee;
+    const vatInput = form.elements.vat_percent;
+    let feeIndex = 0;
+
+    function appendFee(fee) {
+        const row = document.getElementById('manualFeeTemplate').content.firstElementChild.cloneNode(true);
+        for (const field of row.querySelectorAll('[data-field]')) {
+            const key = field.dataset.field;
+            field.name = `manual_fees[${feeIndex}][${key}]`;
+            field.value = fee?.[key] ?? '';
+        }
+        feeIndex++;
+        feeList.append(row);
+        return row;
+    }
+
+    const previousFees = @json(array_values((array) old('manual_fees', [])));
+    previousFees.forEach(appendFee);
+    feePanel.addEventListener('click', event => {
+        if (event.target.dataset.addFee) {
+            appendFee({direction: event.target.dataset.addFee}).querySelector('input').focus();
+        } else if (event.target.hasAttribute('data-remove-fee')) {
+            event.target.closest('[data-fee-row]').remove();
+        } else {
+            return;
+        }
+        updateCartTotal();
+    });
+    feePanel.addEventListener('input', updateCartTotal);
+
+    function summarizeFees(goods) {
+        const breakdown = document.getElementById('feeBreakdown');
+        breakdown.replaceChildren();
+        let charges = 0, discounts = 0;
+        function add(name, amount, discount = false) {
+            if (!amount) return;
+            if (discount) discounts += amount;
+            else charges += amount;
+            const line = document.createElement('div');
+            line.className = 'checkout-breakdown-item';
+            const label = document.createElement('span');
+            label.className = 'text-break';
+            label.textContent = name;
+            const value = document.createElement('strong');
+            value.className = discount ? 'text-danger' : 'text-nowrap';
+            value.textContent = (discount ? '−' : '+') + formatNumber(amount) + 'đ';
+            line.append(label, value);
+            breakdown.append(line);
+        }
+        add('VAT', Math.round(goods * Number(vatInput.value)) / 100);
+        add('Phí giao hàng thu khách', Number(shippingInput.value));
+        for (const row of feeList.children) {
+            const field = key => row.querySelector(`[data-field="${key}"]`).value;
+            const discount = field('direction') === 'discount';
+            add(field('name').trim() || (discount ? 'Chiết khấu' : 'Phí khác'), Number(field('amount')), discount);
+        }
+        return {charges, discounts};
+    }
+
     function updateCartTotal() {
         let subtotal = 0;
         let itemDiscount = 0;
@@ -815,8 +878,12 @@ document.addEventListener('DOMContentLoaded', function () {
             orderDiscountInput.value = String(Math.round(orderDiscount));
         }
 
-        const totalDiscount = itemDiscount + orderAdjustment;
-        const finalTotal = Math.max(subtotalAfterItemDiscount - orderAdjustment, 0);
+        const goods = Math.max(subtotalAfterItemDiscount - orderAdjustment, 0);
+        const {charges, discounts} = summarizeFees(goods);
+        const totalDiscount = itemDiscount + orderAdjustment + discounts;
+        const finalTotal = Math.round((goods + charges - discounts) * 100) / 100;
+        const invalidFees = finalTotal < 0;
+        document.getElementById('feeError').hidden = !invalidFees;
         const lineCount = cartContainer.querySelectorAll('.cart-item-row').length;
 
         const formatSigned = (value) => `${value < 0 ? '+' : '-'}${formatNumber(Math.abs(value))}đ`;
@@ -833,7 +900,7 @@ document.addEventListener('DOMContentLoaded', function () {
         breakdownFinalTotalEl.textContent = `${formatNumber(finalTotal)}đ`;
 
         if (submitButton) {
-            submitButton.disabled = hasInvalidSellingPrice;
+            submitButton.disabled = hasInvalidSellingPrice || invalidFees;
         }
 
         if (validationAlert) {
@@ -843,7 +910,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 : '';
         }
 
-        return !hasInvalidSellingPrice;
+        return !hasInvalidSellingPrice && !invalidFees;
     }
 
     function fetchVariantData(url, data) {
@@ -1177,6 +1244,12 @@ document.addEventListener('DOMContentLoaded', function () {
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     const form = document.getElementById('my-customer-order-create-form');
+    document.getElementById('customerSpecialPickup').addEventListener('click', event => {
+        if (document.querySelector('[data-fee-row]') || Number(form.elements.order_discount.value)) {
+            event.stopImmediatePropagation();
+            alert('Hoàn tất tại kho chưa hỗ trợ phí khác và điều chỉnh tổng đơn. Dùng nút Tạo đơn để giữ các khoản này.');
+        }
+    });
     const special = window.SpecialWarehousePickup.mount(document.getElementById('customerSpecialPickup'), () => ({
         customer_id: @json($customer->id),
         items: Array.from(form.querySelectorAll('.cart-item-row')).map(row => {
@@ -1188,7 +1261,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const actualWeight = (!weight.disabled && Number(weight.value)) || quantity * Number(row.querySelector('.line-weight').dataset.unitWeight);
             return {variant_id: id, quantity, unit_price: base + (row.querySelector('.discount-type-input').value === 'increase' ? discount : -discount), actual_weight: actualWeight};
         }),
-        charge_vat: false, vat_percent: 0, note: form.querySelector('[name="note"]')?.value || '',
+        charge_vat: Number(form.elements.vat_percent.value) > 0, vat_percent: Number(form.elements.vat_percent.value), note: form.querySelector('[name="note"]')?.value || '',
     }));
     new MutationObserver(() => special.refresh()).observe(form.querySelector('#cart-items-container') || form.querySelector('.cart-item-row')?.parentElement || form, {childList: true, subtree: true});
     form.addEventListener('input', () => special.refresh());

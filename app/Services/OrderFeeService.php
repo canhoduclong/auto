@@ -11,6 +11,42 @@ class OrderFeeService
 {
     private const SYSTEM_CODES = ['vat', 'shipping', 'discount', 'foam_box'];
 
+    public const ENTRY_RULES = [
+        'manual_fees' => 'sometimes|array',
+        'manual_fees.*' => 'required|array:name,direction,amount',
+        'manual_fees.*.name' => 'required|string|max:150',
+        'manual_fees.*.direction' => 'required|in:charge,discount',
+        'manual_fees.*.amount' => 'required|integer|min:1|max:999999999999',
+    ];
+
+    public function manualRows(array $fees, float $base): array
+    {
+        $rows = [];
+        foreach (array_values($fees) as $index => $fee) {
+            $rows[] = [
+                'fee_code' => 'sale_manual_'.$index,
+                'fee_name' => trim($fee['name']),
+                'direction' => $fee['direction'],
+                'calculation_type' => 'fixed',
+                'base_amount' => round($base, 2),
+                'rate' => (int) $fee['amount'],
+                'amount' => (int) $fee['amount'],
+            ];
+        }
+
+        return $rows;
+    }
+
+    public static function net(iterable $fees): float
+    {
+        $net = 0;
+        foreach ($fees as $fee) {
+            $net += ($fee['direction'] === OrderFeeType::DIRECTION_DISCOUNT ? -1 : 1) * (float) $fee['amount'];
+        }
+
+        return round($net, 2);
+    }
+
     public function availableTypesForOrder(Order $order): Collection
     {
         if (! $order->relationLoaded('additionalFees')) {
@@ -176,9 +212,7 @@ class OrderFeeService
 
     public function customNetAmount(Order $order): float
     {
-        return (float) $order->additionalFees()
-            ->get()
-            ->sum(fn (OrderFee $fee): float => $fee->direction === OrderFeeType::DIRECTION_DISCOUNT ? -1 * (float) $fee->amount : (float) $fee->amount);
+        return self::net($order->additionalFees()->get());
     }
 
     private function customCurrentState(Order $order, OrderFeeType $type): array

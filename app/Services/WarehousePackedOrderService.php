@@ -40,6 +40,7 @@ class WarehousePackedOrderService
         $shipping = $order->charge_shipping_fee ? max(0, (float) $order->shipping_fee) : 0;
         $customerShipping = $order->collect_customer_shipping_fee ? max(0, (float) $order->customer_shipping_fee) : 0;
         $foamBox = $order->charge_foam_box_fee ? max(0, (float) $order->foam_box_price) : 0;
+        $otherFees = OrderFeeService::net($order->additionalFees);
         $measuredItems = $order->items->filter(fn ($item) => $item->$weightAttribute !== null
             && (!$useActualWeight || !$item->usesPieceUnit()));
 
@@ -53,7 +54,7 @@ class WarehousePackedOrderService
             'shipping_fee' => $shipping + $customerShipping,
             'foam_box_fee' => $foamBox,
             'packed_weight' => $measuredItems->isEmpty() ? null : round($measuredItems->sum($weightAttribute), 3),
-            'total' => round(max(0, $subtotal - $adjustment) + $vat + $shipping + $customerShipping + $foamBox, 2),
+            'total' => round(max(0, $subtotal - $adjustment + $vat + $shipping + $customerShipping + $foamBox + $otherFees), 2),
         ];
     }
 

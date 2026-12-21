@@ -396,7 +396,10 @@ class OrderController extends Controller
 
     public function storeANewOrder(Request $request, ApprovalService $approvalService)
     {
-        $request->validate([
+        $validated = $request->validate([
+            ...\App\Services\OrderFeeService::ENTRY_RULES,
+            'vat_percent' => 'nullable|numeric|decimal:0,2|min:0|max:100',
+            'customer_shipping_fee' => 'nullable|integer|min:0|max:999999999999',
             'items' => 'required|array|min:1',
             'items.*.variant_id' => 'required|exists:product_variants,id',
             'items.*.quantity' => 'required|integer|min:1',
@@ -479,6 +482,15 @@ class OrderController extends Controller
                     'payment_status' => PaymentStatus::Unpaid->value,
                     'delivery_status' => DeliveryStatus::NotShipped->value,
                     'allow_backorder' => $request->boolean('allow_backorder'),
+                    'manual_fees' => $validated['manual_fees'] ?? [],
+                    'charge_vat' => ($validated['vat_percent'] ?? 0) > 0,
+                    'vat_percent' => $validated['vat_percent'] ?? 0,
+                    // An explicit customer charge replaces the legacy default, even at zero.
+                    ...($request->has('customer_shipping_fee') ? [
+                        'charge_shipping_fee' => false,
+                        'collect_customer_shipping_fee' => ($validated['customer_shipping_fee'] ?? 0) > 0,
+                        'customer_shipping_fee' => $validated['customer_shipping_fee'] ?? 0,
+                    ] : []),
                     'order_discount' => max(0, (float) $request->input('order_discount', 0)),
                     'order_discount_type' => $this->normalizeDiscountType($request->input('order_discount_type')),
                     'warehouse_product_permissions' => $request->input('warehouse_product_permissions'),
@@ -2239,10 +2251,15 @@ class OrderController extends Controller
                 ? round(max(0, (float) ($orderData['customer_shipping_fee'] ?? 0)), 2)
                 : 0.0;
 
+            $manualRows = app(\App\Services\OrderFeeService::class)->manualRows($orderData['manual_fees'] ?? [], $productTotal);
             $total = $productTotal
+                + \App\Services\OrderFeeService::net($manualRows)
                 + ($chargeShippingFee ? $shippingFee : 0)
                 + $vatAmount
                 + $customerShippingFee;
+            if ($total < 0) {
+                throw new \InvalidArgumentException('Chiết khấu vượt tổng tiền đơn hàng. Vui lòng kiểm tra lại.');
+            }
             $totalDiscount = $itemDiscountTotal + $orderLevelDiscount;
 
             $commissionPercentSnapshot = $customer
@@ -2289,6 +2306,7 @@ class OrderController extends Controller
                 'vat_amount' => $vatAmount,
                 'collect_customer_shipping_fee' => $collectCustomerShippingFee,
                 'customer_shipping_fee' => $customerShippingFee,
+                ... (isset($orderData['manual_fees']) ? ['amount_due' => $total] : []),
                 'total' => $total,
                 'commission_percent_snapshot' => $commissionPercentSnapshot,
                 'commission_amount_snapshot' => $commissionAmountSnapshot,
@@ -2313,6 +2331,11 @@ class OrderController extends Controller
             $order = new Order();
             $order->forceFill($orderInsert);
             $order->save();
+            if ($manualRows) {
+                $order->additionalFees()->createMany($manualRows);
+                $order->unsetRelation('additionalFees');
+            }
+
 
             if ($customer && !empty($orderData['remember_delivery_time_note'])) {
                 $customer->update(['delivery_time_note' => $order->delivery_time_note]);
@@ -2626,7 +2649,8 @@ class OrderController extends Controller
             'total_discount' => $itemDiscountTotal + $orderLevelDiscount,
             'total_weight' => round($totalWeight, 3),
             'vat_amount' => $vatAmount,
-            'total' => $productTotal + $vatAmount + $customerShippingFee + $assignedShippingFee,
+            'total' => max(0, $productTotal + $vatAmount + $customerShippingFee + $assignedShippingFee
+                + \App\Services\OrderFeeService::net($order->additionalFees)),
         ]));
     }
 
