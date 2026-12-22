@@ -163,5 +163,10 @@
         </div>
     </section>
     {{ $rows->links('pagination::bootstrap-5') }}
+    @if($summary['count'])
+        @include('customer-debt.collection-summary')
+    @elseif($rows->total())
+        <p class="alert alert-success mt-3">Các đề nghị thanh toán theo bộ lọc đã hết số tiền cần thu.</p>
+    @endif
 </div>
 @endsection

@@ -723,7 +723,9 @@ class CustomerDebtMonitorController extends Controller
         });
         $batchFilters = array_intersect_key($filters, array_flip(['cycle_close', 'close_batch']));
 
-        return view('customer-debt.payment-requests', compact('rows', 'from', 'to', 'search', 'todayDate', 'quickDates', 'batchFilters'));
+        $summary = $vouchers->collectionSummary($matches);
+
+        return view('customer-debt.payment-requests', compact('summary', 'rows', 'from', 'to', 'search', 'todayDate', 'quickDates', 'batchFilters'));
     }
 
     public function closePeriodicVouchers(Request $request, CustomerDebtSheetService $sheets, CustomerDebtVouchers $vouchers, CustomerDebtPolicyService $policies)

@@ -217,6 +217,26 @@ class CustomerDebtVouchers
             });
     }
 
+    public function collectionSummary(Collection $requests): array
+    {
+        $open = $requests->filter(fn ($row) => $row['remaining'] > 0);
+        $customers = $open->groupBy(fn ($row) => isset($row['customer_query']['system_customer'])
+            ? 'system:'.$row['customer_query']['system_customer']
+            : 'sheet:'.$row['customer_query']['customer'])
+            ->map(fn ($group) => [
+                'name' => $group->first()['customer_name'],
+                'amount' => $group->sum('remaining'),
+            ])->values();
+
+        return [
+            'customers' => $customers,
+            'total' => $customers->sum('amount'),
+            'count' => $open->count(),
+            'firstDate' => $open->min('issued_date'),
+            'lastDate' => $open->max('issued_date'),
+        ];
+    }
+
     public function newPaymentRequestCount(string $timezone): int
     {
         $today = today($timezone);

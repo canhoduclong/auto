@@ -1198,6 +1198,26 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertCount(0, $alerts());
     }
 
+    public function test_collection_summary_uses_unpaid_balances_across_pages_and_distinct_customer_keys(): void
+    {
+        $requests = collect(range(1, 26))->map(fn ($i) => [
+            'customer_query' => ['system_customer' => 1], 'customer_name' => 'Bình Minh',
+            'issued_date' => '2026-12-21', 'total' => 5000, 'remaining' => 1000,
+        ]);
+        $requests->push(['customer_query' => ['customer' => '1'], 'customer_name' => 'Bình Minh',
+            'issued_date' => '2026-12-22', 'remaining' => 700]);
+        $requests->push(['customer_query' => ['system_customer' => 3], 'customer_name' => 'Đã thu',
+            'issued_date' => '2026-12-20', 'remaining' => 0]);
+        $summary = app(CustomerDebtVouchers::class)->collectionSummary($requests);
+        self::assertSame(27, $summary['count']);
+        self::assertSame([26000, 700], $summary['customers']->pluck('amount')->all());
+        self::assertSame(26700, $summary['total']);
+        $html = view('customer-debt.collection-summary', ['summary' => $summary, 'from' => null, 'to' => null])->render();
+        self::assertStringContainsString('26.700 đ', $html);
+        self::assertStringContainsString('Từ 21/12/2026 đến 22/12/2026', $html);
+        self::assertStringNotContainsString('Đã thu', $html);
+    }
+
     public function test_warehouse_can_list_and_filter_payment_requests_from_the_voucher_register(): void
     {
         $migration = require database_path('migrations/2026_12_14_120000_add_document_customer_kind_to_customers.php');
@@ -1240,6 +1260,9 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(['DN-04', 'DN-03', 'DN-01'], $list(['q' => 'cong ty binh minh'])->pluck('number')->all());
         self::assertSame(1, $vouchers->newPaymentRequestCount(config('app.display_timezone') ?: config('app.timezone')));
         $todayView = $controller->paymentRequests($this->request(['period' => 'today'], 'warehouse'), $sheets, $vouchers)->getData();
+        self::assertSame(1000, $todayView['summary']['total']);
+        $adminView = $controller->paymentRequests($this->request(['period' => 'today'], 'admin'), $sheets, $vouchers)->getData();
+        self::assertEquals($todayView['summary'], $adminView['summary']);
         self::assertSame(['DN-04'], $todayView['rows']->pluck('number')->all());
         self::assertSame([1, 1, 0, 0, 1, 0, 0], $todayView['quickDates']->pluck('count')->all());
 
