@@ -24,7 +24,7 @@ class ShipperHoldingExceptionTest extends TestCase
             'order_items'=>'order_id,product_variant_id,quantity,price,packed_weight,actual_weight,unit_weight',
             'warehouse_transfers'=>'order_id,source_warehouse_id,target_warehouse_id,shipper_id,status,note,export_document_id,import_document_id,packed_total_weight,delivered_by,delivered_at,received_by,received_at,received_weights,received_total_weight,weight_loss,shipper_delivery_note',
             'inventories'=>'warehouse_id,product_variant_id,quantity,reserved_quantity',
-            'inventory_reservations'=>'order_item_id,inventory_id,quantity,reserved_at',
+            'inventory_reservations'=>'order_item_id,inventory_id,quantity,reserved_at,packed_at,packed_weight_kg,received_transfer_id',
             'inventory_documents'=>'type,warehouse_id,document_date,user_id,shipping_fee,notes,document_number',
             'inventory_document_items'=>'inventory_document_id,product_variant_id,quantity,unit_cost',
             'inventory_movements'=>'inventory_id,quantity,type,reference_type,reference_id,user_id',

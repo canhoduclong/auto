@@ -138,6 +138,27 @@ class PackedTransferInventoryTest extends TestCase
         $t = new WarehouseTransfer(['source_warehouse_id'=>1,'target_warehouse_id'=>2,'export_document_id'=>$exportId]); $t->id=9;
         DB::transaction(fn()=>(new PackedInventoryService)->receiveTransfer($o,$t));
     }
+    public function test_mobile_pickup_payload_keeps_transfer_and_packing_blocked(): void
+    {
+        $order = $this->order();
+        $order->shipper_id = 7;
+        $order->pickup_schedule_action = 'schedule_confirmed';
+        $controller = new \App\Http\Controllers\Api\Mobile\ShipperApiController;
+        $attach = new \ReflectionMethod($controller, 'attachPickupStatus');
+        foreach ([
+            ['approved', false, false],
+            ['packing', false, false],
+            ['packed', true, false],
+            ['packed_waiting_pickup', false, true],
+        ] as [$status, $transfer, $allowed]) {
+            $order->status = $status;
+            $order->pickup_transfer_pending = $transfer;
+            $attach->invoke($controller, collect([$order]));
+            self::assertSame($allowed, $order->can_accept_pickup);
+            self::assertSame($transfer, $order->pickup_in_transfer);
+        }
+    }
+
     public function test_pickup_reason_distinguishes_packing_overdue_and_revoked_schedules(): void
     {
         $pickup = new \App\Services\ShipperPickupStatus;

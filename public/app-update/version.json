@@ -1,10 +1,10 @@
 {
-  "version": "1.1.38",
-  "version_code": 81,
-  "apk_url": "https://hoanglongtnt.com/app-update/app-release-1.1.38.apk",
+  "version": "1.1.39",
+  "version_code": 82,
+  "apk_url": "https://hoanglongtnt.com/app-update/app-release-1.1.39.apk",
   "ios_url": "",
   "force_update": false,
-  "message": "Bản 1.1.38: Thu gọn thẻ đơn chờ shipper nhận. Bấm Chi tiết để xem sản phẩm, phí và tiền COD.",
+  "message": "Bản 1.1.39 hiển thị trạng thái đóng hàng và điều chuyển. Chỉ cho nhận đơn khi sẵn sàng, chặn thao tác trùng và giảm số lần tải lại danh sách.",
   "requires_reinstall": false,
-  "sha256": "37045e95ea8c2802e0b9ed2fdc35d4995580dfc3d595e3222f7825f888627e54"
+  "sha256": "7e8d8370ffd87d595e75e4552f36782e2a7306cfceda8d605e1cefba7143e07d"
 }

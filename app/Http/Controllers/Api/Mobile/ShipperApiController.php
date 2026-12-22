@@ -34,17 +34,8 @@ class ShipperApiController extends BaseApiController
 
         $stats = [
             'today_total' => Order::query()->where('shipper_id', $userId)->whereDate('updated_at', $today)->count(),
-            'available' => Order::query()->where(function ($query) {
-                $query->where('status', Order::STATUS_READY_TO_SHIP)
-                    ->orWhere(function ($returnQuery) {
-                        $returnQuery->where('status', Order::STATUS_APPROVED)->where('is_return_order', true);
-                    });
-            })
-                ->where('shipper_id', $userId)
-                ->whereNotIn('status', ['cancelled', 'canceled'])
-                ->where(function ($query) {
-                    $this->constrainConfirmedDeliverySchedule($query);
-                })
+            'available' => Order::query()
+                ->tap(fn ($query) => app(ShipperDashboardController::class)->constrainAvailableReadyOrder($query, $userId))
                 ->count(),
             'delivering' => Order::query()->where('shipper_id', $userId)->where('status', Order::STATUS_DELIVERING)->count(),
             'delivered_today' => Order::query()->where('shipper_id', $userId)->where('status', 'delivered')->whereDate('delivered_at', $today)->count(),
@@ -332,7 +323,9 @@ class ShipperApiController extends BaseApiController
             return $this->fail((string) ($payload['message'] ?? 'Khong the nhan don.'), $response->getStatusCode());
         }
 
-        return $this->ok($payload['order'] ?? null, (string) ($payload['message'] ?? 'Nhan don thanh cong'));
+        return $this->ok(($payload['order'] ?? []) + [
+            'updated_order' => $this->updatedOrder($order),
+        ], (string) ($payload['message'] ?? 'Nhan don thanh cong'));
     }
 
     public function warehouseTransfers(Request $request): JsonResponse
@@ -579,6 +572,14 @@ class ShipperApiController extends BaseApiController
         return $this->ok(['orders_count' => $count], 'Da gui lich trinh giao hang');
     }
 
+    private function updatedOrder(Order $order): Order
+    {
+        return $order->fresh([
+            'customer:id,name,phone,address', 'items.product:id,name,unit',
+            'items.variant:id,name,sku,size,product_id', 'warehouse:id,name',
+        ])->setAttribute('can_accept_pickup', false);
+    }
+
     public function myOrders(Request $request): JsonResponse
     {
         $this->ensureShipperRole($request);
@@ -590,7 +591,7 @@ class ShipperApiController extends BaseApiController
             ->where('shipper_id', $userId)
             ->whereIn('status', [...ShipperPickupStatus::WAITING_STATUSES, Order::STATUS_DELIVERING, 'delivered', Order::STATUS_RETURNING, 'completed'])
             ->latest('updated_at')
-            ->paginate(20);
+            ->paginate(max(1, min(100, $request->integer('per_page', 20))));
 
         $this->attachPickupStatus($orders->getCollection());
         $this->attachPickupWarehouse($orders->getCollection()->filter(fn (Order $order) => $order->can_accept_pickup));
@@ -626,6 +627,9 @@ class ShipperApiController extends BaseApiController
     {
         $pickup = app(ShipperPickupStatus::class);
         $orders->each(function (Order $order) use ($pickup) {
+            $order->setAttribute('pickup_exception', $order->is_return_order
+                || ($order->accounting_sales_import_batch_id && $order->needs_operational_completion && $order->pickup_transfer_received));
+            $order->setAttribute('pickup_in_transfer', (bool) $order->pickup_transfer_pending);
             $order->setAttribute('pickup_issue', $pickup->issue($order));
             $order->setAttribute('can_accept_pickup', $pickup->canAccept($order));
             $order->makeHidden(['pickup_schedule_action', 'pickup_latest_failure', 'pickup_transfer_pending', 'pickup_transfer_received', 'pickup_delivery_completed']);
@@ -642,7 +646,7 @@ class ShipperApiController extends BaseApiController
             ->where('shipper_id', $userId)
             ->whereIn('status', ['delivered', 'completed', Order::STATUS_RETURNING, Order::STATUS_RETURNED_COMPLETED])
             ->latest('updated_at')
-            ->paginate(20);
+            ->paginate(max(1, min(100, $request->integer('per_page', 20))));
 
         return $this->paginated($orders);
     }
@@ -872,6 +876,7 @@ class ShipperApiController extends BaseApiController
             return $this->ok([
                 'order_id' => (int) $order->id,
                 'status' => Order::STATUS_COMPLETED,
+                'updated_order' => $this->updatedOrder($order),
                 'shipping_expense_claim_id' => $claim?->id,
                 'shipping_expense_status' => $claim ? 'running' : null,
             ], $claim ? 'Đã hoàn thành đơn và gửi chi phí ship cho điều phối xác nhận.' : 'Hoàn tất giao hàng thành công.');
@@ -1324,26 +1329,6 @@ class ShipperApiController extends BaseApiController
                 'delivery_date' => $order['delivery_date'] ?? null,
                 'delivery_time' => $order['delivery_time'] ?? null,
             ])->sortBy('order_id')->values()->all();
-    }
-
-    private function constrainConfirmedDeliverySchedule($query): void
-    {
-        $query->whereExists(function ($historyQuery) {
-            $historyQuery->selectRaw('1')
-                ->from('order_histories as latest_schedule_history')
-                ->whereColumn('latest_schedule_history.order_id', 'orders.id')
-                ->where('latest_schedule_history.action', 'schedule_confirmed')
-                ->whereRaw(
-                    'latest_schedule_history.id = (
-                        select oh2.id
-                        from order_histories as oh2
-                        where oh2.order_id = orders.id
-                          and oh2.action in ("schedule_created", "schedule_confirmed", "schedule_rejected")
-                        order by oh2.created_at desc, oh2.id desc
-                        limit 1
-                    )'
-                );
-        });
     }
 
     private function constrainNoActiveWarehouseTransfer($query): void
