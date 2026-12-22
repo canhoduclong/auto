@@ -1077,7 +1077,10 @@ class PageController extends Controller
                 'approvals.step',
                 'approvals.approver:id,name,short_name',
                 'histories' => function ($query): void {
-                    $query->whereIn('action', Order::PACKING_ACTIONS)->oldest('id');
+                    $query->with('user:id,name,short_name')->whereIn('action', [
+                        ...Order::PACKING_ACTIONS, 'warehouse_transfer_requested',
+                        'shipper_pickup_warehouse_transfer', 'shipper_deliver_warehouse_transfer',
+                    ])->oldest('id');
                 },
                 'warehouseTransfers' => function ($query): void {
                     $query->with([
@@ -1287,31 +1290,23 @@ class PageController extends Controller
         );
 
         $canApproveByOrder = [];
+        $approvalService = app(ApprovalService::class);
         foreach ($orders as $order) {
-            $currentStep = $order->approvals
-                ->where('status', 'pending')
-                ->filter(fn ($approval) => $approval->step)
-                ->sortBy(fn ($approval) => $approval->step->step_order ?? PHP_INT_MAX)
-                ->first();
-
-            if ($currentStep?->step?->role_slug === 'assigned_user') {
-                $canApproveByOrder[$order->id] = app(ApprovalService::class)->canApproveCurrentStep($order, $user);
+            $canApproveByOrder[$order->id] = false;
+            if (!$order->awaitsOrderApproval()) {
                 continue;
             }
-
             $isInApprovalScope = $canApproveAllOrders || (
                 $canApproveManagedSales
                 && (int) ($user->team_id ?? 0) > 0
-                && (int) ($order->user?->team_id ?? 0) === (int) ($user->team_id ?? 0)
+                && (int) ($order->user?->team_id ?? 0) === (int) $user->team_id
                 && $order->user?->roles?->contains(fn ($role) => strtolower((string) $role->name) === 'sale')
             );
-
-            $canApproveByOrder[$order->id] = $order->status !== Order::STATUS_CANCELLED
-                && $order->accountingReconciliation?->status !== \App\Models\AccountingReconciliation::STATUS_CONFIRMED
-                && $isInApprovalScope
-                && $currentStep?->step
-                ? $roleNames->contains(strtolower((string) $currentStep->step->role_slug))
-                : false;
+            $assigned = $order->approvals->contains(fn ($approval) => $approval->status === 'pending'
+                && $approval->step?->role_slug === 'assigned_user'
+                && (int) $approval->step->assigned_user_id === (int) $user->id);
+            $canApproveByOrder[$order->id] = ($isInApprovalScope || $assigned)
+                && $approvalService->canApproveCurrentStep($order, $user);
         }
 
         $activeMonitoringRole = strtolower(trim((string) (session('active_role') ?: $user->defaultRole?->name)));
@@ -2630,20 +2625,11 @@ class PageController extends Controller
         $canApproveByOrder = [];
 
         foreach ($orders as $order) {
-            $currentStep = $order->approvals
-                ->where('status', 'pending')
-                ->sortBy(fn ($approval) => $approval->step->step_order ?? PHP_INT_MAX)
-                ->first();
+            $currentStep = app(ApprovalService::class)->getCurrentPendingStep($order, $user);
 
             $currentStepByOrder[$order->id] = $currentStep;
 
-            $canApprove = false;
-            if ($currentStep?->step) {
-                $requiredRole = strtolower((string) $currentStep->step->role_slug);
-                $canApprove = $requiredRole === 'assigned_user'
-                    ? app(ApprovalService::class)->canApproveCurrentStep($order, $user)
-                    : $roleNames->contains($requiredRole);
-            }
+            $canApprove = $currentStep && app(ApprovalService::class)->canApproveCurrentStep($order, $user);
 
             $canApproveByOrder[$order->id] = $canApprove;
         }
@@ -2977,20 +2963,11 @@ class PageController extends Controller
         $canApproveByOrder = [];
 
         foreach ($orders as $order) {
-            $currentStep = $order->approvals
-                ->where('status', 'pending')
-                ->sortBy(fn ($approval) => $approval->step->step_order ?? PHP_INT_MAX)
-                ->first();
+            $currentStep = app(ApprovalService::class)->getCurrentPendingStep($order, $user);
 
             $currentStepByOrder[$order->id] = $currentStep;
 
-            $canApprove = false;
-            if ($currentStep?->step) {
-                $requiredRole = strtolower((string) $currentStep->step->role_slug);
-                $canApprove = $requiredRole === 'assigned_user'
-                    ? app(ApprovalService::class)->canApproveCurrentStep($order, $user)
-                    : $roleNames->contains($requiredRole);
-            }
+            $canApprove = $currentStep && app(ApprovalService::class)->canApproveCurrentStep($order, $user);
 
             $canApproveByOrder[$order->id] = $canApprove;
         }
@@ -3429,13 +3406,8 @@ class PageController extends Controller
 
     private function applyMonitoringApprovalScope(Builder $query, $roleNames): Builder
     {
-        $query->whereIn('status', [
-            OrderStatus::Pending->value,
-            Order::STATUS_PENDING_LEADER_APPROVAL,
-            Order::STATUS_PENDING_MANAGER_APPROVAL,
-        ])
-            ->whereDoesntHave('accountingReconciliation', fn (Builder $reconciliation) => $reconciliation
-                ->where('status', \App\Models\AccountingReconciliation::STATUS_CONFIRMED));
+        $query->whereDoesntHave('accountingReconciliation', fn (Builder $reconciliation) => $reconciliation
+            ->where('status', \App\Models\AccountingReconciliation::STATUS_CONFIRMED));
 
         return $this->applyCurrentApprovalStepScope($query, $roleNames);
     }
@@ -3729,18 +3701,9 @@ public function apiTruckRoutes(Request $request)
             ->map(fn ($role) => strtolower((string) $role))
             ->values();
 
-        $currentStep = $order->approvals
-            ->where('status', 'pending')
-            ->sortBy(fn ($approval) => $approval->step->step_order ?? PHP_INT_MAX)
-            ->first();
+        $currentStep = app(ApprovalService::class)->getCurrentPendingStep($order, $user);
 
-        $canApprove = false;
-        if ($currentStep?->step) {
-            $requiredRole = strtolower((string) $currentStep->step->role_slug);
-            $canApprove = $requiredRole === 'assigned_user'
-                    ? app(ApprovalService::class)->canApproveCurrentStep($order, $user)
-                    : $roleNames->contains($requiredRole);
-        }
+        $canApprove = $currentStep && app(ApprovalService::class)->canApproveCurrentStep($order, $user);
 
         $customer = $order->customer;
         $customerDebt = null;
@@ -5753,7 +5716,10 @@ public function apiTruckRoutes(Request $request)
                 ]);
             }
 
-            // Sau khi sửa đơn, reset lại luồng duyệt tương tự tạo mới.
+            // Editing logistics must not restart approvals after dispatch or warehouse acceptance.
+            if ($order->hasEnteredFulfilment()) {
+                return;
+            }
             $order->approvals()->delete();
             app(ApprovalService::class)->initOrderApproval(
                 $order->fresh(),
@@ -5798,6 +5764,7 @@ public function apiTruckRoutes(Request $request)
         DB::transaction(function () use ($order, $isReturnOrder) {
             $order = Order::query()->lockForUpdate()->findOrFail($order->id);
             abort_unless($order->user_id === auth()->id() && $order->canBeDirectlyEditedByOwner(auth()->user()->isAdmin()), 403, Order::SALE_LOCK_MESSAGE);
+            abort_if($order->hasEnteredFulfilment(), 422, 'Đơn đã được kho tiếp nhận, không thể gửi duyệt lại.');
             $this->refreshCopiedOrderPrices($order);
 
             // Xoá label "Đơn copy mới"

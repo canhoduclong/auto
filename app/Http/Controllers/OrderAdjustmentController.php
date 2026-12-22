@@ -661,16 +661,7 @@ class OrderAdjustmentController extends Controller
             $items = collect($data['items'] ?? [])->keyBy('id');
             $orderAdjustment->loadMissing(['items', 'orderReturn.returnItems', 'order']);
 
-            $orderStatus = (string) $orderAdjustment->order?->status;
-            if (in_array($orderStatus, [
-                Order::STATUS_PACKING,
-                Order::STATUS_PACKED,
-                Order::STATUS_READY_TO_SHIP,
-                'picking',
-            ], true)) {
-                $orderAdjustment->order->update(['status' => Order::STATUS_PACKING]);
-            }
-
+            // Confirming an adjustment is not an authorization to reopen a sealed order.
             foreach ($orderAdjustment->items as $item) {
                 $posted = $items->get($item->id, []);
                 $expectedDecrease = max((int) $item->original_quantity - (int) $item->adjusted_quantity, 0);

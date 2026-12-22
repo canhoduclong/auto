@@ -302,6 +302,7 @@ class ApprovalService
                 ApprovalOrder::updateOrCreate(
                     [
                         'order_id' => $order->id,
+                        'order_adjustment_id' => null,
                         'approval_step_id' => $step->id,
                     ],
                     [
@@ -324,6 +325,7 @@ class ApprovalService
     {
         $steps = ApprovalOrder::query()
             ->where('approval_orders.order_id', $order->id)
+            ->whereNull('approval_orders.order_adjustment_id')
             ->where('approval_orders.status', 'pending')
             ->join('approval_steps as aps', 'aps.id', '=', 'approval_orders.approval_step_id')
             ->whereIn(DB::raw('LOWER(aps.role_slug)'), [...$this->approverRoleSlugs(), 'assigned_user'])
@@ -339,6 +341,10 @@ class ApprovalService
 
     public function getCurrentPendingStep(Order $order, ?User $actor = null): ?ApprovalOrder
     {
+        if (!$order->awaitsOrderApproval()) {
+            return null;
+        }
+
         return $this->activeOrderSteps($order)->first(fn ($approval) => ! $actor
             || $approval->step->role_slug !== 'assigned_user'
             || (int) $approval->step->assigned_user_id === (int) $actor->id);
@@ -346,11 +352,7 @@ class ApprovalService
 
     public function canApproveCurrentStep(Order $order, User $user): bool
     {
-        if (! in_array((string) $order->status, [
-            OrderStatus::Pending->value,
-            Order::STATUS_PENDING_LEADER_APPROVAL,
-            Order::STATUS_PENDING_MANAGER_APPROVAL,
-        ], true)) {
+        if (!$order->awaitsOrderApproval()) {
             return false;
         }
 

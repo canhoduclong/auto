@@ -33,9 +33,10 @@ class AssignedOrderTest extends TestCase
         foreach ([
             'approval_flows' => 'code varchar(100), name varchar(100), applies_to json, is_active boolean',
             'approval_steps' => 'approval_flow_id int, step_order int, role_slug varchar(100), assigned_user_id int, approval_level int, any_approver boolean default 0, parallel boolean default 0, can_skip boolean default 0, retired_at datetime, unique(approval_flow_id, step_order)',
-            'approval_orders' => 'order_id int, approval_step_id int, status varchar(40), approved_by int, approved_at datetime, note text',
+            'approval_orders' => 'order_id int, order_adjustment_id int null, approval_step_id int, status varchar(40), approved_by int, approved_at datetime, note text',
             'users' => 'name varchar(100)', 'roles' => 'name varchar(100)', 'role_user' => 'user_id int, role_id int',
-            'orders' => 'user_id int, status varchar(80), is_return_order boolean default 0',
+            'orders' => 'user_id int, delivery_status varchar(40), delivered_at datetime, status varchar(80), is_return_order boolean default 0',
+            'order_histories' => 'order_id int, action varchar(80)',
             'order_items' => 'order_id int, product_variant_id int, price int, quantity int',
             'order_auto_approval_rules' => 'user_id int, order_type varchar(50), enabled boolean, require_min_price boolean',
             'accounting_reconciliations' => 'order_id int, status varchar(50)',
@@ -170,6 +171,31 @@ class AssignedOrderTest extends TestCase
             self::assertSame('approved', $order->status);
             $this->expectException(\Illuminate\Validation\ValidationException::class);
             $this->configure('sequential', [1, 1]);
+        });
+    }
+
+    public function test_adjustment_and_delivery_cannot_put_an_order_back_in_the_approval_queue(): void
+    {
+        Model::withoutEvents(function () {
+            $this->configure('sequential', [2]);
+            $order = $this->submit();
+            $service = app(ApprovalService::class);
+            $actor = User::findOrFail(2);
+            self::assertTrue($service->canApproveCurrentStep($order, $actor));
+            foreach (['status' => 'delivering', 'delivery_status' => 'shipping', 'delivered_at' => now()] as $field => $value) {
+                $order->forceFill([$field => $value])->save();
+                self::assertFalse($service->canApproveCurrentStep($order, $actor));
+                self::assertSame(0, $this->inbox(2));
+                $order->forceFill([$field => $field === 'status' ? 'pending' : null])->save();
+            }
+            DB::table('order_histories')->insert(['order_id' => $order->id, 'action' => 'warehouse_transfer_received']);
+            self::assertFalse($service->canApproveCurrentStep($order, $actor));
+            self::assertSame(0, $this->inbox(2));
+            DB::table('order_histories')->where('order_id', $order->id)->delete();
+            DB::table('approval_orders')->where('order_id', $order->id)->update(['order_adjustment_id' => 5]);
+            self::assertSame(0, $order->approvals()->count());
+            self::assertFalse($service->canApproveCurrentStep($order, $actor));
+            self::assertSame(0, $this->inbox(2));
         });
     }
 

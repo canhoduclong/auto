@@ -1390,6 +1390,14 @@ class OrderController extends Controller
         ];
 
         $this->withLockedOrderForEdit($order, function (Order $order) use ($updates, $statusBefore) {
+            abort_if($order->status !== $statusBefore, 409, 'Trạng thái đơn đã thay đổi. Vui lòng tải lại.');
+            if ($updates['status'] !== $order->status && in_array($updates['status'], [
+                ...Order::AWAITING_APPROVAL, Order::STATUS_APPROVED, Order::STATUS_READY_TO_PACK, Order::STATUS_PACKING, 'picking',
+            ], true)) {
+                abort_if(in_array($order->status, [Order::STATUS_PACKED, Order::STATUS_READY_TO_SHIP, 'ready_to_ship'], true),
+                    422, 'Admin cần dùng chức năng mở lại đóng gói và ghi lý do.');
+                app(\App\Services\PackedOrderWorkflow::class)->assertCanStart($order);
+            }
             $order->forceFill($this->filterExistingColumns('orders', $updates))->save();
 
             $this->recalculateOrderTotals($order->fresh('items.variant.product'));
@@ -1493,6 +1501,7 @@ class OrderController extends Controller
         DB::transaction(function () use ($order) {
             $order = Order::query()->lockForUpdate()->findOrFail($order->id);
             $this->assertValidTransition($order, ['approved'], 'packing');
+            app(\App\Services\PackedOrderWorkflow::class)->assertCanStart($order);
             $order->update(['status' => 'packing']);
             $this->logOrderHistory($order, 'warehouse_confirm_pack', 'approved', 'packing', 'Kho xac nhan bat dau dong hang');
         });
@@ -1511,30 +1520,31 @@ class OrderController extends Controller
             'note' => 'nullable|string|max:1000',
         ]);
 
-        $this->assertValidTransition($order, ['packing'], 'packed');
-        $statusBefore = (string) $order->status;
         try {
-            $this->rebuildRestoredOrderStockReservation(
-                $order,
-                $order->warehouse_id ? (int) $order->warehouse_id : null
-            );
-        } catch (\RuntimeException) {
-            return back()->with('error', 'Tồn kho vẫn chưa đủ để hoàn tất đóng gói đơn phục hồi. Vui lòng bổ sung kho trước.');
+            DB::transaction(function () use ($request, $order) {
+                $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
+                $this->assertValidTransition($locked, ['packing'], 'packed');
+                abort_if($locked->deliveryHasStarted() || $locked->trash_at
+                    || $locked->warehouse_id !== $order->warehouse_id, 409, 'Đơn đã thay đổi, vui lòng tải lại.');
+                $this->rebuildRestoredOrderStockReservation(
+                    $locked,
+                    $locked->warehouse_id ? (int) $locked->warehouse_id : null
+                );
+                $locked->update([
+                    'status' => 'packed',
+                    'packed_image_path' => $request->file('packed_image')->store('orders/packed', 'public'),
+                ]);
+                $this->logOrderHistory(
+                    $locked, 'warehouse_complete_packing', 'packing', 'packed',
+                    app(\App\Services\PackedOrderWorkflow::class)->completionNote($locked).' '.$request->input('note')
+                );
+            });
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            throw $e;
+        } catch (\RuntimeException $e) {
+            report($e);
+            return back()->with('error', 'Không thể hoàn tất đóng gói. Vui lòng kiểm tra tồn kho và thử lại.');
         }
-        $packedImagePath = $request->file('packed_image')->store('orders/packed', 'public');
-
-        $order->update([
-            'status' => 'packed',
-            'packed_image_path' => $packedImagePath,
-        ]);
-
-        $this->logOrderHistory(
-            $order,
-            'warehouse_complete_packing',
-            $statusBefore,
-            'packed',
-            $request->input('note')
-        );
 
         return back()->with('success', __('orders.messages.packing_completed'));
     }

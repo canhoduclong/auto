@@ -7,9 +7,10 @@
                 $isPackedReadonly = in_array($order->status, ['packed', 'packed_waiting_pickup', 'delivering', 'delivered', 'completed'], true);
                 $canAdminReopenPacking = !$orderCardReadonly && auth()->user()?->hasRole('admin') && in_array($order->status, ['packed', 'packed_waiting_pickup'], true);
                 $activePackingHistory = $order->histories
-                    ?->where('action', 'start_packing')
+                    ?->whereIn('action', ['start_packing', 'admin_reopen_packing', 'complete_packing', 'warehouse_complete_packing'])
                     ->sortByDesc('id')
                     ->first();
+                if ($activePackingHistory?->action !== 'start_packing') $activePackingHistory = null;
                 $activePackerName = $activePackingHistory?->user?->short_name
                     ?: $activePackingHistory?->user?->name;
                 $canUndoStartPacking = $isPacking
@@ -818,12 +819,15 @@
                                             <div class="small text-muted">Không có điều chuyển kho đang hoạt động.</div>
                                         @endif
                                     </div>
-                                    @if($canAdminReopenPacking)
+                                    @if($canAdminReopenPacking && !$activeTransfer && !$order->deliveryHasStarted())
                                         <div class="col-12">
                                             <form action="{{ route(($orderRoutePrefix ?? 'warehouse') . '.orders.reopen-packing', $order) }}" method="POST" class="d-grid">
                                                 @csrf
+                                                <label class="small mb-2">Lý do đóng lại
+                                                    <input name="reason" class="form-control form-control-sm" maxlength="500" required placeholder="Ghi rõ quy cách cần thay đổi">
+                                                </label>
                                                 <button class="btn btn-outline-warning btn-sm" type="submit">
-                                                    <i class="bi bi-arrow-counterclockwise me-1"></i>Admin bỏ khóa chỉnh sửa
+                                                    <i class="bi bi-arrow-counterclockwise me-1"></i>Admin cho phép đóng lại
                                                 </button>
                                             </form>
                                             <div class="small text-muted mt-1">

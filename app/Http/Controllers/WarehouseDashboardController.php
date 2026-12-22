@@ -2140,6 +2140,10 @@ class WarehouseDashboardController extends Controller
         try {
             [$transfer, $orderTransfer] = DB::transaction(function () use ($order, $sourceWarehouseId, $targetWarehouseId, $shipperId, $shipper, $request): array {
                 $lockedOrder = Order::query()->lockForUpdate()->findOrFail($order->id);
+                if (!in_array($lockedOrder->status, self::PACKED_STATUSES, true) || $lockedOrder->deliveryHasStarted()
+                    || (int) $lockedOrder->warehouse_id !== $sourceWarehouseId || $lockedOrder->trash_at) {
+                    throw new \RuntimeException('Đơn không còn ở trạng thái đã đóng gói để điều chuyển.');
+                }
                 if ($lockedOrder->order_transfer_id) {
                     throw new \RuntimeException('Đơn này đã thuộc phiếu điều chuyển #'.$lockedOrder->order_transfer_id.'. Không tự động nhập thêm vào phiếu cũ.');
                 }
@@ -2336,7 +2340,6 @@ class WarehouseDashboardController extends Controller
             return $receiptError('Không tìm thấy đơn hàng của phiếu điều chuyển.');
         }
 
-        $orderItemsById = $order->items->keyBy('id');
         $requiredIds = $order->items->pluck('id')->map(fn ($id) => (int) $id)->sort()->values();
         $submittedIds = collect($validated['item_weights'])
             ->pluck('order_item_id')
@@ -2352,12 +2355,16 @@ class WarehouseDashboardController extends Controller
         $receivedTotalWeight = 0.0;
 
         try {
-            DB::transaction(function () use ($transfer, $order, $validated, $orderItemsById, &$receivedWeights, &$receivedTotalWeight): void {
+            DB::transaction(function () use ($transfer, $order, $validated, $submittedIds, &$receivedWeights, &$receivedTotalWeight): void {
                 $transfer = WarehouseTransfer::whereKey($transfer->id)->lockForUpdate()->firstOrFail();
                 if ($transfer->status !== WarehouseTransfer::STATUS_DELIVERED_WAITING_RECEIVE || $transfer->import_document_id) {
                     throw new \RuntimeException('Phiếu đã được tiếp nhận hoặc vừa thay đổi. Vui lòng tải lại.');
                 }
-                Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+                $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+                $orderItemsById = $order->items->keyBy('id');
+                if ($orderItemsById->keys()->sort()->values()->all() !== $submittedIds->all()) {
+                    throw new \RuntimeException('Danh sách hàng đã thay đổi. Vui lòng tải lại phiếu.');
+                }
                 abort_unless(WarehouseTransfer::whereKey($transfer->id)->forReceiving()->exists(), 422, 'Đơn vừa được hủy hoặc xóa, không thể tiếp nhận.');
                 $document = InventoryDocument::create([
                     'type' => 'import',
@@ -2420,12 +2427,6 @@ class WarehouseDashboardController extends Controller
                     $receivedTotalWeight += $receivedWeight;
                 }
 
-                if (Schema::hasColumn('orders', 'warehouse_id')) {
-                    $order->update([
-                        'warehouse_id' => $transfer->target_warehouse_id,
-                    ]);
-                }
-
                 $transfer->received_weights = $receivedWeights;
                 $this->movePackedOrderReservationsToWarehouse(
                     $order,
@@ -2448,15 +2449,7 @@ class WarehouseDashboardController extends Controller
                     'note' => trim((string) ($validated['receive_note'] ?? '')) ?: $transfer->note,
                 ]);
 
-                OrderHistory::create([
-                    'order_id' => $order->id,
-                    'action' => 'warehouse_transfer_received',
-                    'user_id' => Auth::id(),
-                    'role' => 'warehouse',
-                    'status_before' => $order->status,
-                    'status_after' => $order->status,
-                    'note' => 'Kho da tiep nhan dieu chuyen #'.$transfer->id.' | Hao hụt KL: '.$weightLoss.' kg',
-                ]);
+                app(\App\Services\PackedOrderWorkflow::class)->received($order, $transfer, 'warehouse');
             });
         } catch (\Throwable $e) {
             report($e);
@@ -2959,6 +2952,7 @@ class WarehouseDashboardController extends Controller
                 || $locked->warehouse_id !== $order->warehouse_id
                 || $locked->getRawOriginal('updated_at') !== $order->getRawOriginal('updated_at'),
                 409, 'Đơn đã thay đổi. Vui lòng tải lại trước khi nhận đóng hàng.');
+            app(\App\Services\PackedOrderWorkflow::class)->assertCanStart($locked);
             $locked->update($updatePayload);
 
             OrderHistory::create([
@@ -4626,11 +4620,11 @@ class WarehouseDashboardController extends Controller
         }
 
         $activePackingHistory = $order->histories()
-            ->where('action', 'start_packing')
+            ->whereIn('action', ['start_packing', 'admin_reopen_packing', 'complete_packing', 'warehouse_complete_packing'])
             ->latest('id')
             ->first();
 
-        if (! $activePackingHistory || (int) $activePackingHistory->user_id !== (int) Auth::id()) {
+        if ($activePackingHistory?->action !== 'start_packing' || (int) $activePackingHistory->user_id !== (int) Auth::id()) {
             $message = 'Bạn chỉ có thể hoàn tác đơn do chính mình vừa nhận.';
 
             if ($request->expectsJson()) {
@@ -4644,18 +4638,24 @@ class WarehouseDashboardController extends Controller
         if (str_contains((string) $activePackingHistory->note, '[assigned_warehouse_on_start]')) {
             $updatePayload['warehouse_id'] = null;
         }
-        $order->update($updatePayload);
+        DB::transaction(function () use ($order, $updatePayload, $activePackingHistory) {
+            $locked = Order::lockForUpdate()->findOrFail($order->id);
+            $last = $locked->histories()->whereIn('action', ['start_packing', 'admin_reopen_packing', 'complete_packing', 'warehouse_complete_packing'])->latest('id')->first();
+            abort_unless($locked->status === Order::STATUS_PACKING && $last?->id === $activePackingHistory->id
+                && !$locked->warehouseTransfers()->where('status', '!=', WarehouseTransfer::STATUS_CANCELLED)->exists(),
+                409, 'Đơn đã thay đổi hoặc đã điều chuyển. Không thể hoàn tác nhận đóng hàng.');
+            $locked->update($updatePayload);
 
-        OrderHistory::create([
-            'order_id' => $order->id,
-            'action' => 'undo_start_packing',
-            'user_id' => Auth::id(),
-            'role' => $this->packingActorRole(),
-            'status_before' => Order::STATUS_PACKING,
-            'status_after' => Order::STATUS_READY_TO_PACK,
-            'note' => 'Hoàn tác hoạt động nhận đơn đóng hàng của user hiện tại.',
-        ]);
-
+            OrderHistory::create([
+                'order_id' => $order->id,
+                'action' => 'undo_start_packing',
+                'user_id' => Auth::id(),
+                'role' => $this->packingActorRole(),
+                'status_before' => Order::STATUS_PACKING,
+                'status_after' => Order::STATUS_READY_TO_PACK,
+                'note' => 'Hoàn tác hoạt động nhận đơn đóng hàng của user hiện tại.',
+            ]);
+        });
         $message = 'Đã hoàn tác nhận đơn #'.$order->code;
 
         if ($request->expectsJson()) {
@@ -4810,8 +4810,9 @@ class WarehouseDashboardController extends Controller
         try {
             $returned = DB::transaction(function () use ($order, $packingWarehouseId, $packingDate, $validated): array {
                 $locked = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
-                if ($locked->status !== Order::STATUS_PACKING) {
-                    throw new \RuntimeException('Đơn hàng không đang ở trạng thái Đang đóng gói.');
+                if ($locked->status !== Order::STATUS_PACKING || $locked->deliveryHasStarted()
+                    || $locked->warehouse_id !== $order->warehouse_id || $locked->trash_at) {
+                    throw new \RuntimeException('Đơn không còn ở trạng thái đóng gói tại kho này.');
                 }
 
                 $returned = app(\App\Services\PackedInventoryService::class)->seal(
@@ -4835,6 +4836,15 @@ class WarehouseDashboardController extends Controller
                     ]);
                 }
 
+                $locked->histories()->create([
+                    'action' => 'complete_packing',
+                    'user_id' => Auth::id(),
+                    'role' => $this->packingActorRole(),
+                    'status_before' => Order::STATUS_PACKING,
+                    'status_after' => Order::STATUS_READY_TO_SHIP,
+                    'note' => app(\App\Services\PackedOrderWorkflow::class)->completionNote($locked),
+                ]);
+
                 return $returned;
             });
         } catch (\App\Exceptions\PackingSurplusException $exception) {
@@ -4850,16 +4860,6 @@ class WarehouseDashboardController extends Controller
             if ($request->expectsJson()) return response()->json(['ok' => false, 'message' => $exception->getMessage()], 422);
             return back()->with('error', $exception->getMessage())->with('packing_error_order_id', $order->id);
         }
-
-        OrderHistory::create([
-            'order_id' => $order->id,
-            'action' => 'complete_packing',
-            'user_id' => Auth::id(),
-            'role' => $this->packingActorRole(),
-            'status_before' => Order::STATUS_PACKING,
-            'status_after' => Order::STATUS_READY_TO_SHIP,
-            'note' => 'Hoàn thành đóng gói ngày '.now()->format('d/m/Y').' – Sẵn sàng giao hàng',
-        ]);
 
         $message = 'Đơn #'.$order->code.' đã đóng gói xong, sẵn sàng giao.'
             .($returned ? ' Đã trả về tồn khả dụng: '.implode(' | ', $returned).'.' : '');
@@ -4968,35 +4968,13 @@ class WarehouseDashboardController extends Controller
      */
     public function reopenPacking(Request $request, Order $order)
     {
-        $user = $request->user();
-
-        abort_unless($user?->hasRole('admin'), 403);
-
-        if (! $this->canProcessOrderOnCurrentRun($order)) {
-            return back()->with('error', 'Đã quá hạn đóng hàng (hết ngày kế tiếp sau ngày lên đơn). Vui lòng nhờ Admin cho phép tiếp tục đóng hàng.');
-        }
-
-        if (! in_array($order->status, self::PACKED_STATUSES, true)) {
-            return back()->with('error', 'Chỉ có thể bỏ khóa các đơn đang ở bước hoàn tất kho.');
-        }
-
-        $previousStatus = $order->status;
-
-        $order->update([
-            'status' => Order::STATUS_PACKING,
+        abort_unless($request->user()?->hasRole('admin'), 403);
+        $data = $request->validate(['reason' => 'required|string|max:500'], [
+            'reason.required' => 'Vui lòng ghi lý do thay đổi quy cách đóng hàng.',
         ]);
+        app(\App\Services\PackedOrderWorkflow::class)->reopen($order, $request->user(), trim($data['reason']));
 
-        OrderHistory::create([
-            'order_id' => $order->id,
-            'action' => 'admin_reopen_packing',
-            'user_id' => Auth::id(),
-            'role' => 'admin',
-            'status_before' => $previousStatus,
-            'status_after' => Order::STATUS_PACKING,
-            'note' => 'Admin bỏ khóa chỉnh sửa và đưa đơn quay lại bước đóng gói của kho',
-        ]);
-
-        return back()->with('success', 'Admin đã bỏ khóa chỉnh sửa cho đơn #'.$order->code.'.');
+        return back()->with('success', 'Admin đã cho phép đóng lại đơn #'.$order->code.'.');
     }
 
     /**

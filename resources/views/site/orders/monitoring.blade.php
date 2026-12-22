@@ -2148,24 +2148,13 @@
                                 ->filter(fn ($approval) => in_array(strtolower((string) $approval->step?->role_slug), $managerRoleSlugs, true))
                                 ->sortBy(fn ($approval) => (int) ($approval->step?->step_order ?? PHP_INT_MAX))
                                 ->first();
-                            $pastApproval = !in_array((string) $order->status, [
-                                'draft', 'pending',
-                                \App\Models\Order::STATUS_ORDER_PLACED,
-                                \App\Models\Order::STATUS_PENDING_LEADER_APPROVAL,
-                                \App\Models\Order::STATUS_PENDING_MANAGER_APPROVAL,
+                            $warehouseAccepted = $order->hasEnteredFulfilment();
+                            $pastApproval = $warehouseAccepted || in_array($order->status, [
+                                'approved', 'ready_to_pack', 'order_confirmed', 'confirmed',
                             ], true);
-                            $leaderDone = $leaderApproval?->status === 'approved' || (!$leaderApproval && $pastApproval);
-                            $managerDone = $managerApproval?->status === 'approved' || (!$managerApproval && $pastApproval);
-                            $warehouseAccepted = $order->hasActivePackingHistory() || in_array((string) $order->status, [
-                                \App\Models\Order::STATUS_PACKING,
-                                \App\Models\Order::STATUS_PACKED,
-                                \App\Models\Order::STATUS_READY_TO_SHIP,
-                                \App\Models\Order::STATUS_DELIVERING,
-                                \App\Models\Order::STATUS_IN_DELIVERY,
-                                'shipping', 'picked_up',
-                                \App\Models\Order::STATUS_DELIVERED,
-                                \App\Models\Order::STATUS_COMPLETED,
-                            ], true);
+                            $leaderDone = $pastApproval || $leaderApproval?->status === 'approved';
+                            $managerDone = $pastApproval || $managerApproval?->status === 'approved';
+                            $lastReopen = $order->histories->where('action', 'admin_reopen_packing')->last();
                             $activeTransfer = $order->warehouseTransfers
                                 ->first(fn ($transfer) => $transfer->status !== \App\Models\WarehouseTransfer::STATUS_CANCELLED);
                             $transferDone = $activeTransfer && in_array($activeTransfer->status, [
@@ -2186,13 +2175,18 @@
                             $transferTargetName = $activeTransfer?->targetWarehouse?->name ?: 'Kho Chiến Lược';
                             $timelineSteps = [
                                 ['label' => 'Đặt đơn', 'done' => true, 'title' => 'Đơn đã được tạo'],
-                                ['label' => 'Leader', 'done' => $leaderDone, 'title' => $leaderDone ? (($leaderApproval?->approver?->short_name ?: $leaderApproval?->approver?->name) ?: 'Leader đã duyệt') : 'Chờ Leader duyệt'],
-                                ['label' => 'Manager', 'done' => $managerDone, 'title' => $managerDone ? (($managerApproval?->approver?->short_name ?: $managerApproval?->approver?->name) ?: 'Manager đã duyệt') : 'Chờ Manager duyệt'],
+                                ['label' => 'Leader', 'done' => $leaderDone, 'title' => $leaderDone ? (($leaderApproval?->approver?->short_name ?: $leaderApproval?->approver?->name) ?: 'Đã qua bước Leader') : 'Chờ Leader duyệt'],
+                                ['label' => 'Manager', 'done' => $managerDone, 'title' => $managerDone ? (($managerApproval?->approver?->short_name ?: $managerApproval?->approver?->name) ?: 'Đã qua bước Manager') : 'Chờ Manager duyệt'],
                                 ['label' => $warehouseLabel, 'done' => $warehouseAccepted, 'title' => $warehouseAccepted ? $warehouseLabel.' đã nhận đóng hàng' : 'Chưa có kho nhận đóng hàng'],
                             ];
                             if ($activeTransfer) {
                                 $timelineSteps[] = ['label' => 'Điều chuyển', 'done' => $transferDone, 'title' => 'Điều chuyển tới '.$transferTargetName];
                                 $timelineSteps[] = ['label' => $transferTargetName, 'done' => $targetWarehouseReceived, 'title' => $targetWarehouseReceived ? $transferTargetName.' đã nhận hàng' : 'Chờ '.$transferTargetName.' nhận hàng'];
+                            }
+                            if ($lastReopen) {
+                                $repacked = $order->histories->where('id', '>', $lastReopen->id)
+                                    ->whereIn('action', ['complete_packing', 'warehouse_complete_packing'])->isNotEmpty();
+                                $timelineSteps[] = ['label' => 'Đóng lại', 'done' => $repacked, 'title' => $lastReopen->note];
                             }
                             $timelineSteps[] = ['label' => 'Giao hàng', 'done' => $deliveryDone, 'title' => $deliveryDone ? 'Đã giao hàng' : 'Chờ giao hàng'];
                             $timelineSteps[] = ['label' => 'Hoàn thành', 'done' => $completed, 'title' => $completed ? 'Đơn đã hoàn thành' : 'Chưa hoàn thành'];
@@ -2368,6 +2362,18 @@
                                         </div>
                                     </div>
                                 </div>
+
+                                @if($order->histories->isNotEmpty())
+                                    <details class="small my-2 text-break">
+                                        <summary class="text-primary">Lịch sử đóng hàng và điều chuyển ({{ $order->histories->count() }})</summary>
+                                        @foreach($order->histories as $event)
+                                            <div class="border-top py-2">
+                                                <strong>{{ $event->created_at?->format('d/m/Y H:i') }} · {{ $event->user?->short_name ?: $event->user?->name ?: ($event->user_id ? 'User #'.$event->user_id : 'Hệ thống') }}</strong>
+                                                <div>{{ $event->note ?: $event->action }}</div>
+                                            </div>
+                                        @endforeach
+                                    </details>
+                                @endif
 
                                 <div class="monitor-meta">
                                     <span><i class="bi bi-geo-alt me-1"></i>Địa chỉ nhận hàng: {{ $deliveryAddress }}</span>

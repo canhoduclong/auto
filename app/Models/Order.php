@@ -306,12 +306,59 @@ class Order extends Model
         });
     }
     
+    public const AWAITING_APPROVAL = [
+        OrderStatus::Pending->value, self::STATUS_PENDING_LEADER_APPROVAL, self::STATUS_PENDING_MANAGER_APPROVAL,
+    ];
+
+    private const DELIVERY_STARTED = [
+        'picked_up', 'delivering', 'shipping', 'in_delivery', 'delivered', 'completed', 'returned',
+    ];
+
+    public function deliveryHasStarted(): bool
+    {
+        return $this->delivered_at !== null || in_array($this->delivery_status, self::DELIVERY_STARTED, true);
+    }
+
+    public function hasEnteredFulfilment(): bool
+    {
+        return $this->deliveryHasStarted() || in_array($this->status, [
+            self::STATUS_PACKING, self::STATUS_PACKED, self::STATUS_READY_TO_SHIP, 'picking', 'ready_to_ship',
+            self::STATUS_SHIPPING, self::STATUS_IN_DELIVERY, self::STATUS_DELIVERING, 'picked_up',
+            self::STATUS_OVERDUE_DELIVERY, self::STATUS_DELIVERED, self::STATUS_COMPLETED,
+        ], true) || $this->hasActivePackingHistory();
+    }
+
+    public function awaitsOrderApproval(): bool
+    {
+        return in_array($this->status, self::AWAITING_APPROVAL, true) && !$this->hasEnteredFulfilment();
+    }
+
+    public function scopeAwaitingOrderApproval($query)
+    {
+        return $query->whereIn('orders.status', self::AWAITING_APPROVAL)
+            ->whereNull('orders.delivered_at')
+            ->where(fn ($q) => $q->whereNull('orders.delivery_status')->orWhereNotIn('orders.delivery_status', self::DELIVERY_STARTED))
+            ->whereNotExists(function ($history) {
+                $history->selectRaw('1')->from('order_histories as packed')
+                    ->whereColumn('packed.order_id', 'orders.id')
+                    ->whereIn('packed.action', self::PACKING_ACTIONS)
+                    ->where('packed.action', '!=', 'undo_start_packing')
+                    ->whereNotExists(function ($undo) {
+                        $undo->selectRaw('1')->from('order_histories as undone')
+                            ->whereColumn('undone.order_id', 'packed.order_id')
+                            ->whereColumn('undone.id', '>', 'packed.id')
+                            ->where('undone.action', 'undo_start_packing');
+                    });
+            });
+    }
+
     public function scopeAwaitingApprovalBy($query, int $actorId, array $roles = [])
     {
-        return $query->whereExists(function ($sub) use ($actorId, $roles) {
+        return $query->awaitingOrderApproval()->whereExists(function ($sub) use ($actorId, $roles) {
             $sub->selectRaw('1')->from('approval_orders as ao')
                 ->join('approval_steps as aps', 'aps.id', '=', 'ao.approval_step_id')
                 ->whereColumn('ao.order_id', 'orders.id')
+                ->whereNull('ao.order_adjustment_id')
                 ->where('ao.status', 'pending')
                 ->where(function ($actor) use ($actorId, $roles) {
                     $actor->where('aps.assigned_user_id', $actorId);
@@ -325,6 +372,7 @@ class Order extends Model
                         $prior->selectRaw('1')->from('approval_orders as prev')
                             ->join('approval_steps as p', 'p.id', '=', 'prev.approval_step_id')
                             ->whereColumn('prev.order_id', 'ao.order_id')
+                            ->whereNull('prev.order_adjustment_id')
                             ->where('prev.status', 'pending')
                             ->whereRaw('COALESCE(p.approval_level, p.step_order) < COALESCE(aps.approval_level, aps.step_order)');
                     });
@@ -334,7 +382,7 @@ class Order extends Model
 
     public function approvals()
     {
-        return $this->hasMany(ApprovalOrder::class);
+        return $this->hasMany(ApprovalOrder::class)->whereNull('approval_orders.order_adjustment_id');
     }
 
     /**
@@ -523,6 +571,7 @@ class Order extends Model
     public const PACKING_ACTIONS = [
         'start_packing', 'warehouse_confirm_pack', 'complete_packing',
         'warehouse_complete_packing', 'warehouse_transfer_received', 'undo_start_packing',
+        'package_received_order_transfer', 'admin_reopen_packing',
     ];
 
     public function hasActivePackingHistory(): bool
@@ -540,8 +589,7 @@ class Order extends Model
 
     private function beforeWarehouseAcceptance(): bool
     {
-        return !$this->trash_at && !$this->delivered_at
-            && !in_array($this->delivery_status, ['picked_up', 'delivering', 'shipping', 'in_delivery', 'delivered', 'completed', 'returned'], true)
+        return !$this->trash_at && !$this->deliveryHasStarted()
             && !$this->hasActivePackingHistory();
     }
 

@@ -51,6 +51,82 @@ class PackedTransferInventoryTest extends TestCase
         foreach ($this->tables as $table) DB::statement('DROP TEMPORARY TABLE IF EXISTS `'.$table.'`');
         $this->app->flush(); restore_error_handler(); restore_exception_handler(); parent::tearDown();
     }
+    public function test_received_order_requires_explicit_admin_reopening_and_records_both_specifications(): void
+    {
+        foreach ([
+            'orders' => 'status varchar(60), delivery_status varchar(60), warehouse_id int, skip_auto_cancel tinyint, packing_specification text, trash_at datetime',
+            'order_items' => 'order_id int, product_id int, product_variant_id int, quantity int, packed_weight decimal',
+            'order_item_packing_size_allocations' => 'order_item_id int',
+            'order_histories' => 'order_id int, action varchar(80), role varchar(60), user_id int, status_before varchar(60), status_after varchar(60), note text, source varchar(60)',
+            'accounting_reconciliations' => 'order_id int, status varchar(60)',
+            'warehouse_transfers' => 'order_id int, source_warehouse_id int, target_warehouse_id int, status varchar(60), import_document_id int, received_by int, received_at datetime, received_weights text, received_total_weight double, packed_total_weight double, weight_loss double, note text',
+            'inventory_documents' => 'type varchar(50), document_date date, warehouse_id int, notes text, shipping_fee double, user_id int',
+            'inventory_document_items' => 'inventory_document_id int, product_variant_id int, quantity int, unit_cost double',
+        ] as $table => $columns) {
+            DB::statement("CREATE TEMPORARY TABLE $table (id BIGINT AUTO_INCREMENT PRIMARY KEY, created_at datetime, updated_at datetime, $columns)");
+            $this->tables[] = $table;
+        }
+        DB::table('orders')->insert(['id'=>1, 'warehouse_id'=>1, 'status'=>Order::STATUS_PACKING, 'skip_auto_cancel'=>1, 'packing_specification'=>'5 con/bọc']);
+        DB::table('order_items')->insert(['id'=>10, 'order_id'=>1, 'product_id'=>1, 'product_variant_id'=>1, 'quantity'=>5, 'packed_weight'=>12]);
+        DB::table('warehouse_transfers')->insert(['id'=>9, 'order_id'=>1, 'source_warehouse_id'=>1, 'target_warehouse_id'=>2,
+            'status'=>WarehouseTransfer::STATUS_DELIVERED_WAITING_RECEIVE, 'packed_total_weight'=>12]);
+        Order::withoutEvents(function () {
+            $workflow = app(\App\Services\PackedOrderWorkflow::class);
+            $order = Order::findOrFail(1);
+            auth()->user()->warehouse_id = 2;
+            $request = \Illuminate\Http\Request::create('/', 'POST', [
+                'item_weights' => [['order_item_id'=>10, 'received_weight'=>12]],
+            ], [], [], ['HTTP_ACCEPT'=>'application/json']);
+            $controller = app(\App\Http\Controllers\WarehouseDashboardController::class);
+            $response = $controller->confirmTransferReceipt($request, WarehouseTransfer::findOrFail(9));
+            self::assertSame(200, $response->getStatusCode(), $response->getContent());
+            self::assertSame(422, $controller->confirmTransferReceipt($request, WarehouseTransfer::findOrFail(9))->getStatusCode());
+            self::assertSame(1, DB::table('inventory_documents')->count());
+            self::assertSame(Order::STATUS_READY_TO_SHIP, $order->refresh()->status);
+            self::assertEquals(2, $order->warehouse_id);
+            $note = $order->histories()->first()->note;
+            self::assertStringContainsString('Kho Chiến Lược', $note);
+            self::assertStringContainsString('Kho Long An', $note);
+            $actor = auth()->user();
+            $actor->setRelation('roles', collect([(object)['name'=>'warehouse']]));
+            try {
+                $workflow->reopen($order, $actor, 'Đổi quy cách');
+                self::fail('Kho không được tự mở lại đơn.');
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+                self::assertSame(403, $e->getStatusCode());
+            }
+            try {
+                $workflow->assertCanStart($order);
+                self::fail('Không được nhận đóng lại trực tiếp.');
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+                self::assertSame(422, $e->getStatusCode());
+            }
+            $actor->setRelation('roles', collect([(object)['name'=>'admin']]));
+            foreach (['in_transit', 'delivering', 'missing_reason'] as $case) {
+                DB::table('orders')->where('id', 1)->update(['delivery_status'=>$case === 'delivering' ? 'delivering' : null]);
+                DB::table('warehouse_transfers')->where('id', 9)->update([
+                    'status'=>$case === 'in_transit' ? WarehouseTransfer::STATUS_IN_TRANSIT : WarehouseTransfer::STATUS_RECEIVED_COMPLETED,
+                ]);
+                try {
+                    $workflow->reopen($order, $actor, $case === 'missing_reason' ? ' ' : 'Đổi quy cách');
+                    self::fail('Không được mở lại đơn trong trường hợp '.$case);
+                } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+                    self::assertSame(422, $e->getStatusCode());
+                }
+                self::assertSame(Order::STATUS_READY_TO_SHIP, $order->refresh()->status);
+                self::assertSame(1, $order->histories()->count());
+            }
+            $workflow->reopen($order, $actor, 'Đổi quy cách');
+            self::assertSame(Order::STATUS_PACKING, $order->refresh()->status);
+            $entry = $order->histories()->latest('id')->first();
+            self::assertStringContainsString('5 con/bọc', $entry->note);
+            self::assertStringContainsString('Đổi quy cách', $entry->note);
+            $order->packing_specification = '1 con/bọc';
+            $after = $workflow->completionNote($order);
+            self::assertStringContainsString('lần mở #'.$entry->id, $after);
+            self::assertStringContainsString('1 con/bọc', $after);
+        });
+    }
     private function order(): Order
     {
         $o = new Order(['status'=>'packed','warehouse_id'=>2]); $o->id=1;

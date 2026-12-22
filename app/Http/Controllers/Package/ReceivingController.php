@@ -49,7 +49,7 @@ class ReceivingController extends Controller
         DB::transaction(function () use ($transfer, $order) {
             $transfer = WarehouseTransfer::whereKey($transfer->id)->lockForUpdate()->firstOrFail();
             abort_unless($transfer->status === WarehouseTransfer::STATUS_DELIVERED_WAITING_RECEIVE && !$transfer->import_document_id, 422, 'Phiếu đã được tiếp nhận hoặc vừa thay đổi.');
-            Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+            $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
             $document = $this->createImportDocument(
                 (int) $transfer->target_warehouse_id,
                 'Package tiếp nhận đơn điều chuyển #'.$order->code
@@ -58,7 +58,6 @@ class ReceivingController extends Controller
                 $this->importVariant($document, (int) $item->product_variant_id, (int) $item->quantity, (float) $item->price, $transfer);
             }
             app(\App\Services\PackedInventoryService::class)->receiveTransfer($order, $transfer);
-            $order->update(['warehouse_id' => $transfer->target_warehouse_id]);
             $transfer->update([
                 'status' => WarehouseTransfer::STATUS_RECEIVED_COMPLETED,
                 'import_document_id' => $document->id,
@@ -67,7 +66,7 @@ class ReceivingController extends Controller
                 'received_total_weight' => $transfer->packed_total_weight,
                 'weight_loss' => 0,
             ]);
-            $this->history($order, 'package_received_order_transfer', 'Package đã tiếp nhận đơn điều chuyển và nhập kho.');
+            app(\App\Services\PackedOrderWorkflow::class)->received($order, $transfer, 'package');
         });
 
         return back()->with('success', 'Đã tiếp nhận đơn và cập nhật tồn kho.');
