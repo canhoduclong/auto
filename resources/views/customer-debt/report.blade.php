@@ -68,7 +68,7 @@
 
         @if($canManageReport)
         <div class="collection-bulk-actions" data-collection-bulk data-recovery-filter="{{ request('recovery', 'normal') }}" data-from="{{ $hasPeriodFilter ? \Carbon\Carbon::parse($period['from'])->format('d/m') : '' }}" data-to="{{ $hasPeriodFilter ? \Carbon\Carbon::parse($period['to'])->format('d/m') : '' }}" data-date="{{ now()->format('d/m') }}" data-today="{{ now()->toDateString() }}" data-url="{{ route('customer-debt.report.remind') }}" data-source="{{ $reportSource }}">
-            @if($compactDebtTable)
+            @if($compactDebtTable || request("recovery") === "discounted")
                 <a class="btn btn-outline-success btn-sm" href="{{ request()->fullUrlWithQuery(['export' => 'xlsx', 'page' => null]) }}">Xuất Excel</a>
             @endif
             <span data-selection-count>Đã chọn 0 khách</span>

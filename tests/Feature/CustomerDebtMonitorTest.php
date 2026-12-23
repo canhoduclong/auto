@@ -4294,6 +4294,20 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(2, $discounted['recoveryTabCounts']['discounted']);
         self::assertSame(0, $discounted['recoveryTabCounts']['normal']);
         self::assertSame(2, $discounted['rows']->total());
+        $download = $controller->index($this->request(['recovery' => 'discounted', 'export' => 'xlsx'], 'accountant'),
+            $sheets, new \App\Services\CustomerDebtReportService, new \App\Services\DebtCollectionService);
+        $path = $download->getFile()->getPathname();
+        try {
+            $book = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
+            self::assertSame(['Tổng hợp', 'Chi tiết'], $book->getSheetNames());
+            self::assertEqualsCanonicalizing([1100, 2300], array_column(array_slice($book->getSheet(0)->toArray(null, false, false), 1), 5));
+            $details = array_slice($book->getSheet(1)->toArray(null, false, false), 1);
+            self::assertSame(3400, array_sum(array_column($details, 9)));
+            self::assertSame('Chiết khấu theo đối chiếu', $details[0][10]);
+        } finally {
+            unlink($path);
+        }
+
         self::assertSame(0, $report('normal')['rows']->total());
         self::assertGreaterThanOrEqual(2, $report('all')['rows']->total());
 

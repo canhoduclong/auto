@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exports\DifficultCustomerDebtExport;
+use App\Exports\DiscountedCustomerDebtExport;
 use App\Services\CustomerDebtReportService;
 use App\Services\CustomerDebtSheetService;
 use App\Services\CustomerDebtVouchers;
@@ -192,6 +193,13 @@ class CustomerDebtReportController extends Controller
         });
         $compactDebtTable = ($data['recovery'] ?? 'normal') === 'difficult';
         if (($data['export'] ?? null) === 'xlsx') {
+            if (($data["recovery"] ?? null) === "discounted") {
+                return Excel::download(
+                    new DiscountedCustomerDebtExport($visible, $reviews),
+                    "chiet-khau-khach-hang-".now()->format("Ymd-His").".xlsx",
+                );
+            }
+
             abort_unless($compactDebtTable, 404);
 
             return Excel::download(
