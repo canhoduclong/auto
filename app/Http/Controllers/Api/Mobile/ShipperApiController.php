@@ -580,6 +580,18 @@ class ShipperApiController extends BaseApiController
         ])->setAttribute('can_accept_pickup', false);
     }
 
+    public function deliveryState(Request $request, Order $order): JsonResponse
+    {
+        $this->ensureShipperRole($request);
+
+        // Wait for a concurrent completion to commit before reporting its result.
+        return DB::transaction(function () use ($request, $order) {
+            $current = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+            abort_unless((int) $current->shipper_id === (int) $request->user()->id, 403);
+            return $this->ok($this->updatedOrder($current))->header('Cache-Control', 'private, no-store');
+        });
+    }
+
     public function myOrders(Request $request): JsonResponse
     {
         $this->ensureShipperRole($request);
@@ -589,10 +601,12 @@ class ShipperApiController extends BaseApiController
         $orders = $pickup->withDetails(Order::query())
             ->with(['customer:id,name,phone,address', 'items.product:id,name,unit', 'items.variant:id,name,sku,size,product_id', 'warehouse:id,name'])
             ->where('shipper_id', $userId)
-            ->whereIn('status', [...ShipperPickupStatus::WAITING_STATUSES, Order::STATUS_DELIVERING, 'delivered', Order::STATUS_RETURNING, 'completed'])
+            ->with('accountingReconciliation:id,order_id,status')
+            ->whereIn('status', [...ShipperPickupStatus::WAITING_STATUSES, Order::STATUS_DELIVERING, 'delivered', Order::STATUS_RETURNING, 'completed', Order::STATUS_RETURNED_COMPLETED])
             ->latest('updated_at')
             ->paginate(max(1, min(100, $request->integer('per_page', 20))));
 
+        $orders->getCollection()->each->makeHidden('accountingReconciliation');
         $this->attachPickupStatus($orders->getCollection());
         $this->attachPickupWarehouse($orders->getCollection()->filter(fn (Order $order) => $order->can_accept_pickup));
 
@@ -853,6 +867,10 @@ class ShipperApiController extends BaseApiController
         return DB::transaction(function () use ($request, $order, $user, $amount, $validated) {
             $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
             abort_unless((int) $order->shipper_id === (int) $user->id || $user->hasRole('admin'), 403, 'Không có quyền thao tác đơn này.');
+            if (in_array($order->status, [Order::STATUS_COMPLETED, Order::STATUS_DELIVERED], true)
+                && $order->delivered_at && !$order->needs_operational_completion) {
+                return $this->fail('Đơn đã giao. Vui lòng đồng bộ trạng thái.', 409);
+            }
             app(ShipperDashboardController::class)->markDelivered($request, $order);
             $order->refresh();
             $statusBefore = (string) $order->status;

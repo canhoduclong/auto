@@ -75,7 +75,7 @@
 
     <div class="monitor-adjustment-add-actions">
         <button type="button" class="btn btn-sm btn-outline-success monitor-adjustment-products-toggle"><i class="bi bi-plus-circle me-1"></i>Bổ sung hàng thiếu</button>
-        <button type="button" class="btn btn-sm btn-outline-primary monitor-adjustment-fees-toggle"><i class="bi bi-plus-circle me-1"></i>Thêm phí</button>
+        <button type="button" class="btn btn-sm btn-outline-primary monitor-adjustment-fees-toggle"><i class="bi bi-plus-circle me-1"></i>Điều chỉnh chi phí khác</button>
     </div>
 
     <div class="monitor-adjustment-picker monitor-adjustment-product-picker" hidden>

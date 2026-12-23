@@ -43,6 +43,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('customers:apply-free-reset')->dailyAt('00:20');
     })
     ->withMiddleware(function (Middleware $middleware) {
+    // Resolve the mobile account before Laravel chooses the throttle key.
+    $middleware->prependToPriorityList(
+        \Illuminate\Routing\Middleware\ThrottleRequests::class,
+        \App\Http\Middleware\AuthenticateMobileApiToken::class,
+    );
+
     $middleware->web(append: [
         \App\Http\Middleware\EnsureAdminArea::class,
         \App\Http\Middleware\ValidateMobileAccountingSession::class,

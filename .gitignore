@@ -31,6 +31,7 @@ readme.txt
 !/tests/Feature/
 /tests/Feature/*
 !/tests/Feature/TransferWorkbenchTest.php
+!/tests/Feature/MobileDeliveryStateTest.php
 !/tests/Feature/OrderEstimatedWeightTest.php
 !/tests/Feature/OrderEntryFeesTest.php
 *:Zone.Identifier
