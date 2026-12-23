@@ -4259,6 +4259,22 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame('difficult', (new \App\Services\SystemCustomerDebtReportService)->rows()->firstWhere('customer_id', 1)['recovery']['status']);
     }
 
+    public function test_discount_export_counts_only_allocations_in_the_selected_week(): void
+    {
+        $customers = collect([['identity' => 'customer_1', 'name' => 'Bình', 'code' => '01', 'sale_label' => 'An']]);
+        $reviews = collect(['customer_1' => [
+            ['type' => 'other_discount', 'amount' => 600, 'days' => ['2026-11-15' => 400, '2026-11-16' => 200]],
+            ['type' => 'other_discount', 'amount' => 500, 'order_allocations' => [
+                ['date' => '2026-11-22', 'amount' => 300, 'label' => 'A'],
+                ['date' => '2026-11-23', 'amount' => 200, 'label' => 'B'],
+            ]],
+            ['type' => 'other_discount', 'amount' => 100, 'days' => ['2026-11-17' => 100], 'released_at' => '2026-11-18'],
+        ]]);
+        [$summary, $details] = (new \App\Exports\DiscountedCustomerDebtExport($customers, $reviews, '2026-11-16', '2026-11-22'))->sheets();
+        self::assertSame([2, 500], array_slice($summary->array()[0], 4));
+        self::assertSame([200, 300], array_column($details->array(), 9));
+    }
+
     public function test_report_bulk_discount_records_each_selected_balance_and_rejects_stale_retries(): void
     {
         $this->collectionClock('2026-11-20 12:00:00');
@@ -4308,6 +4324,25 @@ class CustomerDebtMonitorTest extends TestCase
             unlink($path);
         }
 
+        foreach ([
+            [['selected' => ['customer_2']], [2300]],
+            [['from' => '2026-11-13', 'to' => '2026-11-19'], [1100]],
+            [['from' => '2026-11-20', 'selected' => ['customer_1']], []],
+        ] as [$filters, $expected]) {
+            $request = $this->request(['recovery' => 'discounted', 'export' => 'xlsx'] + $filters, 'accountant');
+            $request->setMethod('POST');
+            $path = $controller->index($request, $sheets, new \App\Services\CustomerDebtReportService,
+                new \App\Services\DebtCollectionService)->getFile()->getPathname();
+            try {
+                $book = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
+                foreach ([0 => 5, 1 => 9] as $sheet => $column) {
+                    $rows = array_slice($book->getSheet($sheet)->toArray(null, false, false), 1);
+                    self::assertEquals($expected, array_column($rows, $column));
+                }
+            } finally {
+                unlink($path);
+            }
+        }
         self::assertSame(0, $report('normal')['rows']->total());
         self::assertGreaterThanOrEqual(2, $report('all')['rows']->total());
 

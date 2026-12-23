@@ -129,6 +129,7 @@
         const all=document.querySelector('[data-collection-select-all]'),copy=bulk.querySelector('[data-bulk-copy]'),remindSelected=bulk.querySelector('[data-bulk-remind]'),status=bulk.querySelector('[data-bulk-status]');
         const copyReminded=bulk.querySelector('[data-copy-reminded]');
         const changeRecovery=bulk.querySelector('[data-bulk-recovery]');
+        const discountExport=bulk.querySelector('[data-discount-export]');
         const discount=bulk.querySelector('[data-bulk-discount]');
         const discountDialog=bulk.querySelector('[data-bulk-discount-dialog]');
         const recoveryDialog=bulk.querySelector('[data-bulk-recovery-dialog]');
@@ -147,6 +148,10 @@
             copy.disabled=busy||!count;remindSelected.disabled=busy||!count;
             if(closePeriodic)closePeriodic.disabled=busy||!count;
             if(changeRecovery)changeRecovery.disabled=busy||!count;
+            if(discountExport){
+                discountExport.disabled=busy;
+                discountExport.textContent=count ? `Xuất Excel cho ${count} khách đã chọn` : 'Xuất Excel theo bộ lọc';
+            }
             if(discount)discount.disabled=busy||!count;
             if(copyReminded)copyReminded.disabled=busy||!reminded.size;
             all.checked=boxes.length>0&&count===boxes.length;all.indeterminate=count>0&&count<boxes.length;all.disabled=busy||!boxes.length;

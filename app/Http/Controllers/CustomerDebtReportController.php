@@ -38,6 +38,8 @@ class CustomerDebtReportController extends Controller
         $this->authorizeDebtManagement($request);
         $data = $request->validate(['report_source' => 'nullable|in:sheet,system', 'payment_mode' => 'nullable|in:all,cycle', 'scope' => 'nullable|in:all,orders', 'from' => 'nullable|required_if:scope,orders|date_format:Y-m-d', 'to' => 'nullable|required_if:scope,orders|date_format:Y-m-d|after_or_equal:from', 'search' => 'nullable|string|max:150', 'sale' => 'nullable|string|max:100', 'balance' => 'nullable|in:debt,all,settled,credit', 'recovery' => 'nullable|in:normal,difficult,unrecoverable,discounted,all', 'status' => ['nullable', Rule::in(array_merge(array_keys(DebtCollectionService::STATUSES), ['all', 'follow_up_due']))], 'min_debt' => 'nullable|integer|min:0|max:999999999999999', 'per_page' => 'nullable|in:20,30,50,100,200,300', 'page' => 'nullable|integer|min:1', 'sort' => 'nullable|in:balance,period_increase,days_without_purchase,days_without_payment', 'direction' => 'nullable|in:asc,desc',
             'export' => 'nullable|in:xlsx',
+            'selected' => 'sometimes|array|min:1|max:300',
+            'selected.*' => 'required|string|max:150',
             'sort_order' => 'sometimes|array:balance,period_increase,days_without_purchase,days_without_payment',
             'sort_order.*' => 'required|in:asc,desc',
         ]);
@@ -193,9 +195,13 @@ class CustomerDebtReportController extends Controller
         });
         $compactDebtTable = ($data['recovery'] ?? 'normal') === 'difficult';
         if (($data['export'] ?? null) === 'xlsx') {
-            if (($data["recovery"] ?? null) === "discounted") {
+            if (($data['recovery'] ?? null) === 'discounted') {
+                if (isset($data['selected'])) {
+                    $visible = $visible->whereInStrict('identity', $data['selected']);
+                }
+
                 return Excel::download(
-                    new DiscountedCustomerDebtExport($visible, $reviews),
+                    new DiscountedCustomerDebtExport($visible, $reviews, $data['from'] ?? null, $data['to'] ?? null),
                     "chiet-khau-khach-hang-".now()->format("Ymd-His").".xlsx",
                 );
             }
