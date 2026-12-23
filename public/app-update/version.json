@@ -1,10 +1,10 @@
 {
-  "version": "1.1.39",
-  "version_code": 82,
-  "apk_url": "https://hoanglongtnt.com/app-update/app-release-1.1.39.apk",
+  "version": "1.1.40",
+  "version_code": 83,
+  "apk_url": "https://hoanglongtnt.com/app-update/app-release-1.1.40.apk",
   "ios_url": "",
   "force_update": false,
-  "message": "Bản 1.1.39 hiển thị trạng thái đóng hàng và điều chuyển. Chỉ cho nhận đơn khi sẵn sàng, chặn thao tác trùng và giảm số lần tải lại danh sách.",
+  "message": "Bản 1.1.40 kiểm tra lại trạng thái giao hàng khi mất kết nối hoặc gặp lỗi giới hạn yêu cầu, giúp tránh gửi trùng thao tác hoàn thành đơn.",
   "requires_reinstall": false,
-  "sha256": "7e8d8370ffd87d595e75e4552f36782e2a7306cfceda8d605e1cefba7143e07d"
+  "sha256": "259ab005ec7ba6177edfc022adc793080986904aec336e28ce4380d27d56861d"
 }
