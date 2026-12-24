@@ -270,6 +270,7 @@
         'price' => (float) ($variant->latestPriceRule?->price ?? $variant->price ?? $variant->product?->default_price ?? $variant->product?->price ?? 0),
         'min_price' => (float) ($variant->latestPriceRule?->min_price ?? 0),
         'sale_price_fixed' => $variant->isSalePriceFixed(),
+        'unit_label' => $variant->product?->unit_label ?: 'Cái',
         'product_name' => $variant->product?->name ?: 'Sản phẩm',
     ])->values();
     $draftCustomerIndexUrl = ($monitoringEmbedded ?? false)
@@ -461,12 +462,15 @@
                                                     $pricedByKg = (bool) ($itemVariant?->is_priced_by_kg ?? $itemVariant?->product?->is_priced_by_kg ?? true);
                                                     $lineTotal = ($pricedByKg ? $totalWeight : $quantity) * $unitPrice;
                                                     $productName = $itemVariant?->product?->name ?? ($item['product_text'] ?? 'Sản phẩm');
+                                                    $unitLabel = $itemVariant?->product?->unit_label ?: 'Cái';
                                                 @endphp
                                                 <tr>
                                                     <td><span class="draft-template-product-name">{{ $productName }}</span>@if($itemVariant?->sku)<span class="d-block text-muted">{{ $itemVariant->sku }}</span>@endif</td>
                                                     <td class="text-end fw-bold">{{ number_format($quantity, 0, ',', '.') }}</td>
                                                     <td class="text-end">{{ $itemVariant?->size ?: number_format($weight, 2, '.', '') }}</td>
-                                                    <td class="text-end fw-bold">{{ rtrim(rtrim(number_format($totalWeight, 3, ',', '.'), '0'), ',') }} kg</td>
+                                                    <td class="text-end fw-bold">
+                                                        {{ $pricedByKg ? rtrim(rtrim(number_format($totalWeight, 3, ',', '.'), '0'), ',').' kg' : number_format($quantity, 0, ',', '.').' '.mb_strtolower($unitLabel) }}
+                                                    </td>
                                                     <td class="text-end">{{ number_format($unitPrice, 0, ',', '.') }}đ</td>
                                                     <td class="text-end fw-bold">{{ number_format($lineTotal, 0, ',', '.') }}đ</td>
                                                 </tr>
@@ -596,6 +600,8 @@
                                                 $editQuantity = max(1, (int) ($item['quantity'] ?? 1));
                                                 $editPrice = max(0, (float) ($item['unit_price'] ?? 0));
                                                 $editSalePriceFixed = (bool) ($selectedVariant?->isSalePriceFixed() ?? false);
+                                                $editPricedByKg = (bool) ($selectedVariant?->is_priced_by_kg ?? $selectedVariant?->product?->is_priced_by_kg ?? true);
+                                                $editUnitLabel = $selectedVariant?->product?->unit_label ?: 'Cái';
                                             @endphp
                                             <tr data-draft-item>
                                                 <td><button type="button" class="btn btn-sm btn-outline-danger js-remove-draft-item" title="Xóa sản phẩm" aria-label="Xóa sản phẩm"><i class="bi bi-x"></i></button></td>
@@ -630,7 +636,10 @@
                                                     </div>
                                                 </td>
                                                 <td class="text-end">
-                                                    <span class="draft-edit-line-weight">{{ rtrim(rtrim(number_format($item['total_weight'] ?? ($editQuantity * $editWeight), 3, ',', '.'), '0'), ',') }}kg</span>
+                                                    <span class="draft-edit-line-weight">
+                                                        {{ $editPricedByKg ? rtrim(rtrim(number_format($item['total_weight'] ?? ($editQuantity * $editWeight), 3, ',', '.'), '0'), ',').' kg' : number_format($editQuantity, 0, ',', '.').' '.mb_strtolower($editUnitLabel) }}
+                                                    </span>
+                                                    @if($editPricedByKg)
                                                     <div class="draft-edit-weight-field" hidden>
                                                         <div class="draft-number-stepper">
                                                             <input type="text" name="item_total_weight" class="form-control form-control-sm draft-edit-total-weight"
@@ -644,8 +653,9 @@
                                                         </div>
                                                         <span>kg</span>
                                                     </div>
+                                                    @endif
                                                 </td>
-                                                <td class="text-end draft-edit-line-total">{{ number_format($editQuantity * $editWeight * $editPrice, 0, ',', '.') }}đ</td>
+                                                <td class="text-end draft-edit-line-total">{{ number_format(($editPricedByKg ? ($item['total_weight'] ?? ($editQuantity * $editWeight)) : $editQuantity) * $editPrice, 0, ',', '.') }}đ</td>
                                             </tr>
                                         @endforeach
                                         </tbody>
@@ -937,7 +947,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const calculatedWeight = row => Number((quantity(row) * weight(row)).toFixed(3));
     const enteredWeight = row => {
         const input = weightField(row);
-        return !input.disabled && input.dataset.manualWeight === '1' ? parseWeightInput(input.value) : null;
+        return input && !input.disabled && input.dataset.manualWeight === '1' ? parseWeightInput(input.value) : null;
     };
     const totalWeight = row => enteredWeight(row) ?? calculatedWeight(row);
     const billableQuantity = row => variants.find(variant => Number(variant.id) === Number(row.querySelector('.js-draft-variant').value))?.is_priced_by_kg === false
@@ -984,13 +994,18 @@ document.addEventListener('DOMContentLoaded', () => {
         editor.querySelectorAll('[data-draft-item]').forEach(row => {
             const lineWeight = totalWeight(row);
             const input = weightField(row);
-            if (input.dataset.manualWeight !== '1' && document.activeElement !== input) {
+            if (input && input.dataset.manualWeight !== '1' && document.activeElement !== input) {
                 input.value = weightInputFormat.format(lineWeight);
                 input.setCustomValidity('');
             }
             const lineTotal = billableQuantity(row) * price(row);
             row.querySelector('.draft-edit-price-value').value = formatPrice(price(row));
-            row.querySelector('.draft-edit-line-weight').textContent = `${weightFormat.format(lineWeight)} kg`;
+            const variantId = Number(row.querySelector('.js-draft-variant')?.value || 0);
+            const catalogVariant = variants.find(candidate => Number(candidate.id) === variantId);
+            const lineWeightLabel = catalogVariant?.is_priced_by_kg === false
+                ? `${weightFormat.format(quantity(row))} ${String(catalogVariant.unit_label || 'Cái').toLocaleLowerCase('vi')}`
+                : `${weightFormat.format(lineWeight)} kg`;
+            row.querySelector('.draft-edit-line-weight').textContent = lineWeightLabel;
             row.querySelector('.draft-edit-line-total').textContent = money(lineTotal);
             total += lineTotal;
         });

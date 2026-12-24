@@ -320,7 +320,7 @@ class TextOrderImportController extends Controller
         $variants = ProductVariant::query()
             ->with(['product.avatar.media', 'latestPriceRule'])
             ->orderBy('name')
-            ->get(['id', 'product_id', 'name', 'sku', 'size', 'kg', 'price']);
+            ->get(['id', 'product_id', 'name', 'sku', 'size', 'kg', 'price', 'is_priced_by_kg']);
         $truckStations = TruckStation::query()
             ->with('brand:id,name')
             ->where('is_active', true)
