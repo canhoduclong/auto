@@ -632,6 +632,36 @@ class CustomerDebtMonitorTest extends TestCase
         self::assertSame(['NEW01'], $data['rows']->pluck('code')->all());
     }
 
+    public function test_google_customer_bulk_create_only_creates_selected_new_customers_once(): void
+    {
+        \Illuminate\Support\Facades\Event::fake(['eloquent.created: App\Models\Customer']);
+        $importer = $this->sheetCustomerImporter($this->customerSheetValues([
+            ['CRM01', 'Chị Bình', '', '1000'],
+            ['NEW01', 'Khách một', '', '1000'],
+            ['NEW02', 'Khách hai', '', '1000'],
+            ['NEW03', 'Khách ba', '', '1000'],
+        ]));
+        $actor = $this->user('admin');
+        $token = $importer->load($actor);
+        $rows = collect($importer->plan($importer->snapshot($token, $actor)))->keyBy('code');
+        $controller = new \App\Http\Controllers\GoogleSheetCustomerImportController;
+        $params = ['preview' => $token, 'status' => 'pending_link', 'bulk_create' => '1'];
+        try {
+            $controller->commit($this->request($params, 'admin'), $importer);
+            self::fail('Empty selection accepted.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            self::assertArrayHasKey('create_source_keys', $exception->errors());
+        }
+        $keys = [$rows['NEW01']['key'], $rows['NEW03']['key']];
+        $request = $this->request($params + ['create_source_keys' => [...$keys, $rows['CRM01']['key']]], 'admin');
+        $request->headers->set('Accept', 'application/json');
+        $result = $controller->commit($request, $importer)->getData(true);
+        self::assertSame(['created' => 2, 'linked' => 0, 'skipped' => 1, 'errors' => 0], $result['counts']);
+        self::assertEqualsCanonicalizing($keys, array_keys((new CustomerDebtSheetService)->mappings()));
+        self::assertSame(0, $controller->commit($request, $importer)->getData(true)['counts']['created']);
+        self::assertSame(4, DB::table('customers')->count());
+    }
+
     public function test_pending_google_customer_bulk_link_only_applies_selected_matches(): void
     {
         $importer = $this->sheetCustomerImporter($this->customerSheetValues([

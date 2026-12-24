@@ -12,6 +12,8 @@ class PackedOrderWorkflow
 {
     public function assertCanStart(Order $order): void
     {
+        abort_if($order->packingClosedByAccounting(),
+            422, 'Đơn đã xác nhận doanh thu, không cần đóng hàng lại.');
         abort_if($order->deliveryHasStarted() || $order->warehouseTransfers()
             ->where('status', '!=', WarehouseTransfer::STATUS_CANCELLED)->exists(),
             422, 'Đơn đã chuyển kho hoặc giao hàng, không thể nhận đóng lại trực tiếp.');

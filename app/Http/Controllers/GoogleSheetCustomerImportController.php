@@ -54,7 +54,7 @@ class GoogleSheetCustomerImportController extends Controller
         });
         $page = (int) ($data['page'] ?? 1);
         $lastPage = max(1, (int) ceil($visible->count() / 40));
-        if ($pendingOnly && $page > $lastPage) {
+        if (($pendingOnly || ($data['status'] ?? null) === 'create') && $page > $lastPage) {
             return redirect()->route('customers.sheet-import.index', array_replace($data, ['page' => $lastPage]));
         }
         $rows = new \Illuminate\Pagination\LengthAwarePaginator($visible->forPage($page, 40)->values(), $visible->count(), 40, $page, ['path' => $request->url(), 'query' => $request->except('page')]);
@@ -121,25 +121,31 @@ class GoogleSheetCustomerImportController extends Controller
         $this->authorizeImport($request);
         $data = $request->validate([
             'preview' => 'required|uuid',
-            'source_key' => 'prohibits:link_source_keys|nullable|string|size:64|regex:/^[a-f0-9]{64}$/',
+            'source_key' => 'prohibits:link_source_keys,create_source_keys|nullable|string|size:64|regex:/^[a-f0-9]{64}$/',
             'link_source_keys' => [
-                Rule::requiredIf($request->input('status') === 'pending_link' && !$request->filled('source_key')),
+                Rule::requiredIf(!$request->has('create_source_keys') && !$request->has('bulk_create') && $request->input('status') === 'pending_link' && !$request->filled('source_key')),
                 'array', 'list', 'min:1', 'max:40',
             ],
+            'bulk_create' => 'sometimes|in:1|prohibits:source_key,link_source_keys',
+            'create_source_keys' => 'required_if:bulk_create,1|prohibits:link_source_keys|array|list|min:1|max:40',
+            'create_source_keys.*' => 'required|distinct|string|size:64|regex:/^[a-f0-9]{64}$/',
             'link_source_keys.*' => 'required|distinct|string|size:64|regex:/^[a-f0-9]{64}$/',
             'page' => 'nullable|integer|min:1',
             'search' => 'nullable|string|max:150',
             'status' => 'nullable|in:all,pending_link,link,create,update,unchanged,conflict,imported,skip,error',
-        ], ['link_source_keys.required' => 'Vui lòng chọn ít nhất một dòng sẵn sàng ghép.']);
+        ], ['create_source_keys.required_if' => 'Vui lòng chọn khách cần tạo.', 'link_source_keys.required' => 'Vui lòng chọn ít nhất một dòng sẵn sàng ghép.']);
         $canCreate = Gate::forUser($request->user())->allows('create', Customer::class);
-        $selectedLinks = $data['link_source_keys'] ?? null;
+        $creating = isset($data['create_source_keys']);
+        abort_if($creating && !$canCreate, 403);
+        $selectedKeys = $data['create_source_keys'] ?? $data['link_source_keys'] ?? null;
         $counts = $service->commit(
-            $data['preview'], $request->user(), $canCreate, $selectedLinks !== null ? count($selectedLinks) : 25,
-            $data['source_key'] ?? null, $selectedLinks
+            $data['preview'], $request->user(), $canCreate, $selectedKeys !== null ? count($selectedKeys) : 25,
+            $data['source_key'] ?? null, $selectedKeys, $creating ? 'create' : 'link'
         );
         $url = route('customers.sheet-import.index', array_intersect_key($data, array_flip(['preview', 'page', 'search', 'status'])));
-        if ($selectedLinks !== null) {
-            $message = "Đã ghép {$counts['linked']} khách. Bỏ qua {$counts['skipped']} dòng chưa đủ điều kiện. Lỗi {$counts['errors']} dòng.";
+        if ($selectedKeys !== null) {
+            $action = $creating ? "Đã tạo {$counts['created']} khách mới" : "Đã ghép {$counts['linked']} khách";
+            $message = "$action. Bỏ qua {$counts['skipped']} dòng chưa đủ điều kiện. Lỗi {$counts['errors']} dòng.";
             if ($request->expectsJson()) {
                 return response()->json(compact('counts', 'message', 'url'));
             }

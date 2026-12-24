@@ -51,6 +51,58 @@ class PackedTransferInventoryTest extends TestCase
         foreach ($this->tables as $table) DB::statement('DROP TEMPORARY TABLE IF EXISTS `'.$table.'`');
         $this->app->flush(); restore_error_handler(); restore_exception_handler(); parent::tearDown();
     }
+    public function test_delivered_reconciled_order_is_restored_and_cannot_reenter_packing(): void
+    {
+        foreach ([
+            'orders' => 'status varchar(60), delivered_at datetime, trash_at datetime, is_return_order tinyint, needs_operational_completion tinyint default 0, amount_due decimal',
+            'accounting_reconciliations' => 'order_id int, status varchar(60), confirmed_at datetime',
+            'order_items' => 'order_id int',
+        ] as $table => $columns) {
+            DB::statement("CREATE TEMPORARY TABLE $table (id BIGINT AUTO_INCREMENT PRIMARY KEY, created_at datetime, updated_at datetime, $columns)");
+            $this->tables[] = $table;
+        }
+        foreach ([1, 2, 3, 4, 5] as $id) {
+            DB::table('orders')->insert(['id' => $id, 'status' => 'approved', 'amount_due' => 4494800,
+                'delivered_at' => $id === 3 ? null : '2026-09-14 13:21:34', 'needs_operational_completion' => $id === 4,
+                'is_return_order' => $id === 5]);
+            DB::table('accounting_reconciliations')->insert(['order_id' => $id, 'status' => $id === 2 ? 'pending' : 'confirmed',
+                'confirmed_at' => '2026-09-14 15:10:32']);
+        }
+        DB::table('orders')->insert(['id' => 6, 'status' => 'completed', 'delivered_at' => '2026-09-14 13:21:34',
+            'needs_operational_completion' => false, 'is_return_order' => false]);
+        DB::table('accounting_reconciliations')->insert(['order_id' => 6, 'status' => 'confirmed',
+            'confirmed_at' => '2026-09-14 15:10:32']);
+        DB::table('order_items')->insert(['id' => 1849, 'order_id' => 1]);
+        DB::table('order_items')->insert(['id' => 1850, 'order_id' => 6]);
+        DB::table('inventories')->insert([
+            'id' => 7, 'warehouse_id' => 1, 'product_variant_id' => 1,
+            'quantity' => 24, 'reserved_quantity' => 24,
+        ]);
+        DB::table('inventory_reservations')->delete();
+        DB::table('inventory_reservations')->insert(['order_item_id' => 1849, 'inventory_id' => 7, 'quantity' => 24]);
+        DB::table('inventory_reservations')->insert(['order_item_id' => 1850, 'inventory_id' => 7, 'quantity' => 24]);
+        $order = Order::findOrFail(1);
+        try {
+            app(\App\Services\PackedOrderWorkflow::class)->assertCanStart($order);
+            self::fail('Reconciled order accepted for packing');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $error) {
+            self::assertSame(422, $error->getStatusCode());
+        }
+        $migration = require database_path('migrations/2026_12_24_100000_restore_completed_status_for_reconciled_packing_orders.php');
+        $migration->up();
+        $migration->up();
+        $cleanupMigration = require database_path('migrations/2026_12_24_100001_release_reconciled_completed_order_reservations.php');
+        $cleanupMigration->up();
+        self::assertSame(['completed', 'approved', 'approved', 'approved', 'approved'], DB::table('orders')->whereIn('id', [1, 2, 3, 4, 5])->orderBy('id')->pluck('status')->all());
+        self::assertSame(4494800, (int) $order->refresh()->amount_due);
+        self::assertSame(0, DB::table('inventory_reservations')->count());
+        self::assertSame(0, (int) DB::table('inventories')->where('id', 7)->value('reserved_quantity'));
+        self::assertFalse(Order::findOrFail(2)->packingClosedByAccounting());
+        self::assertFalse(Order::findOrFail(4)->packingClosedByAccounting());
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $order->update(['status' => Order::STATUS_APPROVED]);
+    }
+
     public function test_received_order_requires_explicit_admin_reopening_and_records_both_specifications(): void
     {
         foreach ([

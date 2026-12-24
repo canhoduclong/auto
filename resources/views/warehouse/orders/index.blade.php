@@ -1230,6 +1230,7 @@
                         <option value="packing" {{ ($status ?? '') === 'packing' ? 'selected' : '' }}>Đang đóng gói</option>
                         <option value="packed" {{ ($status ?? '') === 'packed' ? 'selected' : '' }}>Đã đóng gói</option>
                         <option value="packed_waiting_pickup" {{ ($status ?? '') === 'packed_waiting_pickup' ? 'selected' : '' }}>Chờ shipper nhận</option>
+                        <option value="completed" @selected(($status ?? '') === 'completed')>Hoàn thành</option>
                     </select>
                 </div>
                 <div class="col-md-8 d-flex gap-2 wh-orders-filter-actions">

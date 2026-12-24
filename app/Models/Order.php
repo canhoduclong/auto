@@ -166,6 +166,16 @@ class Order extends Model
             $order->shipper_id ??= $order->resolveDefaultShipperId();
         });
 
+        static::updating(function (Order $order): void {
+            if ($order->isDirty('status')
+                && in_array($order->status, [self::STATUS_APPROVED, self::STATUS_READY_TO_PACK, self::STATUS_PACKING], true)
+                && $order->packingClosedByAccounting()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'status' => 'Đơn đã xác nhận doanh thu. Cần hủy xác nhận đối soát trước khi đưa về đóng hàng.',
+                ]);
+            }
+        });
+
         // Công nợ đơn hàng chỉ được ghi nhận sau khi kế toán xác nhận đối soát.
         // Chặn mọi luồng cập nhật tổng tiền/thanh toán vô tình làm phát sinh nợ sớm.
         static::saving(function (Order $order): void {
@@ -313,6 +323,12 @@ class Order extends Model
     private const DELIVERY_STARTED = [
         'picked_up', 'delivering', 'shipping', 'in_delivery', 'delivered', 'completed', 'returned',
     ];
+
+    public function packingClosedByAccounting(): bool
+    {
+        return !$this->is_return_order && !$this->needs_operational_completion
+            && $this->accountingReconciliation()->where('status', AccountingReconciliation::STATUS_CONFIRMED)->exists();
+    }
 
     public function deliveryHasStarted(): bool
     {

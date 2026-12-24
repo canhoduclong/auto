@@ -54,9 +54,21 @@
         <a href="{{ request()->fullUrlWithQuery(['status'=>$state,'page'=>1]) }}" class="sheet-customer-stat {{ request('status','all') === $state ? 'active' : '' }}"><strong>{{ number_format($stat[1],0,',','.') }}</strong><span>{{ $stat[0] }}</span></a>
         @endforeach
     </div>
+    @php($selectCreates = $canCreate && ($pendingOnly || request('status') === 'create'))
     <div class="card"><div class="card-body d-flex flex-wrap justify-content-between gap-3 align-items-end">
         <form method="GET" class="d-flex flex-wrap gap-2 align-items-end"><input type="hidden" name="preview" value="{{ request('preview') }}"><div><label class="form-label" for="sheet-import-search">Tên / mã khách</label><input id="sheet-import-search" name="search" value="{{ request('search') }}" maxlength="150" class="form-control"></div><div><label class="form-label" for="sheet-import-status">Phân loại</label><select id="sheet-import-status" name="status" class="form-select">@foreach(['all'=>'Tất cả','pending_link'=>'Chờ ghép','link'=>'Ghép khách hiện có','create'=>'Khách mới','update'=>'Có thay đổi','unchanged'=>'Không thay đổi','conflict'=>'Cần xử lý','imported'=>'Đã import','skip'=>'Bỏ qua','error'=>'Import lỗi'] as $value=>$label)<option value="{{ $value }}" @selected(request('status','all') === $value)>{{ $label }}</option>@endforeach</select></div><button class="btn btn-primary">Lọc</button></form>
         @unless($pendingOnly)<form method="POST" action="{{ route('customers.sheet-import.commit') }}" data-sheet-import-commit>@csrf<input type="hidden" name="preview" value="{{ request('preview') }}"><button class="btn btn-primary" @disabled($readyCount === 0)>{{ $syncMode ? 'Áp dụng đồng bộ' : 'Import' }} {{ $readyCount }} khách đã sẵn sàng</button></form>@endunless
+        @if($selectCreates)
+            <form id="sheet-selected-creates" method="POST" action="{{ route('customers.sheet-import.commit') }}" data-sheet-link-ajax>
+                @csrf
+                <input type="hidden" name="bulk_create" value="1">
+                <input type="hidden" name="preview" value="{{ request('preview') }}">
+                <input type="hidden" name="status" value="{{ request('status') }}">
+                <input type="hidden" name="page" value="{{ $rows->currentPage() }}">
+                <input type="hidden" name="search" value="{{ request('search') }}">
+                <button type="submit" class="btn btn-success" data-create-selected disabled>Tạo khách mới đã chọn</button>
+            </form>
+        @endif
         @if($pendingOnly)
             <form id="sheet-selected-links" method="POST" action="{{ route('customers.sheet-import.commit') }}" data-sheet-link-ajax>
                 @csrf
@@ -68,18 +80,25 @@
             </form>
         @endif
     </div>
-        @if($pendingOnly)<div class="small text-muted px-3 pb-3">Chọn các dòng đã xác định được khách hệ thống trên trang này.</div>@endif
+        @if($selectCreates)
+            <div class="small text-muted px-3 pb-3">Chọn khách trên trang này. Nút tạo mới chỉ xử lý các dòng “Tạo khách mới”. @if($pendingOnly)Nút ghép chỉ xử lý các dòng có khách hệ thống.@endif</div>
+        @elseif($pendingOnly)
+            <div class="small text-muted px-3 pb-3">Chọn các dòng đã xác định được khách hệ thống trên trang này.</div>
+        @endif
         @unless($pendingOnly)<div class="small text-muted px-3 pb-3">Nút import xử lý toàn bộ khách đã sẵn sàng trong bản xem trước, gồm cả các trang khác. Các dòng “Cần xử lý” và “Bỏ qua” được giữ lại. @if(!$canCreate)Tài khoản chưa có quyền tạo khách mới; chỉ thực hiện ghép khách hiện có. @endif</div>@endunless
         <div class="table-responsive sheet-customer-scroll"><table class="table table-hover mb-0"><thead><tr>
-            @if($pendingOnly)<th class="sheet-customer-select"><input type="checkbox" class="form-check-input" data-select-sheet-links aria-label="Chọn tất cả dòng sẵn sàng ghép trên trang này"></th>@endif
+            @if($pendingOnly || $selectCreates)<th class="sheet-customer-select"><input type="checkbox" class="form-check-input" data-select-sheet-links aria-label="Chọn tất cả dòng có thể xử lý trên trang này"></th>@endif
             <th>Khách trong Sheet</th><th>NVKD nguồn</th><th>Khách hệ thống / Khách mới</th><th>Trạng thái</th><th></th></tr></thead><tbody>
         @forelse($rows as $row)
         <tr>
-        @if($pendingOnly)
+        @if($pendingOnly || $selectCreates)
             <td class="sheet-customer-select">
                 @if($row['status'] === 'link')
                     <input type="checkbox" class="form-check-input" name="link_source_keys[]" value="{{ $row['key'] }}"
                            form="sheet-selected-links" data-sheet-link aria-label="Chọn ghép {{ $row['name'] }}">
+                @elseif($selectCreates && $row['status'] === 'create')
+                    <input type="checkbox" class="form-check-input" name="create_source_keys[]" value="{{ $row['key'] }}"
+                           form="sheet-selected-creates" data-sheet-link aria-label="Chọn tạo mới {{ $row['name'] }}">
                 @endif
             </td>
         @endif
@@ -107,7 +126,7 @@
         </form>
         @endif
         @if($row['status'] !== 'imported')<button type="button" class="btn btn-sm btn-outline-primary sheet-customer-choice" data-key="{{ $row['key'] }}" data-source-name="{{ $row['name'] }}" data-name="{{ $row['new_name'] }}" data-code="{{ $row['new_code'] }}" data-sale="{{ $row['sale_id'] }}" data-customer="{{ $row['target']?->id }}" data-target="{{ $row['target']?->name }}" data-status="{{ $row['status'] }}" data-phone="{{ $row['phone'] }}" data-address="{{ $row['address'] }}" data-delivery-time="{{ $row['delivery_time'] }}" data-revision="{{ $row['target_revision'] }}" data-sync-fields="{{ json_encode($row['sync_preferences']) }}" data-can-update="{{ $row['can_update'] ? '1' : '0' }}">Chọn ghép / tạo</button>@endif</td></tr>
-        @empty<tr><td colspan="{{ $pendingOnly ? 6 : 5 }}" class="text-center text-muted py-4">{{ $pendingOnly ? 'Không có khách đang chờ ghép trong bản xem trước.' : 'Không có khách phù hợp.' }}</td></tr>@endforelse
+        @empty<tr><td colspan="{{ ($pendingOnly || $selectCreates) ? 6 : 5 }}" class="text-center text-muted py-4">{{ $pendingOnly ? 'Không có khách đang chờ ghép trong bản xem trước.' : 'Không có khách phù hợp.' }}</td></tr>@endforelse
         </tbody></table></div><div class="card-body">{{ $rows->links() }}</div>
     </div>
     </div>
@@ -157,13 +176,24 @@
         const checks = [...resultsPanel.querySelectorAll('[data-sheet-link]')];
         const all = resultsPanel.querySelector('[data-select-sheet-links]');
         const button = resultsPanel.querySelector('[data-apply-selected]');
-        if (!all || !button) return;
+        const create = resultsPanel.querySelector('[data-create-selected]');
+        if (!all) return;
         const selected = checks.filter(check => check.checked).length;
         all.disabled = applyingLinks || checks.length === 0;
         all.checked = checks.length > 0 && selected === checks.length;
         all.indeterminate = selected > 0 && selected < checks.length;
-        button.disabled = applyingLinks || selected === 0;
-        button.textContent = applyingLinks ? 'Đang áp dụng…' : (selected ? 'Ghép ' + selected + ' dòng đã chọn' : 'Ghép các dòng đã chọn');
+        const creates = checks.filter(check => check.checked && check.name === 'create_source_keys[]').length;
+        const links = selected - creates;
+        if (button) {
+            button.disabled = applyingLinks || !links;
+            button.textContent = links ? 'Ghép ' + links + ' dòng đã chọn' : 'Ghép các dòng đã chọn';
+        }
+        const importAll = resultsPanel.querySelector('[data-sheet-import-commit] button');
+        if (create && importAll) importAll.disabled = applyingLinks || selected > 0 || checks.length === 0;
+        if (create) {
+            create.disabled = applyingLinks || !creates;
+            create.textContent = creates ? 'Tạo ' + creates + ' khách mới đã chọn' : 'Tạo khách mới đã chọn';
+        }
     };
     const refreshResults = async url => {
         const response = await fetch(url, {headers:{Accept:'text/html','X-Requested-With':'XMLHttpRequest'}});
@@ -171,9 +201,9 @@
         const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
         const updated = doc.querySelector('[data-sheet-import-results]');
         if (!updated) throw new Error('Không tải lại được bản xem trước. Vui lòng làm mới trang.');
-        const selectedKeys = new Set([...resultsPanel.querySelectorAll('[data-sheet-link]:checked')].map(check => check.value));
+        const selectedKeys = new Set([...resultsPanel.querySelectorAll('[data-sheet-link]:checked')].map(check => check.name + check.value));
         resultsPanel.replaceChildren(...updated.childNodes);
-        resultsPanel.querySelectorAll('[data-sheet-link]').forEach(check => { check.checked = selectedKeys.has(check.value); });
+        resultsPanel.querySelectorAll('[data-sheet-link]').forEach(check => { check.checked = selectedKeys.has(check.name + check.value); });
         if (response.url) history.replaceState(history.state, '', response.url);
         syncLinkSelection();
     };
@@ -191,6 +221,10 @@
 
         const body = new FormData(form);
         if (form.id === 'sheet-selected-links' && !body.has('link_source_keys[]')) return;
+        if (form.id === 'sheet-selected-creates') {
+            const count = body.getAll('create_source_keys[]').length;
+            if (!count || !confirm('Tạo ' + count + ' khách mới từ các dòng đã chọn trên trang này?')) return;
+        }
         applyingLinks = true;
         const controls = [...resultsPanel.querySelectorAll('[data-sheet-link], [data-sheet-link-ajax] button, .sheet-customer-choice')]
             .filter(control => !control.disabled);
@@ -216,8 +250,9 @@
     if (resultsPanel) syncLinkSelection();
 
     document.querySelectorAll('[data-sheet-import-loading]').forEach(form => form.addEventListener('submit', () => { const button=form.querySelector('button'); button.disabled=true;button.textContent='Đang xử lý…'; }));
-    const commitForm=document.querySelector('[data-sheet-import-commit]');
-    if(commitForm)commitForm.addEventListener('submit',async event=>{
+    resultsPanel?.addEventListener('submit',async event=>{
+        const commitForm = event.target;
+        if (!commitForm.matches('[data-sheet-import-commit]')) return;
         event.preventDefault();const button=commitForm.querySelector('button');if(button.disabled)return;
         button.disabled=true;let completed=0;
         try{
