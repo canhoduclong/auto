@@ -1128,6 +1128,12 @@ Route::middleware(['auth', 'assigned'])->group(function () {
 
     Route::resource('customertype', CustomerTypeController::class)->middleware('permission');
     Route::resource('warehouses', WarehouseController::class)->middleware('permission');
+    Route::post('inventories/variants/{variant}/stock-in', [InventoryController::class, 'stockInVariant'])
+        ->name('inventories.variant.stock-in')
+        ->middleware('permission');
+    Route::post('inventories/variants/{variant}/stocktake', [InventoryController::class, 'stocktakeVariant'])
+        ->name('inventories.variant.stocktake')
+        ->middleware('permission');
     Route::resource('inventories', InventoryController::class)->middleware('permission');
     Route::resource('inventory-movements', InventoryMovementController::class)->middleware('permission');
     Route::resource('inventory-documents', InventoryDocumentController::class)->middleware('permission');

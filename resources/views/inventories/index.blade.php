@@ -334,6 +334,7 @@
                                         <th class="text-end">On hand</th>
                                         <th class="text-end">Giu cho</th>
                                         <th class="text-end">Kha dung</th>
+                                        <th style="min-width: 360px;">Nhap kho / kiem ke</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -344,10 +345,30 @@
                                             <td class="text-end">{{ number_format((float) $variant->on_hand_sum) }}</td>
                                             <td class="text-end">{{ number_format((float) $variant->reserved_sum) }}</td>
                                             <td class="text-end fw-semibold text-success">{{ number_format((float) $variant->available_sum) }}</td>
+                                            <td>
+                                                @if($warehouseId)
+                                                    <div class="d-flex flex-column gap-2">
+                                                        <form method="POST" action="{{ route('inventories.variant.stock-in', $variant->variant_id) }}" class="d-flex gap-2">
+                                                            @csrf
+                                                            <input type="hidden" name="warehouse_id" value="{{ $warehouseId }}">
+                                                            <input type="number" name="quantity" min="1" step="1" class="form-control form-control-sm" placeholder="So luong nhap" required>
+                                                            <button type="submit" class="btn btn-sm btn-primary text-nowrap">Nhap kho - Apply</button>
+                                                        </form>
+                                                        <form method="POST" action="{{ route('inventories.variant.stocktake', $variant->variant_id) }}" class="d-flex gap-2">
+                                                            @csrf
+                                                            <input type="hidden" name="warehouse_id" value="{{ $warehouseId }}">
+                                                            <input type="number" name="counted_quantity" min="0" step="0.001" class="form-control form-control-sm" placeholder="Thuc te tren ke" required>
+                                                            <button type="submit" class="btn btn-sm btn-warning text-nowrap">Kiem ke - Apply</button>
+                                                        </form>
+                                                    </div>
+                                                @else
+                                                    <span class="text-muted small">Chon mot kho o bo loc de thuc hien nhap kho hoac kiem ke.</span>
+                                                @endif
+                                            </td>
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="5" class="text-center text-muted py-3">San pham chua co bien the ton kho.</td>
+                                            <td colspan="6" class="text-center text-muted py-3">San pham chua co bien the ton kho.</td>
                                         </tr>
                                     @endforelse
                                 </tbody>

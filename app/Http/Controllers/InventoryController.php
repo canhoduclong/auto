@@ -3,16 +3,146 @@
 namespace App\Http\Controllers;
 
 use App\Models\Inventory;
+use App\Models\InventoryAdjustment;
 use App\Models\InventoryDocument;
+use App\Models\InventoryDocumentItem;
 use App\Models\InventoryMovement;
+use App\Models\InventoryReservation;
+use App\Models\InventoryStocktake;
 use App\Models\Order;
+use App\Models\ProductVariant;
 use App\Models\Warehouse;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 class InventoryController extends Controller
 {
+    public function stockInVariant(Request $request, ProductVariant $variant)
+    {
+        $validated = $request->validate([
+            'warehouse_id' => ['required', 'integer', 'exists:warehouses,id'],
+            'quantity' => ['required', 'integer', 'min:1'],
+            'note' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        DB::transaction(function () use ($validated, $variant): void {
+            $warehouseId = (int) $validated['warehouse_id'];
+            $quantity = (int) $validated['quantity'];
+            $inventory = Inventory::query()->firstOrCreate(
+                ['warehouse_id' => $warehouseId, 'product_variant_id' => $variant->id],
+                ['quantity' => 0, 'weight_kg' => 0, 'reserved_quantity' => 0]
+            );
+
+            $document = InventoryDocument::create([
+                'type' => 'import',
+                'warehouse_id' => $warehouseId,
+                'document_date' => today(),
+                'notes' => trim((string) ($validated['note'] ?? '')) ?: 'Nhập kho nhanh từ trang tồn kho.',
+                'user_id' => Auth::id(),
+            ]);
+            $weight = round($quantity * (float) ($variant->effective_kg ?? 0), 3);
+            InventoryDocumentItem::create([
+                'inventory_document_id' => $document->id,
+                'product_variant_id' => $variant->id,
+                'quantity' => $quantity,
+                'weight_kg' => $weight,
+                'unit_cost' => 0,
+            ]);
+            InventoryMovement::create([
+                'inventory_id' => $inventory->id,
+                'quantity' => $quantity,
+                'weight_kg' => $weight,
+                'type' => 'import',
+                'reference_id' => $document->id,
+                'reference_type' => InventoryDocument::class,
+                'user_id' => Auth::id(),
+            ]);
+            $inventory->increment('quantity', $quantity);
+            $inventory->increment('weight_kg', $weight);
+            $variant->update([
+                'stock' => (int) Inventory::where('product_variant_id', $variant->id)->sum('quantity'),
+            ]);
+        });
+
+        return back()->with('success', 'Đã nhập kho cho biến thể '.$variant->name.'.');
+    }
+
+    public function stocktakeVariant(Request $request, ProductVariant $variant)
+    {
+        $validated = $request->validate([
+            'warehouse_id' => ['required', 'integer', 'exists:warehouses,id'],
+            'counted_quantity' => ['required', 'numeric', 'min:0'],
+            'note' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        DB::transaction(function () use ($validated, $variant): void {
+            $warehouseId = (int) $validated['warehouse_id'];
+            $physicalCounted = (float) $validated['counted_quantity'];
+            $inventory = Inventory::query()->firstOrCreate(
+                ['warehouse_id' => $warehouseId, 'product_variant_id' => $variant->id],
+                ['quantity' => 0, 'weight_kg' => 0, 'reserved_quantity' => 0]
+            );
+            $packedReserved = (float) InventoryReservation::query()
+                ->where('inventory_id', $inventory->id)
+                ->whereNotNull('packed_at')
+                ->sum('quantity');
+            $systemQuantity = (float) $inventory->quantity;
+            $countedQuantity = round($physicalCounted + $packedReserved, 3);
+            $difference = round($countedQuantity - $systemQuantity, 3);
+
+            $stocktake = InventoryStocktake::create([
+                'warehouse_id' => $warehouseId,
+                'counted_at' => now(),
+                'stocktake_type' => InventoryStocktake::TYPE_CLOSING,
+                'status' => InventoryStocktake::STATUS_COMPLETED,
+                'note' => trim((string) ($validated['note'] ?? '')) ?: 'Kiểm kê từ trang tồn kho.',
+                'created_by' => Auth::id(),
+            ]);
+            $stocktake->update([
+                'code' => 'KKK-'.now()->format('Ymd').'-'.str_pad((string) $stocktake->id, 5, '0', STR_PAD_LEFT),
+            ]);
+            $stocktake->items()->create([
+                'inventory_id' => $inventory->id,
+                'product_variant_id' => $variant->id,
+                'system_quantity' => $systemQuantity,
+                'counted_quantity' => $countedQuantity,
+                'physical_counted_quantity' => $physicalCounted,
+                'packed_reserved_quantity' => $packedReserved,
+                'difference' => $difference,
+                'system_weight_kg' => (float) $inventory->weight_kg,
+                'counted_weight_kg' => (float) $inventory->weight_kg,
+                'weight_difference' => 0,
+            ]);
+
+            if (abs($difference) >= 0.001) {
+                InventoryAdjustment::create([
+                    'inventory_id' => $inventory->id,
+                    'quantity' => $difference,
+                    'weight_kg' => 0,
+                    'reason' => 'Kiểm kê '.$stocktake->code.' từ trang tồn kho',
+                    'user_id' => Auth::id(),
+                ]);
+                InventoryMovement::create([
+                    'inventory_id' => $inventory->id,
+                    'quantity' => $difference,
+                    'weight_kg' => 0,
+                    'type' => 'stocktake_adjustment',
+                    'reference_id' => $stocktake->id,
+                    'reference_type' => InventoryStocktake::class,
+                    'user_id' => Auth::id(),
+                ]);
+                $inventory->increment('quantity', $difference);
+            }
+            $variant->update([
+                'stock' => (int) Inventory::where('product_variant_id', $variant->id)->sum('quantity'),
+            ]);
+        });
+
+        return back()->with('success', 'Đã áp dụng kiểm kê cho biến thể '.$variant->name.'.');
+    }
+
     /**
      * Display a listing of the resource.
      */
