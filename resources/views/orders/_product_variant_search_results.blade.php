@@ -71,6 +71,7 @@
                                 data-variant-unit-label="{{ $product->unit_label }}"
                                 data-variant-weight="{{ number_format($weight, 3, '.', '') }}"
                                 data-variant-is-priced-by-kg="{{ $isPricedByKg ? '1' : '0' }}"
+                                data-variant-sale-price-fixed="{{ $variant->isSalePriceFixed() ? '1' : '0' }}"
                                 data-variant-image="{{ $variantImage }}">
                                 <span class="monitor-variant-size">{{ $size }}</span>
                                 <span>{{ number_format($price, 0, ',', '.') }}đ</span>

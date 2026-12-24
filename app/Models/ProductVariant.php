@@ -9,14 +9,24 @@ use Illuminate\Support\Str;
 class ProductVariant extends Model
 {
     use HasFactory;
-    protected $fillable = ['product_id', 'sku', 'inventory_name', 'name', 'slug', 'size', 'quality', 'production_date', 'stock', 'kg', 'is_priced_by_kg', 'sort_order']; // đã có sku, giá xử lý qua priceRules
+    protected $fillable = ['product_id', 'sku', 'inventory_name', 'name', 'slug', 'size', 'quality', 'production_date', 'stock', 'kg', 'is_priced_by_kg', 'sale_price_fixed_override', 'sort_order']; // đã có sku, giá xử lý qua priceRules
 
     protected $casts = [
         'kg' => 'float',
         'is_priced_by_kg' => 'boolean',
+        'sale_price_fixed_override' => 'boolean',
         'status' => 'boolean',
         'sort_order' => 'integer',
     ];
+
+    public function isSalePriceFixed(): bool
+    {
+        if ($this->sale_price_fixed_override !== null) {
+            return (bool) $this->sale_price_fixed_override;
+        }
+
+        return (bool) ($this->product?->sale_price_fixed ?? false);
+    }
 
     public function scopeWithAvailableStock(Builder $query): Builder
     {

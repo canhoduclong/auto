@@ -2,6 +2,7 @@
 namespace App\Http\Controllers; 
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use App\Models\Customer;
+use App\Models\Product;
 use App\Models\CustomerType;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -951,8 +952,9 @@ class CustomerController extends Controller
             ->where('is_active', true)
             ->orderBy('name')
             ->get(['id', 'name', 'province_id', 'ward_id']);
+        $products = Product::query()->where('status', true)->orderBy('name')->get(['id', 'name']);
 
-        return view('customers.create', compact('types', 'provinces', 'truckStations'));
+        return view('customers.create', compact('types', 'provinces', 'truckStations', 'products'));
     }
 
     // Store
@@ -999,8 +1001,14 @@ class CustomerController extends Controller
             'ward_id' => 'nullable|exists:wards,id',
             'duplicate_priority_level' => 'nullable|in:2,3',
             'duplicate_takeover' => 'nullable|boolean',
+            'promotions' => 'nullable|array',
+            'promotions.*.product_id' => 'required|exists:products,id',
+            'promotions.*.description' => 'nullable|string|max:1000',
+            'promotions.*.discount_percent' => 'required|numeric|between:0,100',
+            'promotions.*.starts_at' => 'required|date',
+            'promotions.*.ends_at' => 'nullable|date|after_or_equal:promotions.*.starts_at',
         ]);
-        if (!$request->user()->isAdmin()) unset($data['special_pickup_enabled'], $data['document_customer_kind'], $data['print_template_override']);
+        if (!$request->user()->isAdmin()) unset($data['special_pickup_enabled'], $data['document_customer_kind'], $data['print_template_override'], $data['promotions']);
 
 
         if (!(bool) ($data['use_truck_station'] ?? false)) {
@@ -1082,7 +1090,10 @@ class CustomerController extends Controller
         }
 
 
+        $promotions = $data['promotions'] ?? [];
+        unset($data['promotions']);
         $customer = Customer::create($data);
+        $this->syncPromotions($customer, $promotions);
 
         // Luôn gán priority = 1 cho user hiện tại nếu có assigned_to (khách mới hoặc khách tự do)
         $userId = $customer->assigned_to ?: (auth()->id() ?: null);
@@ -1172,9 +1183,10 @@ class CustomerController extends Controller
             ->where('is_active', true)
             ->orderBy('name')
             ->get(['id', 'name', 'province_id', 'ward_id']);
-        $customer->load('addresses');
+        $products = Product::query()->where('status', true)->orderBy('name')->get(['id', 'name']);
+        $customer->load(['addresses', 'promotions.product']);
 
-        return view('customers.edit', compact('customer', 'types', 'provinces', 'truckStations'));
+        return view('customers.edit', compact('customer', 'types', 'provinces', 'truckStations', 'products'));
     }
 
     // Update
@@ -1219,8 +1231,14 @@ class CustomerController extends Controller
             'truck_fee' => 'nullable|integer',
             'province_id' => 'nullable|exists:provinces,id',
             'ward_id' => 'nullable|exists:wards,id',
+            'promotions' => 'nullable|array',
+            'promotions.*.product_id' => 'required|exists:products,id',
+            'promotions.*.description' => 'nullable|string|max:1000',
+            'promotions.*.discount_percent' => 'required|numeric|between:0,100',
+            'promotions.*.starts_at' => 'required|date',
+            'promotions.*.ends_at' => 'nullable|date|after_or_equal:promotions.*.starts_at',
         ]);
-        if (!$request->user()->isAdmin()) unset($data['special_pickup_enabled'], $data['document_customer_kind'], $data['print_template_override']);
+        if (!$request->user()->isAdmin()) unset($data['special_pickup_enabled'], $data['document_customer_kind'], $data['print_template_override'], $data['promotions']);
 
 
         if (!(bool) ($data['use_truck_station'] ?? false)) {
@@ -1255,7 +1273,10 @@ class CustomerController extends Controller
             ])->withInput();
         }
 
+        $promotions = $data['promotions'] ?? [];
+        unset($data['promotions']);
         $customer->update($data);
+        $this->syncPromotions($customer, $promotions);
 
         if ($request->filled('address') || $selectedProvinceId || $selectedWardId) {
             $province = $selectedProvinceId ? Province::find($selectedProvinceId) : null;
@@ -1279,6 +1300,21 @@ class CustomerController extends Controller
         }
 
         return redirect()->route('customers.index')->with('success', __('customers.messages.updated'));
+    }
+
+    private function syncPromotions(Customer $customer, array $promotions): void
+    {
+        $customer->promotions()->delete();
+        foreach ($promotions as $promotion) {
+            $customer->promotions()->create([
+                'product_id' => (int) $promotion['product_id'],
+                'description' => trim((string) ($promotion['description'] ?? '')) ?: null,
+                'discount_percent' => (float) $promotion['discount_percent'],
+                'starts_at' => $promotion['starts_at'],
+                'ends_at' => $promotion['ends_at'] ?: null,
+                'active' => true,
+            ]);
+        }
     }
 
     // Delete

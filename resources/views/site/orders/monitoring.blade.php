@@ -3318,9 +3318,9 @@ document.addEventListener('click', async event => {
                     <td>${escapeHtml(item.size || '—')}</td>
                     <td class="monitor-sale-price">
                         <div class="monitor-price-stepper">
-                            <button type="button" class="btn btn-sm monitor-price-decrease" aria-label="Giảm đơn giá 100 đồng" title="Giảm 100đ" ${itemAdjustedPrice(item) <= item.minPrice ? 'disabled' : ''}>−</button>
-                            <input type="text" inputmode="numeric" aria-label="Đơn giá (đồng)" data-order-unit-price class="monitor-sale-price-value" value="${itemAdjustedPrice(item)}">
-                            <button type="button" class="btn btn-sm monitor-price-increase" aria-label="Tăng đơn giá 100 đồng" title="Tăng 100đ">+</button>
+                            ${item.salePriceFixed ? '' : `<button type="button" class="btn btn-sm monitor-price-decrease" aria-label="Giảm đơn giá 100 đồng" title="Giảm 100đ" ${itemAdjustedPrice(item) <= item.minPrice ? 'disabled' : ''}>−</button>`}
+                            <input type="text" inputmode="numeric" aria-label="Đơn giá (đồng)" data-order-unit-price class="monitor-sale-price-value" value="${itemAdjustedPrice(item)}" ${item.salePriceFixed ? 'readonly' : ''}>
+                            ${item.salePriceFixed ? '' : `<button type="button" class="btn btn-sm monitor-price-increase" aria-label="Tăng đơn giá 100 đồng" title="Tăng 100đ">+</button>`}
                         </div>
                     </td>
                     <td>
@@ -3544,6 +3544,7 @@ document.addEventListener('click', async event => {
                     minPrice: Number(variantOption.dataset.variantMinPrice) || 0,
                     weight: Number(variantOption.dataset.variantWeight) || 1,
                     isPricedByKg: variantOption.dataset.variantIsPricedByKg === '1',
+                    salePriceFixed: variantOption.dataset.variantSalePriceFixed === '1',
                     quantity: 1,
                     discount: 0,
                     discountType: 'decrease'

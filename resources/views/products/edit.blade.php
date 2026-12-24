@@ -317,6 +317,14 @@
 
 @if(auth()->user()?->isAdmin())
 <div class="col-12 my-3">
+    <input type="hidden" name="sale_price_fixed" value="0">
+    <div class="form-check form-switch">
+        <input class="form-check-input" type="checkbox" role="switch" id="sale_price_fixed" name="sale_price_fixed" value="1" @checked(old('sale_price_fixed', $product->sale_price_fixed ?? false))>
+        <label class="form-check-label fw-semibold" for="sale_price_fixed">Cố định giá bán cho sản phẩm</label>
+    </div>
+    <div class="form-text">Khi bật, Sale không thể tăng hoặc giảm giá bán của sản phẩm này khi lên đơn. Biến thể có cấu hình ghi đè riêng sẽ ưu tiên cấu hình của biến thể.</div>
+</div>
+<div class="col-12 my-3">
     <input type="hidden" name="warehouse_quantity_change_default" value="0">
     <div class="form-check form-switch">
         <input class="form-check-input" type="checkbox" role="switch" id="warehouse_quantity_change_default" name="warehouse_quantity_change_default" value="1" @checked(old('warehouse_quantity_change_default', $product->warehouse_quantity_change_default ?? false))>
@@ -463,6 +471,16 @@
                                             <input type="checkbox" class="form-check-input" name="variants[{{ $variant->id }}][is_priced_by_kg]" value="1" {{ old('variants.'.$variant->id.'.is_priced_by_kg', $variant->is_priced_by_kg ?? true) ? 'checked' : '' }}>
                                         </div>
                                     </div>
+                                    @if(auth()->user()?->isAdmin())
+                                    <div class="variant-cell">
+                                        <label class="variant-cell-label">Giá bán biến thể</label>
+                                        <select name="variants[{{ $variant->id }}][sale_price_fixed_override]" class="form-select">
+                                            <option value="" @selected(old('variants.'.$variant->id.'.sale_price_fixed_override', $variant->sale_price_fixed_override) === null)>Theo sản phẩm</option>
+                                            <option value="0" @selected(old('variants.'.$variant->id.'.sale_price_fixed_override', $variant->sale_price_fixed_override) !== null && !(bool) old('variants.'.$variant->id.'.sale_price_fixed_override', $variant->sale_price_fixed_override))>Cho phép Sale sửa</option>
+                                            <option value="1" @selected((bool) old('variants.'.$variant->id.'.sale_price_fixed_override', $variant->sale_price_fixed_override))>Cố định giá</option>
+                                        </select>
+                                    </div>
+                                    @endif
                                     <div class="variant-cell variant-cell-image">
                                         <label class="variant-cell-label">Hình ảnh</label>
                                         <div class="variant-image-preview mb-1">

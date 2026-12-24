@@ -162,6 +162,11 @@ class Customer extends Model
         'sort_order' => 'integer',
     ];
 
+    public function promotions()
+    {
+        return $this->hasMany(CustomerPromotion::class);
+    }
+
     public static function freeCustomerDays(): int
     {
         return max((int) Setting::get('free_customer_days', Setting::get('customer_free_days', 0)), 0);

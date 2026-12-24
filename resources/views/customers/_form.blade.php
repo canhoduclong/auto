@@ -158,6 +158,72 @@
         @error('selling_price_markup') <div class="invalid-feedback">{{ $message }}</div> @enderror
     </div>
 
+            @if(auth()->user()?->isAdmin())
+            @php
+                $promotionRows = old('promotions');
+                if ($promotionRows === null) {
+                    $promotionRows = isset($customer) && $customer
+                        ? $customer->promotions->map(fn ($promotion) => [
+                            'product_id' => $promotion->product_id,
+                            'description' => $promotion->description,
+                            'discount_percent' => (float) $promotion->discount_percent,
+                            'starts_at' => optional($promotion->starts_at)->toDateString(),
+                            'ends_at' => optional($promotion->ends_at)->toDateString(),
+                        ])->all()
+                        : [];
+                }
+                $promotionRows = $promotionRows ?: [[]];
+            @endphp
+            <div class="col-12 mt-3">
+                <div class="border rounded p-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <div>
+                            <div class="fw-semibold">Khuyến mãi theo sản phẩm</div>
+                            <div class="small text-muted">Tỷ lệ khuyến mãi được trừ vào thành tiền khi đơn còn trong thời gian áp dụng.</div>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-primary" id="addCustomerPromotion">Thêm khuyến mãi</button>
+                    </div>
+                    <div id="customerPromotionRows">
+                        @foreach($promotionRows as $promotionIndex => $promotion)
+                            <div class="row g-2 align-items-end border-top pt-3 mt-2 customer-promotion-row">
+                                <div class="col-md-3">
+                                    <label class="form-label">Sản phẩm</label>
+                                    <select name="promotions[{{ $promotionIndex }}][product_id]" class="form-select" required>
+                                        <option value="">Chọn sản phẩm</option>
+                                        @foreach(($products ?? collect()) as $promotionProduct)
+                                            <option value="{{ $promotionProduct->id }}" @selected((string) ($promotion['product_id'] ?? '') === (string) $promotionProduct->id)>
+                                                {{ $promotionProduct->name }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label">Khuyến mãi (%)</label>
+                                    <input type="number" name="promotions[{{ $promotionIndex }}][discount_percent]" class="form-control" min="0" max="100" step="0.01" value="{{ $promotion['discount_percent'] ?? '' }}" required>
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label">Từ ngày</label>
+                                    <input type="date" name="promotions[{{ $promotionIndex }}][starts_at]" class="form-control" value="{{ $promotion['starts_at'] ?? '' }}" required>
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label">Đến ngày</label>
+                                    <input type="date" name="promotions[{{ $promotionIndex }}][ends_at]" class="form-control" value="{{ $promotion['ends_at'] ?? '' }}">
+                                    <div class="form-text">Để trống nếu không kết thúc.</div>
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label">Diễn giải</label>
+                                    <input type="text" name="promotions[{{ $promotionIndex }}][description]" class="form-control" maxlength="1000" value="{{ $promotion['description'] ?? '' }}">
+                                </div>
+                                <div class="col-md-1">
+                                    <button type="button" class="btn btn-outline-danger w-100 remove-customer-promotion" aria-label="Xóa khuyến mãi">&times;</button>
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            </div>
+            @endif
+
     <div class="col-md-6">
         <label class="form-label">Mã Code cũ <span class="text-muted small">(hệ thống cũ)</span></label>
         <input
@@ -333,5 +399,38 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     document.getElementById('use_truck_station').addEventListener('change', toggleTruckFields);
     toggleTruckFields();
+
+    const promotionRows = document.getElementById('customerPromotionRows');
+    const addPromotion = document.getElementById('addCustomerPromotion');
+    if (promotionRows && addPromotion) {
+        const renumberPromotions = () => {
+            promotionRows.querySelectorAll('.customer-promotion-row').forEach((row, index) => {
+                row.querySelectorAll('[name]').forEach(input => {
+                    input.name = input.name.replace(/promotions\[\d+\]/, `promotions[${index}]`);
+                });
+            });
+        };
+        addPromotion.addEventListener('click', () => {
+            const firstRow = promotionRows.querySelector('.customer-promotion-row');
+            if (!firstRow) return;
+            const clone = firstRow.cloneNode(true);
+            clone.querySelectorAll('input').forEach(input => input.value = '');
+            clone.querySelectorAll('select').forEach(select => select.selectedIndex = 0);
+            promotionRows.appendChild(clone);
+            renumberPromotions();
+        });
+        promotionRows.addEventListener('click', event => {
+            if (!event.target.closest('.remove-customer-promotion')) return;
+            const rows = promotionRows.querySelectorAll('.customer-promotion-row');
+            if (rows.length <= 1) {
+                event.target.closest('.customer-promotion-row').querySelectorAll('input, select').forEach(input => {
+                    if (input.type !== 'button') input.value = '';
+                });
+            } else {
+                event.target.closest('.customer-promotion-row').remove();
+            }
+            renumberPromotions();
+        });
+    }
 });
 </script>

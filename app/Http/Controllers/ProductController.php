@@ -141,6 +141,7 @@ class ProductController extends Controller
             'allow_adjacent_packing_sizes' => ['sometimes', 'boolean'],
             'supplemental_packing_enabled' => ['sometimes', 'boolean'],
             'special_pickup_enabled' => ['sometimes', 'boolean'],
+            'sale_price_fixed' => ['sometimes', 'boolean'],
             'warehouse_quantity_change_default' => ['sometimes', 'boolean'],
             'cutting_percentage' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'sort_order' => 'nullable|integer|min:0|max:999999',
@@ -150,7 +151,7 @@ class ProductController extends Controller
         $data['sort_order'] = (int) ($data['sort_order'] ?? 0);
         $data['product_type'] = $data['product_type'] ?? Product::TYPE_WHOLE;
 
-        if (! $request->user()->hasRole('admin')) unset($data['supplemental_packing_enabled'], $data['special_pickup_enabled'], $data['warehouse_quantity_change_default']);
+        if (! $request->user()->hasRole('admin')) unset($data['supplemental_packing_enabled'], $data['special_pickup_enabled'], $data['sale_price_fixed'], $data['warehouse_quantity_change_default']);
         $product = Product::create($data);
 
         if ($request->filled('media_id')) {
@@ -297,6 +298,7 @@ class ProductController extends Controller
                 'allow_adjacent_packing_sizes' => ['sometimes', 'boolean'],
                 'supplemental_packing_enabled' => ['sometimes', 'boolean'],
                 'special_pickup_enabled' => ['sometimes', 'boolean'],
+                'sale_price_fixed' => ['sometimes', 'boolean'],
                 'warehouse_quantity_change_default' => ['sometimes', 'boolean'],
                 'cutting_percentage' => ['nullable', 'numeric', 'min:0', 'max:100'],
                 'sort_order' => 'nullable|integer|min:0|max:999999',
@@ -309,6 +311,7 @@ class ProductController extends Controller
                 'variants.*.size' => 'nullable|string|max:255',
                 'variants.*.kg' => 'nullable|numeric|gt:0',
                 'variants.*.is_priced_by_kg' => 'nullable|boolean',
+                'variants.*.sale_price_fixed_override' => 'nullable|in:0,1',
                 'variants.*.quality' => 'nullable|string|max:255',
                 'variants.*.production_date' => 'nullable|date',
                 'variants.*.stock' => 'nullable|integer|min:0',
@@ -345,6 +348,7 @@ class ProductController extends Controller
                     ? ($validated['warehouse_quantity_change_default'] ?? $product->warehouse_quantity_change_default)
                     : $product->warehouse_quantity_change_default,
                 'special_pickup_enabled' => $request->user()->isAdmin() ? ($validated['special_pickup_enabled'] ?? $product->special_pickup_enabled) : $product->special_pickup_enabled,
+                'sale_price_fixed' => $request->user()->isAdmin() ? ($validated['sale_price_fixed'] ?? $product->sale_price_fixed) : $product->sale_price_fixed,
                 'supplemental_packing_enabled' => $request->user()->hasRole('admin') ? ($validated['supplemental_packing_enabled'] ?? $product->supplemental_packing_enabled) : $product->supplemental_packing_enabled,
                 'sort_order' => (int) ($validated['sort_order'] ?? 0),
                 'description' => $validated['description'] ?? $product->description,
@@ -402,6 +406,9 @@ class ProductController extends Controller
                             'size'            => $variantData['size'] ?? null,
                             'kg'              => isset($variantData['kg']) ? (float) $variantData['kg'] : 1,
                             'is_priced_by_kg' => (bool) ($variantData['is_priced_by_kg'] ?? true),
+                            'sale_price_fixed_override' => ! array_key_exists('sale_price_fixed_override', $variantData) || $variantData['sale_price_fixed_override'] === ''
+                                ? null
+                                : (bool) (int) $variantData['sale_price_fixed_override'],
                             'quality'         => array_key_exists('quality', $variantData) ? $variantData['quality'] : ProductVariant::where('id', $variantId)->value('quality'),
                             'production_date' => array_key_exists('production_date', $variantData) ? $variantData['production_date'] : ProductVariant::where('id', $variantId)->value('production_date'),
                             'stock'           => $variantData['stock'] ?? 0,
@@ -418,6 +425,9 @@ class ProductController extends Controller
                         'size'             => $variantData['size'] ?? null,
                         'kg'               => isset($variantData['kg']) ? (float) $variantData['kg'] : 1,
                         'is_priced_by_kg'  => (bool) ($variantData['is_priced_by_kg'] ?? true),
+                        'sale_price_fixed_override' => ! array_key_exists('sale_price_fixed_override', $variantData) || $variantData['sale_price_fixed_override'] === ''
+                            ? null
+                            : (bool) (int) $variantData['sale_price_fixed_override'],
                         'quality'          => $variantData['quality'] ?? null,
                         'production_date'  => $variantData['production_date'] ?? null,
                         'stock'            => $variantData['stock'] ?? 0,

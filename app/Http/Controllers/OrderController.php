@@ -6,6 +6,7 @@ use App\Enums\DeliveryStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Models\Customer;
+use App\Models\CustomerPromotion;
 use App\Models\Inventory;
 use App\Models\InventoryMovement;
 use App\Models\InventoryReservation;
@@ -2156,6 +2157,19 @@ class OrderController extends Controller
             $subtotalAfterItemAdjustment = 0;
             $itemDiscountTotal = 0;
             $totalWeight = 0;
+            $promotionDate = (string) ($orderData['delivery_date'] ?? now()->toDateString());
+            $activePromotions = $customer
+                ? CustomerPromotion::query()
+                    ->where('customer_id', $customer->id)
+                    ->where('active', true)
+                    ->whereDate('starts_at', '<=', $promotionDate)
+                    ->where(function ($query) use ($promotionDate): void {
+                        $query->whereNull('ends_at')->orWhereDate('ends_at', '>=', $promotionDate);
+                    })
+                    ->get()
+                    ->groupBy('product_id')
+                    ->map(fn ($rows) => (float) $rows->max('discount_percent'))
+                : collect();
 
             foreach ($items as $item) {
                 $variantId = (int) $item['variant_id'];
@@ -2178,14 +2192,21 @@ class OrderController extends Controller
                 $catalogPrice = (float) ($rule?->price ?? $variant->final_price);
                 $minPrice = \App\Support\OrderPriceBounds::minimum((float) ($rule?->min_price ?? 0));
                 $customerAdjustment = empty($orderData['special_pickup']) ? (int) $customer?->selling_price_markup : 0;
-                $basePrice = $customerAdjustment !== 0
+                $basePrice = $variant->isSalePriceFixed()
+                    ? $catalogPrice
+                    : ($customerAdjustment !== 0
                     ? \App\Support\OrderPriceBounds::forCustomer($catalogPrice, $minPrice, $customerAdjustment)
-                    : (float) ($item['base_price'] ?? $catalogPrice);
+                    : (float) ($item['base_price'] ?? $catalogPrice));
 
                 $unitDiscount = (float) ($item['unit_discount'] ?? 0);
                 $unitDiscountType = $this->normalizeDiscountType($item['unit_discount_type'] ?? null);
 
                 $unitDiscount = max(0, $unitDiscount);
+                if ($variant->isSalePriceFixed() && abs($unitDiscount) > 0.0001) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'items' => 'Sản phẩm '.$variant->sku.' đang được admin cố định giá bán; Sale không thể tăng/giảm giá khi lên đơn.',
+                    ]);
+                }
                 if ($unitDiscountType === 'decrease') {
                     $maxAllowedDecrease = max($basePrice - $minPrice, 0);
                     if ($unitDiscount > $maxAllowedDecrease) {
@@ -2198,6 +2219,12 @@ class OrderController extends Controller
                     : ($basePrice - $unitDiscount);
 
                 $unitDiscount = max(0, $unitDiscount);
+                $promotionPercent = (float) ($activePromotions->get((int) $variant->product_id, 0));
+                if ($promotionPercent > 0) {
+                    $price = round($price * max(0, 1 - min(100, $promotionPercent) / 100), 2);
+                    $unitDiscount = max(0, $basePrice - $price);
+                    $unitDiscountType = 'decrease';
+                }
 
                 $unitWeight = isset($item['unit_weight']) && (float) $item['unit_weight'] > 0
                     ? round((float) $item['unit_weight'], 3)

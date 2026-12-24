@@ -13,6 +13,7 @@ class Product extends Model
 
     protected $fillable = [
         'special_pickup_enabled',
+        'sale_price_fixed',
         'warehouse_quantity_change_default',
         'tax_priority',
         'household_tax_percent',
@@ -45,6 +46,7 @@ class Product extends Model
 
     protected $casts = [
         'special_pickup_enabled' => 'boolean',
+        'sale_price_fixed' => 'boolean',
         'warehouse_quantity_change_default' => 'boolean',
         'household_tax_percent' => 'decimal:2',
         'company_tax_percent' => 'decimal:2',

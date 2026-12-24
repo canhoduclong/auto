@@ -269,6 +269,7 @@
         'is_priced_by_kg' => (bool) ($variant->is_priced_by_kg ?? $variant->product?->is_priced_by_kg ?? true),
         'price' => (float) ($variant->latestPriceRule?->price ?? $variant->price ?? $variant->product?->default_price ?? $variant->product?->price ?? 0),
         'min_price' => (float) ($variant->latestPriceRule?->min_price ?? 0),
+        'sale_price_fixed' => $variant->isSalePriceFixed(),
         'product_name' => $variant->product?->name ?: 'Sản phẩm',
     ])->values();
     $draftCustomerIndexUrl = ($monitoringEmbedded ?? false)
@@ -594,6 +595,7 @@
                                                 $editWeight = max(.01, (float) ($item['size_kg'] ?? $selectedVariant?->effective_kg ?? 1));
                                                 $editQuantity = max(1, (int) ($item['quantity'] ?? 1));
                                                 $editPrice = max(0, (float) ($item['unit_price'] ?? 0));
+                                                $editSalePriceFixed = (bool) ($selectedVariant?->isSalePriceFixed() ?? false);
                                             @endphp
                                             <tr data-draft-item>
                                                 <td><button type="button" class="btn btn-sm btn-outline-danger js-remove-draft-item" title="Xóa sản phẩm" aria-label="Xóa sản phẩm"><i class="bi bi-x"></i></button></td>
@@ -617,10 +619,12 @@
                                                 </td>
                                                 <td class="text-center">
                                                     <div class="draft-number-stepper">
-                                                        <input type="text" inputmode="numeric" aria-label="Đơn giá (đồng)" data-order-unit-price class="draft-edit-price-value" value="{{ $editPrice }}">
+                                                        <input type="text" inputmode="numeric" aria-label="Đơn giá (đồng)" data-order-unit-price class="draft-edit-price-value" value="{{ $editPrice }}" @readonly($editSalePriceFixed)>
                                                         <div class="draft-number-stepper-buttons">
-                                                            <button type="button" class="btn btn-sm js-draft-price-increase" aria-label="Tăng đơn giá 100 đồng" title="Tăng 100đ">+</button>
-                                                            <button type="button" class="btn btn-sm js-draft-price-decrease" aria-label="Giảm đơn giá 100 đồng" title="Giảm 100đ">−</button>
+                                                            @unless($editSalePriceFixed)
+                                                                <button type="button" class="btn btn-sm js-draft-price-increase" aria-label="Tăng đơn giá 100 đồng" title="Tăng 100đ">+</button>
+                                                                <button type="button" class="btn btn-sm js-draft-price-decrease" aria-label="Giảm đơn giá 100 đồng" title="Giảm 100đ">−</button>
+                                                            @endunless
                                                         </div>
                                                         <input type="hidden" name="item_unit_price" value="{{ $editPrice }}">
                                                     </div>

@@ -105,6 +105,7 @@
                         data-variant-weight="{{ number_format($defaultWeight, 3, '.', '') }}"
                         data-variant-weight-unit-label="{{ $weightUnitLabel }}"
                         data-variant-is-priced-by-kg="{{ $isPricedByKg ? '1' : '0' }}"
+                        data-variant-sale-price-fixed="{{ $variant->isSalePriceFixed() ? '1' : '0' }}"
                         data-variant-image="{{ $imageUrl }}">
                         {{ __('inventory.buttons.add_item') }}
                     </a>
