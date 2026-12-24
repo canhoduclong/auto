@@ -268,6 +268,7 @@
         'kg' => (float) ($variant->kg ?: $variant->size ?: 1),
         'is_priced_by_kg' => (bool) ($variant->is_priced_by_kg ?? $variant->product?->is_priced_by_kg ?? true),
         'price' => (float) ($variant->latestPriceRule?->price ?? $variant->price ?? $variant->product?->default_price ?? $variant->product?->price ?? 0),
+        'min_price' => (float) ($variant->latestPriceRule?->min_price ?? 0),
         'product_name' => $variant->product?->name ?: 'Sản phẩm',
     ])->values();
     $draftCustomerIndexUrl = ($monitoringEmbedded ?? false)
@@ -1240,6 +1241,10 @@ document.addEventListener('DOMContentLoaded', () => {
             invalidWeight.reportValidity();
             throw new Error('Kiểm tra khối lượng (kg) của dòng sản phẩm.');
         }
+        if (suffix === '/confirm' || suffix === '/confirm-additional') {
+            const editor = card.querySelector('.draft-template-editor');
+            enforceDraftMinimums(editor);
+        }
         const data = rowData(card);
         if (suffix === '/confirm' || suffix === '/confirm-additional') {
             data.delivery_time_note = card.querySelector('[name="delivery_time_note"]').value.trim();
@@ -1301,6 +1306,7 @@ document.addEventListener('DOMContentLoaded', () => {
         setDraftConfirmationReview(card, true);
         const confirmButton = editor?.querySelector('.js-confirm-draft');
         if (confirmButton) confirmButton.textContent = additional ? 'Xác nhận lên thêm đơn' : 'Xác nhận lên đơn';
+        enforceDraftMinimums(editor);
         updateDraftTotals(editor);
         editor?.scrollIntoView({behavior: 'smooth', block: 'start'});
         editor?.querySelector('[name="item_quantity"]')?.focus({preventScroll: true});
@@ -1312,10 +1318,30 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!control) return;
 
         const row = control.closest('[data-draft-item]');
+        const variantId = Number(row.querySelector('.js-draft-variant')?.value || 0);
+        const variant = variants.find(candidate => Number(candidate.id) === variantId);
+        const minimum = Math.max(0, Number(variant?.min_price || 0));
         const input = row.querySelector('[name="item_unit_price"]');
-        input.value = window.OrderUnitPrice.resolve(event, price(row), 0, 'js-draft-price-increase');
+        const resolved = window.OrderUnitPrice.resolve(event, price(row), minimum, 'js-draft-price-increase');
+        input.value = resolved;
+        row.querySelector('.draft-edit-price-value').value = resolved;
         updateDraftTotals(control.closest('.draft-template-editor'));
     }
+
+    const enforceDraftMinimums = editor => {
+        editor?.querySelectorAll('[data-draft-item]').forEach(row => {
+            const variantId = Number(row.querySelector('.js-draft-variant')?.value || 0);
+            const variant = variants.find(candidate => Number(candidate.id) === variantId);
+            const minimum = Math.max(0, Number(variant?.min_price || 0));
+            if (!minimum) return;
+            const hidden = row.querySelector('[name="item_unit_price"]');
+            const display = row.querySelector('.draft-edit-price-value');
+            if (Number(hidden?.value || 0) < minimum) {
+                hidden.value = minimum;
+                display.value = minimum;
+            }
+        });
+    };
 
     document.addEventListener('click', event => {
         const button = event.target.closest('[data-number-step]');
