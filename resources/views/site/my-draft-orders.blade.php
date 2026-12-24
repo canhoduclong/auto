@@ -1041,9 +1041,15 @@ document.addEventListener('DOMContentLoaded', () => {
             const variantId = Number(row.querySelector('.js-draft-variant').value);
             const variant = variants.find(item => Number(item.id) === variantId);
             const input = weightField(row);
-            input.disabled = !variant || ![true, 1, '1'].includes(state[variant.product_id]?.quantity ?? true);
-            input.closest('.draft-edit-weight-field').hidden = input.disabled;
-            row.querySelector('.draft-edit-line-weight').hidden = !input.disabled;
+            const weightFieldBox = input?.closest('.draft-edit-weight-field');
+            const lineWeight = row.querySelector('.draft-edit-line-weight');
+            if (input) {
+                input.disabled = !variant || ![true, 1, '1'].includes(state[variant.product_id]?.quantity ?? true);
+                if (weightFieldBox) weightFieldBox.hidden = input.disabled;
+                if (lineWeight) lineWeight.hidden = !input.disabled;
+            } else if (lineWeight) {
+                lineWeight.hidden = false;
+            }
         });
         const signature = productIds.join(',') + '|' + ids.join(',');
         if (box._signature === signature && container.childElementCount) return;
