@@ -346,24 +346,35 @@
                                             <td class="text-end">{{ number_format((float) $variant->reserved_sum) }}</td>
                                             <td class="text-end fw-semibold text-success">{{ number_format((float) $variant->available_sum) }}</td>
                                             <td>
-                                                @if($warehouseId)
-                                                    <div class="d-flex flex-column gap-2">
-                                                        <form method="POST" action="{{ route('inventories.variant.stock-in', $variant->variant_id) }}" class="d-flex gap-2">
-                                                            @csrf
-                                                            <input type="hidden" name="warehouse_id" value="{{ $warehouseId }}">
-                                                            <input type="number" name="quantity" min="1" step="1" class="form-control form-control-sm" placeholder="So luong nhap" required>
-                                                            <button type="submit" class="btn btn-sm btn-primary text-nowrap">Nhap kho - Apply</button>
-                                                        </form>
-                                                        <form method="POST" action="{{ route('inventories.variant.stocktake', $variant->variant_id) }}" class="d-flex gap-2">
-                                                            @csrf
-                                                            <input type="hidden" name="warehouse_id" value="{{ $warehouseId }}">
-                                                            <input type="number" name="counted_quantity" min="0" step="0.001" class="form-control form-control-sm" placeholder="Thuc te tren ke" required>
-                                                            <button type="submit" class="btn btn-sm btn-warning text-nowrap">Kiem ke - Apply</button>
-                                                        </form>
-                                                    </div>
-                                                @else
-                                                    <span class="text-muted small">Chon mot kho o bo loc de thuc hien nhap kho hoac kiem ke.</span>
-                                                @endif
+                                                @php
+                                                    $defaultActionWarehouseId = $warehouseId ?: ($warehouses->first()?->id);
+                                                @endphp
+                                                <div class="d-flex flex-column gap-2">
+                                                    <form method="POST" action="{{ route('inventories.variant.stock-in', $variant->variant_id) }}" class="d-flex gap-2">
+                                                        @csrf
+                                                        <select name="warehouse_id" class="form-select form-select-sm" style="max-width: 150px;" required>
+                                                            @foreach($warehouses as $warehouse)
+                                                                <option value="{{ $warehouse->id }}" @selected((int) $defaultActionWarehouseId === (int) $warehouse->id)>
+                                                                    {{ $warehouse->name }}
+                                                                </option>
+                                                            @endforeach
+                                                        </select>
+                                                        <input type="number" name="quantity" min="1" step="1" class="form-control form-control-sm" placeholder="Số lượng nhập" required>
+                                                        <button type="submit" class="btn btn-sm btn-primary text-nowrap">Nhập kho - Apply</button>
+                                                    </form>
+                                                    <form method="POST" action="{{ route('inventories.variant.stocktake', $variant->variant_id) }}" class="d-flex gap-2">
+                                                        @csrf
+                                                        <select name="warehouse_id" class="form-select form-select-sm" style="max-width: 150px;" required>
+                                                            @foreach($warehouses as $warehouse)
+                                                                <option value="{{ $warehouse->id }}" @selected((int) $defaultActionWarehouseId === (int) $warehouse->id)>
+                                                                    {{ $warehouse->name }}
+                                                                </option>
+                                                            @endforeach
+                                                        </select>
+                                                        <input type="number" name="counted_quantity" min="0" step="0.001" class="form-control form-control-sm" placeholder="Thực tế trên kệ" required>
+                                                        <button type="submit" class="btn btn-sm btn-warning text-nowrap">Kiểm kê - Apply</button>
+                                                    </form>
+                                                </div>
                                             </td>
                                         </tr>
                                     @empty
