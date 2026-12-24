@@ -449,7 +449,7 @@
                                 <div class="draft-template-section-title">Danh sách sản phẩm</div>
                                 <div class="table-responsive">
                                     <table class="table table-sm draft-template-products">
-                                        <thead><tr><th>Sản phẩm</th><th class="text-end">SL</th><th class="text-end">Size</th><th class="text-end">Tổng (kg)</th><th class="text-end">Đơn giá</th><th class="text-end">Thành tiền</th></tr></thead>
+                                        <thead><tr><th>Sản phẩm</th><th class="text-end">SL</th><th class="text-end">Size</th><th class="text-end">Tổng</th><th class="text-end">Đơn giá</th><th class="text-end">Thành tiền</th></tr></thead>
                                         <tbody>
                                             @foreach($draftItems as $item)
                                                 @php
@@ -584,7 +584,7 @@
                                 </div>
                                 <div class="table-responsive">
                                     <table class="table table-sm draft-edit-products">
-                                        <thead><tr><th>#</th><th>Sản phẩm</th><th class="text-center">Size</th><th>SL</th><th class="text-center">Đơn giá</th><th class="text-end">Tổng (kg)</th><th class="text-end">Thành tiền</th></tr></thead>
+                                        <thead><tr><th>#</th><th>Sản phẩm</th><th class="text-center">Size</th><th>SL</th><th class="text-center">Đơn giá</th><th class="text-end">Tổng</th><th class="text-end">Thành tiền</th></tr></thead>
                                         <tbody class="draft-edit-items">
                                         @foreach($draftItems as $itemIndex => $item)
                                             @php
@@ -619,7 +619,7 @@
                                                 </td>
                                                 <td class="text-center">
                                                     <div class="draft-number-stepper">
-                                                        <input type="text" inputmode="numeric" aria-label="Đơn giá (đồng)" data-order-unit-price class="draft-edit-price-value" value="{{ $editPrice }}" @readonly($editSalePriceFixed)>
+                                                        <input type="text" inputmode="numeric" aria-label="Đơn giá (đồng)" data-order-unit-price class="draft-edit-price-value" value="{{ number_format($editPrice, 0, ',', '.') }}" @readonly($editSalePriceFixed)>
                                                         <div class="draft-number-stepper-buttons">
                                                             @unless($editSalePriceFixed)
                                                                 <button type="button" class="btn btn-sm js-draft-price-increase" aria-label="Tăng đơn giá 100 đồng" title="Tăng 100đ">+</button>
@@ -921,6 +921,8 @@ document.addEventListener('DOMContentLoaded', () => {
     let activeTruckEditor = null;
     const notify = (message, type = 'success') => typeof window.showToast === 'function' ? window.showToast(message, type) : window.alert(message);
     const money = value => new Intl.NumberFormat('vi-VN').format(Math.round(Number(value) || 0)) + 'đ';
+    const formatPrice = value => new Intl.NumberFormat('vi-VN', {maximumFractionDigits: 0}).format(Math.max(0, Math.round(Number(value) || 0)));
+    const parsePrice = value => Number(String(value ?? '').replace(/[.\s]/g, '').replace(',', '.')) || 0;
     const quantity = row => Math.max(1, Number.parseInt(row.querySelector('[name="item_quantity"]').value || '1', 10));
     const weight = row => Math.max(.01, Number(row.querySelector('[name="item_size_kg"]').value) || 1);
     const weightField = row => row.querySelector('.draft-edit-total-weight');
@@ -987,7 +989,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 input.setCustomValidity('');
             }
             const lineTotal = billableQuantity(row) * price(row);
-            row.querySelector('.draft-edit-price-value').value = price(row);
+            row.querySelector('.draft-edit-price-value').value = formatPrice(price(row));
             row.querySelector('.draft-edit-line-weight').textContent = `${weightFormat.format(lineWeight)} kg`;
             row.querySelector('.draft-edit-line-total').textContent = money(lineTotal);
             total += lineTotal;
@@ -1204,6 +1206,7 @@ document.addEventListener('DOMContentLoaded', () => {
         row.querySelector('[name="item_quantity"]').value = 1;
         row.querySelector('[name="item_size_kg"]').value = Math.max(.01, Number(button.dataset.variantWeight) || 1);
         row.querySelector('[name="item_unit_price"]').value = Math.max(0, Number(button.dataset.variantPrice) || 0);
+        row.querySelector('.draft-edit-price-value').value = formatPrice(button.dataset.variantPrice);
         row.querySelector('[name="item_product_text"]').value = `${button.dataset.variantName || 'Sản phẩm'} ${button.dataset.variantSize || button.dataset.variantSku || ''}`.trim();
         row.querySelector('.draft-edit-product-name').textContent = button.dataset.variantName || 'Sản phẩm';
         row.querySelector('.draft-edit-product-variant').textContent = button.dataset.variantSku || button.dataset.variantSize || 'Biến thể';
@@ -1326,9 +1329,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const variant = variants.find(candidate => Number(candidate.id) === variantId);
         const minimum = Math.max(0, Number(variant?.min_price || 0));
         const input = row.querySelector('[name="item_unit_price"]');
+        if (event.type === 'change' && control.matches('.draft-edit-price-value')) {
+            control.value = parsePrice(control.value);
+        }
         const resolved = window.OrderUnitPrice.resolve(event, price(row), minimum, 'js-draft-price-increase');
         input.value = resolved;
-        row.querySelector('.draft-edit-price-value').value = resolved;
+        row.querySelector('.draft-edit-price-value').value = formatPrice(resolved);
         updateDraftTotals(control.closest('.draft-template-editor'));
     }
 
@@ -1342,7 +1348,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const display = row.querySelector('.draft-edit-price-value');
             if (Number(hidden?.value || 0) < minimum) {
                 hidden.value = minimum;
-                display.value = minimum;
+                display.value = formatPrice(minimum);
             }
         });
     };
@@ -1744,6 +1750,7 @@ document.addEventListener('DOMContentLoaded', () => {
             row.querySelector('[name="item_size_kg"]').value = variant.kg;
             weightField(row).dataset.manualWeight = '0';
             row.querySelector('[name="item_unit_price"]').value = variant.price;
+            row.querySelector('.draft-edit-price-value').value = formatPrice(variant.price);
             row.querySelector('[name="item_product_text"]').value = `${variant.product_name} ${variant.label}`.trim();
             row.querySelector('.draft-edit-product-name').textContent = variant.product_name;
             row.querySelector('.draft-edit-product-variant').textContent = variant.label;

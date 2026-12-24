@@ -2,6 +2,10 @@
     const selector = '[data-order-unit-price]';
     const maxPrice = 9_999_999_999_999; // Integer portion of DECIMAL(15, 2).
     const format = value => Number(value).toLocaleString('vi-VN');
+    const parseInput = value => {
+        const normalized = String(value ?? '').replace(/[.\s,]/g, '');
+        return /^\d+$/.test(normalized) ? Number(normalized) : NaN;
+    };
 
     function warn(input, message) {
         const stepper = input.parentElement;
@@ -29,9 +33,13 @@
             }
 
             const input = event.target;
-            const value = Number(input.value);
+            const value = parseInput(input.value);
+            if (!Number.isFinite(value)) {
+                warn(input, 'Đơn giá chỉ được nhập bằng chữ số.');
+                return currentPrice;
+            }
             const rounded = Math.round(value / 100) * 100;
-            if (!/^\d+$/.test(input.value)) {
+            if (!/^\d+$/.test(String(input.value).replace(/[.\s]/g, '')) && !/^\d{1,3}(?:\.\d{3})+$/.test(input.value)) {
                 warn(input, 'Đơn giá chỉ được nhập bằng chữ số.');
                 return currentPrice;
             }
@@ -53,7 +61,8 @@
     document.addEventListener('input', event => {
         if (!event.target.matches(selector)) return;
         const value = event.target.value;
-        warn(event.target, value && !/^\d+$/.test(value) ? 'Đơn giá chỉ được nhập bằng chữ số.' : '');
+        const normalized = String(value).replace(/[.\s]/g, '');
+        warn(event.target, value && !/^\d+$/.test(normalized) ? 'Đơn giá chỉ được nhập bằng chữ số.' : '');
     });
 
     document.addEventListener('keydown', event => {
