@@ -271,6 +271,40 @@ class InventoryController extends Controller
             ->limit(30)
             ->get();
 
+        $productInventorySummaryQuery = Inventory::query()
+            ->join('product_variants', 'product_variants.id', '=', 'inventories.product_variant_id')
+            ->join('products', 'products.id', '=', 'product_variants.product_id')
+            ->when($warehouseId, fn ($query) => $query->where('inventories.warehouse_id', $warehouseId));
+
+        $productStockReport = (clone $productInventorySummaryQuery)
+            ->select([
+                'products.id as product_id',
+                'products.name as product_name',
+                'products.unit as product_unit',
+                DB::raw('COUNT(DISTINCT product_variants.id) as variant_count'),
+                DB::raw('COALESCE(SUM(inventories.quantity), 0) as on_hand_sum'),
+                DB::raw('COALESCE(SUM(inventories.reserved_quantity), 0) as reserved_sum'),
+                DB::raw('COALESCE(SUM(inventories.quantity - inventories.reserved_quantity), 0) as available_sum'),
+            ])
+            ->groupBy('products.id', 'products.name', 'products.unit')
+            ->orderBy('products.name')
+            ->get();
+
+        $variantStockReport = (clone $productInventorySummaryQuery)
+            ->select([
+                'products.id as product_id',
+                'product_variants.id as variant_id',
+                'product_variants.name as variant_name',
+                'product_variants.sku as sku',
+                DB::raw('COALESCE(SUM(inventories.quantity), 0) as on_hand_sum'),
+                DB::raw('COALESCE(SUM(inventories.reserved_quantity), 0) as reserved_sum'),
+                DB::raw('COALESCE(SUM(inventories.quantity - inventories.reserved_quantity), 0) as available_sum'),
+            ])
+            ->groupBy('products.id', 'product_variants.id', 'product_variants.name', 'product_variants.sku')
+            ->orderBy('product_variants.name')
+            ->orderBy('product_variants.sku')
+            ->get();
+
         $warehouses = Warehouse::orderBy('name')->get();
 
         return view('inventories.index', compact(
@@ -286,6 +320,8 @@ class InventoryController extends Controller
             'totalStats',
             'productTotals',
             'variantTotals',
+            'productStockReport',
+            'variantStockReport',
             'dailyExportOrderStats',
             'dailyExportSeries',
             'activeTab'

@@ -297,6 +297,70 @@
         </div>
     </div>
 
+    <div class="card inv-card mb-3">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+            <h6 class="mb-0">Bao cao ton kho theo mat hang</h6>
+            <span class="text-muted small">Nhan vao san pham de xem bien the</span>
+        </div>
+        <div class="card-body p-0">
+            @forelse($productStockReport as $product)
+                @php
+                    $collapseId = 'inventory-product-'.$product->product_id;
+                    $variants = $variantStockReport->where('product_id', (int) $product->product_id);
+                @endphp
+                <div class="border-bottom">
+                    <button
+                        class="btn btn-link text-decoration-none text-dark w-100 px-3 py-3 d-flex align-items-center gap-3 text-start"
+                        type="button"
+                        data-bs-toggle="collapse"
+                        data-bs-target="#{{ $collapseId }}"
+                        aria-expanded="false"
+                        aria-controls="{{ $collapseId }}"
+                    >
+                        <i class="bi bi-chevron-right"></i>
+                        <strong class="flex-grow-1">{{ $product->product_name }}</strong>
+                        <span class="text-muted small">{{ number_format((int) $product->variant_count) }} bien the</span>
+                        <span class="small">On hand: <strong>{{ number_format((float) $product->on_hand_sum) }}</strong></span>
+                        <span class="small">Giu cho: <strong>{{ number_format((float) $product->reserved_sum) }}</strong></span>
+                        <span class="small text-success">Kha dung: <strong>{{ number_format((float) $product->available_sum) }}</strong></span>
+                    </button>
+                    <div class="collapse" id="{{ $collapseId }}">
+                        <div class="table-responsive px-3 pb-3">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Bien the</th>
+                                        <th>SKU</th>
+                                        <th class="text-end">On hand</th>
+                                        <th class="text-end">Giu cho</th>
+                                        <th class="text-end">Kha dung</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @forelse($variants as $variant)
+                                        <tr>
+                                            <td>{{ $variant->variant_name ?: ('#'.$variant->variant_id) }}</td>
+                                            <td class="text-muted">{{ $variant->sku ?: '-' }}</td>
+                                            <td class="text-end">{{ number_format((float) $variant->on_hand_sum) }}</td>
+                                            <td class="text-end">{{ number_format((float) $variant->reserved_sum) }}</td>
+                                            <td class="text-end fw-semibold text-success">{{ number_format((float) $variant->available_sum) }}</td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="5" class="text-center text-muted py-3">San pham chua co bien the ton kho.</td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            @empty
+                <div class="text-center text-muted py-4">Khong co du lieu ton kho.</div>
+            @endforelse
+        </div>
+    </div>
+
     <div class="card inv-card">
         <div class="card-header bg-white d-flex justify-content-between align-items-center">
             <h6 class="mb-0">{{ __('inventory.sections.inventory_detail') }}</h6>
