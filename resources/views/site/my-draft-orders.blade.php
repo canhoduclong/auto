@@ -1147,7 +1147,7 @@ document.addEventListener('DOMContentLoaded', () => {
         populateVariants(row, null);
         row.querySelector('[name="item_quantity"]').value = 1;
         row.querySelector('[name="item_size_kg"]').value = 1;
-        weightField(row).dataset.manualWeight = '0';
+        if (weightField(row)) weightField(row).dataset.manualWeight = '0';
         row.querySelector('[name="item_unit_price"]').value = 0;
         row.querySelector('[name="item_product_text"]').value = '';
         row.querySelector('.draft-edit-product-name').textContent = 'Chưa chọn sản phẩm';
@@ -1763,7 +1763,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const variant = variants.find(item => Number(item.id) === Number(variantSelect.value));
             if (!variant) return;
             row.querySelector('[name="item_size_kg"]').value = variant.kg;
-            weightField(row).dataset.manualWeight = '0';
+            if (weightField(row)) weightField(row).dataset.manualWeight = '0';
             row.querySelector('[name="item_unit_price"]').value = variant.price;
             row.querySelector('.draft-edit-price-value').value = formatPrice(variant.price);
             row.querySelector('[name="item_product_text"]').value = `${variant.product_name} ${variant.label}`.trim();
@@ -1784,7 +1784,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (!event.target.matches('.draft-edit-quantity, .draft-edit-total-weight, .js-draft-fee')) return;
         const row = event.target.closest('[data-draft-item]');
-        if (event.target.matches('.draft-edit-quantity')) weightField(row).dataset.manualWeight = '0';
+        if (event.target.matches('.draft-edit-quantity') && weightField(row)) weightField(row).dataset.manualWeight = '0';
         if (event.target.matches('.draft-edit-total-weight')) {
             const input = event.target;
             const hasValue = input.value.trim() !== '';
