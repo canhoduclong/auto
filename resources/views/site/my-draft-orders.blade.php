@@ -599,6 +599,11 @@
                                                 $editWeight = max(.01, (float) ($item['size_kg'] ?? $selectedVariant?->effective_kg ?? 1));
                                                 $editQuantity = max(1, (int) ($item['quantity'] ?? 1));
                                                 $editPrice = max(0, (float) ($item['unit_price'] ?? 0));
+                                                $editSalePriceOverride = (bool) ($item['sale_price_override'] ?? false);
+                                                $editConfiguredMinPrice = (float) ($selectedVariant?->latestPriceRule?->min_price ?? 0);
+                                                if (!$editSalePriceOverride && $editConfiguredMinPrice > 0 && $editPrice < $editConfiguredMinPrice) {
+                                                    $editPrice = $editConfiguredMinPrice;
+                                                }
                                                 $editSalePriceFixed = (bool) ($selectedVariant?->isSalePriceFixed() ?? false);
                                                 $editPricedByKg = (bool) ($selectedVariant?->is_priced_by_kg ?? $selectedVariant?->product?->is_priced_by_kg ?? true);
                                                 $editUnitLabel = $selectedVariant?->product?->unit_label ?: 'Cái';
@@ -611,6 +616,7 @@
                                                     <select name="item_product_variant_id" class="js-draft-variant d-none" @disabled(!$selectedProductId)><option value="{{ $selectedVariant?->id }}" selected></option></select>
                                                     <input type="hidden" name="item_product_text" value="{{ $item['product_text'] ?? '' }}">
                                                     <input type="hidden" name="item_size_kg" value="{{ $editWeight }}">
+                                                    <input type="hidden" name="sale_price_override" value="{{ $editSalePriceOverride ? '1' : '0' }}">
                                                 </td>
                                                 <td class="text-center fw-bold draft-edit-size">{{ $selectedVariant?->size ?: rtrim(rtrim(number_format($editWeight, 3, '.', ''), '0'), '.') }}</td>
                                                 <td>
@@ -1155,6 +1161,7 @@ document.addEventListener('DOMContentLoaded', () => {
         row.querySelector('[name="item_size_kg"]').value = 1;
         if (weightField(row)) weightField(row).dataset.manualWeight = '0';
         row.querySelector('[name="item_unit_price"]').value = 0;
+        if (row.querySelector('[name="sale_price_override"]')) row.querySelector('[name="sale_price_override"]').value = '0';
         row.querySelector('[name="item_product_text"]').value = '';
         row.querySelector('.draft-edit-product-name').textContent = 'Chưa chọn sản phẩm';
         row.querySelector('.draft-edit-product-variant').textContent = 'Chọn biến thể';
@@ -1226,8 +1233,15 @@ document.addEventListener('DOMContentLoaded', () => {
         populateVariants(row, productId, variantId);
         row.querySelector('[name="item_quantity"]').value = 1;
         row.querySelector('[name="item_size_kg"]').value = Math.max(.01, Number(button.dataset.variantWeight) || 1);
-        row.querySelector('[name="item_unit_price"]').value = Math.max(0, Number(button.dataset.variantPrice) || 0);
-        row.querySelector('.draft-edit-price-value').value = formatPrice(button.dataset.variantPrice);
+        const pickerPrice = Math.max(
+            0,
+            Number(button.dataset.variantPrice) || 0,
+            Number(button.dataset.variantMinPrice) || 0
+        );
+        row.querySelector('[name="item_unit_price"]').value = pickerPrice;
+        row.querySelector('.draft-edit-price-value').value = formatPrice(pickerPrice);
+        const newVariantOverride = row.querySelector('[name="sale_price_override"]');
+        if (newVariantOverride) newVariantOverride.value = '0';
         row.querySelector('[name="item_product_text"]').value = `${button.dataset.variantName || 'Sản phẩm'} ${button.dataset.variantSize || button.dataset.variantSku || ''}`.trim();
         row.querySelector('.draft-edit-product-name').textContent = button.dataset.variantName || 'Sản phẩm';
         row.querySelector('.draft-edit-product-variant').textContent = button.dataset.variantSku || button.dataset.variantSize || 'Biến thể';
@@ -1259,6 +1273,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 size_kg: item.querySelector('[name="item_size_kg"]')?.value || null,
                 total_weight: enteredWeight(item),
                 unit_price: item.querySelector('[name="item_unit_price"]')?.value || null,
+                sale_price_override: item.querySelector('[name="sale_price_override"]')?.value || '0',
                 product_text: item.querySelector('[name="item_product_text"]')?.value || null,
             }))
         };
@@ -1353,8 +1368,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (event.type === 'change' && control.matches('.draft-edit-price-value')) {
             control.value = parsePrice(control.value);
         }
-        const resolved = window.OrderUnitPrice.resolve(event, price(row), minimum, 'js-draft-price-increase');
+        const resolved = window.OrderUnitPrice.resolve(event, price(row), 0, 'js-draft-price-increase');
         input.value = resolved;
+        row.dataset.salePriceOverridden = '1';
+        const override = row.querySelector('[name="sale_price_override"]');
+        if (override) override.value = '1';
         row.querySelector('.draft-edit-price-value').value = formatPrice(resolved);
         updateDraftTotals(control.closest('.draft-template-editor'));
     }
@@ -1364,10 +1382,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const variantId = Number(row.querySelector('.js-draft-variant')?.value || 0);
             const variant = variants.find(candidate => Number(candidate.id) === variantId);
             const minimum = Math.max(0, Number(variant?.min_price || 0));
-            if (!minimum) return;
             const hidden = row.querySelector('[name="item_unit_price"]');
             const display = row.querySelector('.draft-edit-price-value');
-            if (Number(hidden?.value || 0) < minimum) {
+            const override = row.querySelector('[name="sale_price_override"]');
+            if (override?.value !== '1' && minimum > 0 && Number(hidden?.value || 0) < minimum) {
                 hidden.value = minimum;
                 display.value = formatPrice(minimum);
             }
@@ -1770,8 +1788,11 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!variant) return;
             row.querySelector('[name="item_size_kg"]').value = variant.kg;
             if (weightField(row)) weightField(row).dataset.manualWeight = '0';
-            row.querySelector('[name="item_unit_price"]').value = variant.price;
-            row.querySelector('.draft-edit-price-value').value = formatPrice(variant.price);
+            const defaultVariantPrice = Math.max(0, variant.price, variant.min_price);
+            row.querySelector('[name="item_unit_price"]').value = defaultVariantPrice;
+            row.querySelector('.draft-edit-price-value').value = formatPrice(defaultVariantPrice);
+            const changedVariantOverride = row.querySelector('[name="sale_price_override"]');
+            if (changedVariantOverride) changedVariantOverride.value = '0';
             row.querySelector('[name="item_product_text"]').value = `${variant.product_name} ${variant.label}`.trim();
             row.querySelector('.draft-edit-product-name').textContent = variant.product_name;
             row.querySelector('.draft-edit-product-variant').textContent = variant.label;

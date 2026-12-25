@@ -31,6 +31,11 @@ use Illuminate\Support\Facades\Cache;
 
 class TextOrderImportController extends Controller
 {
+    private function truthy($value): bool
+    {
+        return filter_var($value, FILTER_VALIDATE_BOOLEAN);
+    }
+
     protected $settings;
     public function __construct()
     {
@@ -846,7 +851,9 @@ class TextOrderImportController extends Controller
                 $variant = ProductVariant::query()->with('latestPriceRule')->find((int) ($item['product_variant_id'] ?? 0));
                 $configuredMinPrice = (float) ($variant?->latestPriceRule?->min_price ?? 0);
                 $unitPrice = (float) ($item['unit_price'] ?? 0);
-                if ($configuredMinPrice > 0 && $unitPrice < $configuredMinPrice) {
+                if (!$this->truthy($item['sale_price_override'] ?? false)
+                    && $configuredMinPrice > 0
+                    && $unitPrice < $configuredMinPrice) {
                     $item['unit_price'] = $configuredMinPrice;
                 }
             }
@@ -1131,6 +1138,7 @@ class TextOrderImportController extends Controller
             'items.*.size_kg' => ['nullable', 'numeric', 'min:0.01'],
             'items.*.total_weight' => ['nullable', 'numeric', 'between:0.001,99999999'],
             'items.*.unit_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.sale_price_override' => ['nullable', 'boolean'],
             'items.*.product_text' => ['nullable', 'string', 'max:500'],
         ]);
         if (isset($validated['items'])) {
