@@ -31,11 +31,6 @@ use Illuminate\Support\Facades\Cache;
 
 class TextOrderImportController extends Controller
 {
-    private function truthy($value): bool
-    {
-        return filter_var($value, FILTER_VALIDATE_BOOLEAN);
-    }
-
     protected $settings;
     public function __construct()
     {
@@ -845,21 +840,6 @@ class TextOrderImportController extends Controller
         if ($draftItems->contains(fn ($item) => empty($item['product_variant_id']) || empty($item['quantity']))) {
             throw new \RuntimeException('Có sản phẩm chưa nhận diện biến thể hoặc số lượng.');
         }
-
-        $draftItems = $draftItems->map(function (array $item): array {
-            if (\Illuminate\Support\Facades\Schema::hasTable('product_price_rules')) {
-                $variant = ProductVariant::query()->with('latestPriceRule')->find((int) ($item['product_variant_id'] ?? 0));
-                $configuredMinPrice = (float) ($variant?->latestPriceRule?->min_price ?? 0);
-                $unitPrice = (float) ($item['unit_price'] ?? 0);
-                if (!$this->truthy($item['sale_price_override'] ?? false)
-                    && $configuredMinPrice > 0
-                    && $unitPrice < $configuredMinPrice) {
-                    $item['unit_price'] = $configuredMinPrice;
-                }
-            }
-
-            return $item;
-        });
 
         $draft->forceFill([
             'parsed_items' => $draftItems->values()->all(),

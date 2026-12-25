@@ -307,6 +307,15 @@
                 @php
                     $collapseId = 'inventory-product-'.$product->product_id;
                     $variants = $variantStockReport->where('product_id', (int) $product->product_id);
+                    $productWarehouseStocks = $warehouseStockReport
+                        ->where('product_id', (int) $product->product_id)
+                        ->groupBy('warehouse_id')
+                        ->map(fn ($rows) => [
+                            'warehouse_name' => $rows->first()->warehouse_name,
+                            'on_hand' => $rows->sum('on_hand_sum'),
+                            'reserved' => $rows->sum('reserved_sum'),
+                            'available' => $rows->sum('available_sum'),
+                        ]);
                 @endphp
                 <div class="border-bottom">
                     <button
@@ -324,6 +333,18 @@
                         <span class="small">Giu cho: <strong>{{ number_format((float) $product->reserved_sum) }}</strong></span>
                         <span class="small text-success">Kha dung: <strong>{{ number_format((float) $product->available_sum) }}</strong></span>
                     </button>
+                    <div class="px-3 pb-3 d-flex flex-wrap gap-2">
+                        @forelse($productWarehouseStocks as $warehouseStock)
+                            <span class="badge text-bg-light border fw-normal">
+                                {{ $warehouseStock['warehouse_name'] }}:
+                                on hand {{ number_format((float) $warehouseStock['on_hand']) }},
+                                giữ {{ number_format((float) $warehouseStock['reserved']) }},
+                                khả dụng {{ number_format((float) $warehouseStock['available']) }}
+                            </span>
+                        @empty
+                            <span class="text-muted small">Chưa có dữ liệu kho.</span>
+                        @endforelse
+                    </div>
                     <div class="collapse" id="{{ $collapseId }}">
                         <div class="table-responsive px-3 pb-3">
                             <table class="table table-sm align-middle mb-0">
@@ -334,17 +355,35 @@
                                         <th class="text-end">On hand</th>
                                         <th class="text-end">Giu cho</th>
                                         <th class="text-end">Kha dung</th>
+                                        <th>Tồn theo kho</th>
                                         <th style="min-width: 360px;">Nhap kho / kiem ke</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     @forelse($variants as $variant)
+                                        @php
+                                            $variantWarehouseStocks = $warehouseStockReport
+                                                ->where('product_id', (int) $product->product_id)
+                                                ->where('variant_id', (int) $variant->variant_id);
+                                        @endphp
                                         <tr>
                                             <td>{{ $variant->variant_name ?: ('#'.$variant->variant_id) }}</td>
                                             <td class="text-muted">{{ $variant->sku ?: '-' }}</td>
                                             <td class="text-end">{{ number_format((float) $variant->on_hand_sum) }}</td>
                                             <td class="text-end">{{ number_format((float) $variant->reserved_sum) }}</td>
                                             <td class="text-end fw-semibold text-success">{{ number_format((float) $variant->available_sum) }}</td>
+                                            <td class="small">
+                                                @forelse($variantWarehouseStocks as $warehouseStock)
+                                                    <div>
+                                                        <strong>{{ $warehouseStock->warehouse_name }}</strong>:
+                                                        {{ number_format((float) $warehouseStock->on_hand_sum) }} on hand,
+                                                        {{ number_format((float) $warehouseStock->reserved_sum) }} giữ,
+                                                        {{ number_format((float) $warehouseStock->available_sum) }} khả dụng
+                                                    </div>
+                                                @empty
+                                                    <span class="text-muted">Chưa có dữ liệu kho.</span>
+                                                @endforelse
+                                            </td>
                                             <td>
                                                 @php
                                                     $defaultActionWarehouseId = $warehouseId ?: ($warehouses->first()?->id);
@@ -379,7 +418,7 @@
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="6" class="text-center text-muted py-3">San pham chua co bien the ton kho.</td>
+                                            <td colspan="7" class="text-center text-muted py-3">San pham chua co bien the ton kho.</td>
                                         </tr>
                                     @endforelse
                                 </tbody>

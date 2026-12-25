@@ -600,10 +600,6 @@
                                                 $editQuantity = max(1, (int) ($item['quantity'] ?? 1));
                                                 $editPrice = max(0, (float) ($item['unit_price'] ?? 0));
                                                 $editSalePriceOverride = (bool) ($item['sale_price_override'] ?? false);
-                                                $editConfiguredMinPrice = (float) ($selectedVariant?->latestPriceRule?->min_price ?? 0);
-                                                if (!$editSalePriceOverride && $editConfiguredMinPrice > 0 && $editPrice < $editConfiguredMinPrice) {
-                                                    $editPrice = $editConfiguredMinPrice;
-                                                }
                                                 $editSalePriceFixed = (bool) ($selectedVariant?->isSalePriceFixed() ?? false);
                                                 $editPricedByKg = (bool) ($selectedVariant?->is_priced_by_kg ?? $selectedVariant?->product?->is_priced_by_kg ?? true);
                                                 $editUnitLabel = $selectedVariant?->product?->unit_label ?: 'Cái';
@@ -1233,11 +1229,7 @@ document.addEventListener('DOMContentLoaded', () => {
         populateVariants(row, productId, variantId);
         row.querySelector('[name="item_quantity"]').value = 1;
         row.querySelector('[name="item_size_kg"]').value = Math.max(.01, Number(button.dataset.variantWeight) || 1);
-        const pickerPrice = Math.max(
-            0,
-            Number(button.dataset.variantPrice) || 0,
-            Number(button.dataset.variantMinPrice) || 0
-        );
+        const pickerPrice = Math.max(0, Number(button.dataset.variantPrice) || 0);
         row.querySelector('[name="item_unit_price"]').value = pickerPrice;
         row.querySelector('.draft-edit-price-value').value = formatPrice(pickerPrice);
         const newVariantOverride = row.querySelector('[name="sale_price_override"]');
@@ -1285,8 +1277,6 @@ document.addEventListener('DOMContentLoaded', () => {
             throw new Error('Kiểm tra khối lượng (kg) của dòng sản phẩm.');
         }
         if (suffix === '/confirm' || suffix === '/confirm-additional') {
-            const editor = card.querySelector('.draft-template-editor');
-            enforceDraftMinimums(editor);
         }
         const data = rowData(card);
         if (suffix === '/confirm' || suffix === '/confirm-additional') {
@@ -1349,7 +1339,6 @@ document.addEventListener('DOMContentLoaded', () => {
         setDraftConfirmationReview(card, true);
         const confirmButton = editor?.querySelector('.js-confirm-draft');
         if (confirmButton) confirmButton.textContent = additional ? 'Xác nhận lên thêm đơn' : 'Xác nhận lên đơn';
-        enforceDraftMinimums(editor);
         updateDraftTotals(editor);
         editor?.scrollIntoView({behavior: 'smooth', block: 'start'});
         editor?.querySelector('[name="item_quantity"]')?.focus({preventScroll: true});
@@ -1376,21 +1365,6 @@ document.addEventListener('DOMContentLoaded', () => {
         row.querySelector('.draft-edit-price-value').value = formatPrice(resolved);
         updateDraftTotals(control.closest('.draft-template-editor'));
     }
-
-    const enforceDraftMinimums = editor => {
-        editor?.querySelectorAll('[data-draft-item]').forEach(row => {
-            const variantId = Number(row.querySelector('.js-draft-variant')?.value || 0);
-            const variant = variants.find(candidate => Number(candidate.id) === variantId);
-            const minimum = Math.max(0, Number(variant?.min_price || 0));
-            const hidden = row.querySelector('[name="item_unit_price"]');
-            const display = row.querySelector('.draft-edit-price-value');
-            const override = row.querySelector('[name="sale_price_override"]');
-            if (override?.value !== '1' && minimum > 0 && Number(hidden?.value || 0) < minimum) {
-                hidden.value = minimum;
-                display.value = formatPrice(minimum);
-            }
-        });
-    };
 
     document.addEventListener('click', event => {
         const button = event.target.closest('[data-number-step]');
@@ -1788,7 +1762,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!variant) return;
             row.querySelector('[name="item_size_kg"]').value = variant.kg;
             if (weightField(row)) weightField(row).dataset.manualWeight = '0';
-            const defaultVariantPrice = Math.max(0, variant.price, variant.min_price);
+            const defaultVariantPrice = Math.max(0, variant.price);
             row.querySelector('[name="item_unit_price"]').value = defaultVariantPrice;
             row.querySelector('.draft-edit-price-value').value = formatPrice(defaultVariantPrice);
             const changedVariantOverride = row.querySelector('[name="sale_price_override"]');

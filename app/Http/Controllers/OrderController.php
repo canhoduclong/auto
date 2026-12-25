@@ -2207,12 +2207,6 @@ class OrderController extends Controller
                         'items' => 'Sản phẩm '.$variant->sku.' đang được admin cố định giá bán; Sale không thể tăng/giảm giá khi lên đơn.',
                     ]);
                 }
-                if ($unitDiscountType === 'decrease') {
-                    $maxAllowedDecrease = max($basePrice - $minPrice, 0);
-                    if ($unitDiscount > $maxAllowedDecrease) {
-                        throw new \RuntimeException('Gia ban SKU ' . ($variant->sku ?: $variant->id) . ' không được thấp hơn giá Min trừ 12.000đ (tối thiểu 0đ).');
-                    }
-                }
 
                 $price = $unitDiscountType === 'increase'
                     ? ($basePrice + $unitDiscount)
