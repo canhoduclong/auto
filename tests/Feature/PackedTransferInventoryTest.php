@@ -103,6 +103,35 @@ class PackedTransferInventoryTest extends TestCase
         $order->update(['status' => Order::STATUS_APPROVED]);
     }
 
+    public function test_packing_saves_bags_per_line_and_the_delivery_note_total(): void
+    {
+        foreach ([
+            'orders' => 'status varchar(60), code varchar(60), package_count int, packing_specification text',
+            'order_items' => 'order_id int, package_count int',
+            'order_histories' => 'order_id int, action varchar(80), role varchar(60), user_id int, status_before varchar(60), status_after varchar(60), note text, source varchar(60)',
+        ] as $table => $columns) {
+            DB::statement("CREATE TEMPORARY TABLE $table (id BIGINT AUTO_INCREMENT PRIMARY KEY, created_at datetime, updated_at datetime, $columns)");
+            $this->tables[] = $table;
+        }
+        auth()->user()->setRelation('roles', collect());
+        DB::table('orders')->insert(['id' => 1, 'status' => 'packing', 'code' => 'TEST']);
+        DB::table('order_items')->insert(['id' => 10, 'order_id' => 1]);
+        $save = function ($counts, $total = null) {
+            $request = \Illuminate\Http\Request::create('/', 'POST', [
+                'packing_details' => 1, 'item_package_counts' => $counts, 'package_count' => $total,
+            ], [], [], ['HTTP_ACCEPT' => 'application/json']);
+            return Order::withoutEvents(fn () => app(\App\Http\Controllers\WarehouseDashboardController::class)
+                ->updateLogistics($request, Order::findOrFail(1))->getData(true)['order']['package_count']);
+        };
+        self::assertSame(4, $save([10 => '4']));
+        self::assertSame(4, OrderItem::findOrFail(10)->package_count);
+        DB::table('order_items')->insert(['id' => 11, 'order_id' => 1]);
+        self::assertSame(7, $save([10 => '4', 11 => '3']));
+        self::assertSame(7, Order::findOrFail(1)->package_count);
+        self::assertSame(5, $save([10 => null, 11 => null], 5));
+        self::assertNull(OrderItem::findOrFail(10)->package_count);
+    }
+
     public function test_received_order_requires_explicit_admin_reopening_and_records_both_specifications(): void
     {
         foreach ([

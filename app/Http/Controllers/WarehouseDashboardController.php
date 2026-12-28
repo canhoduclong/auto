@@ -4059,8 +4059,7 @@ class WarehouseDashboardController extends Controller
             $order = DB::transaction(function () use ($order, $validated) {
                 $lockedOrder = Order::query()->lockForUpdate()->findOrFail($order->id);
                 $this->authorizePackingOrderAccess($lockedOrder);
-                if (!in_array($lockedOrder->status, self::EDITABLE_LOGISTICS_STATUSES, true)
-                    || !$this->canProcessOrderOnCurrentRun($lockedOrder)) {
+                if (!in_array($lockedOrder->status, self::EDITABLE_LOGISTICS_STATUSES, true)) {
                     throw \Illuminate\Validation\ValidationException::withMessages([
                         'packing_details' => 'Đơn đã thay đổi trạng thái hoặc hết hạn đóng hàng. Vui lòng tải lại trang.',
                     ]);
@@ -4076,10 +4075,11 @@ class WarehouseDashboardController extends Controller
                             'item_package_counts' => 'Danh sách mã hàng đã thay đổi. Vui lòng tải lại đơn để nhập lại số bọc.',
                         ]);
                     }
-                    $total = array_sum($counts) ?: null;
-                    if ($total === null && $items->count() > 1 && !$items->contains(fn ($item) => $item->package_count !== null)) {
-                        $total = $lockedOrder->package_count;
-                    }
+                    $itemCountTotal = collect($counts)->filter(fn ($count) => $count !== null && $count !== '')
+                        ->sum(fn ($count) => (int) $count);
+                    $total = $itemCountTotal > 0
+                        ? $itemCountTotal
+                        : (($validated['package_count'] ?? null) ?: null);
                 } else {
                     $total = $items->sum('package_count') ?: ($validated['package_count'] ?? null);
                 }

@@ -653,13 +653,22 @@
                                 </ul>
                             </div> 
 
-                            @if($canProcessThisOrder && $isPacking)
-                                <div class="wh-section mt-2 pt-2 border-top">
+                            @if(!$orderCardReadonly && ($isPacking || ($isReadyToPack && $canProcessThisOrder)))
+                                <div class="wh-section mt-2 pt-2 border-top js-packing-only {{ $isPacking ? '' : 'd-none' }}">
                                     <div class="wh-logistics-title">Số bọc và quy cách bọc</div>
                                     <form action="{{ route(($orderRoutePrefix ?? 'warehouse') . '.orders.logistics', $order) }}" method="POST" class="js-logistics-fee-form">
                                         @csrf
                                         <input type="hidden" name="packing_details" value="1">
                                         <div class="row g-2 align-items-end">
+                                            @if($order->items->count() > 1)
+                                            <div class="col-md-3">
+                                                <label class="form-label small mb-1" for="order-package-count-{{ $order->id }}">Số bọc đơn</label>
+                                                <input id="order-package-count-{{ $order->id }}" type="number"
+                                                       name="package_count" class="form-control form-control-sm"
+                                                       min="1" max="10000" step="1" inputmode="numeric"
+                                                       value="{{ $order->package_count }}" placeholder="Nhập số bọc">
+                                            </div>
+                                            @endif
                                             <div class="col-12">
                                                 <div class="row g-2">
                                                     @foreach($order->items as $packingItem)
@@ -668,7 +677,7 @@
                                                                 {{ $packingItem->variant?->sku ?? $packingItem->product?->name ?? $packingItem->imported_name ?? 'Dòng '.$loop->iteration }} · Số bọc
                                                             </label>
                                                             <input id="package-count-{{ $packingItem->id }}" type="number"
-                                                                   name="item_package_counts[{{ $packingItem->id }}]" class="form-control form-control-sm"
+                                                                   name="item_package_counts[{{ $packingItem->id }}]" class="form-control form-control-sm js-item-bags" placeholder="Nhập số bọc"
                                                                    min="1" max="10000" step="1" inputmode="numeric"
                                                                    value="{{ $packingItem->package_count ?? ($loop->count === 1 ? $order->package_count : null) }}">
                                                         </div>
@@ -687,7 +696,7 @@
                                         @if($order->items->count() > 1 && $order->package_count && !$order->items->contains(fn ($item) => $item->package_count !== null))
                                             <div class="small text-muted mt-1">Số bọc chung đã lưu {{ number_format($order->package_count, 0, ',', '.') }}. Nhập số thực đóng theo từng mã để thay thế.</div>
                                         @endif
-                                        <div class="small text-muted mt-1">Nhập số bọc đã đóng cho từng mã hàng. Các dòng chưa nhập sẽ để trống trên phiếu giao hàng.</div>
+                                        <div class="small text-muted mt-1">@if($order->items->count() > 1)Nhập số bọc chung hoặc nhập theo từng mã để tự tính tổng. @endif Số bọc được lưu khi hoàn thành đóng gói và hiển thị trên phiếu giao hàng.</div>
                                     </form>
                                 </div>
                             @elseif($isPackedReadonly)

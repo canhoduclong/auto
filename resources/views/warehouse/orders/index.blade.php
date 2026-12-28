@@ -1997,6 +1997,8 @@
             item?.remove();
         });
 
+        const packingValues = form => new URLSearchParams(new FormData(form)).toString();
+
         async function submitLogisticsForm(form, options = {}) {
             const submitBtn = form.querySelector('.js-logistics-submit-btn, .js-packed-quantity-submit');
             const clearBtn = form.querySelector('.js-clear-item-weight, .js-clear-packed-quantity');
@@ -2032,7 +2034,7 @@
                     payload = {};
                 }
 
-                if (!response.ok || payload.ok === false) {
+                if (!response.ok || payload.ok === false || (form.classList.contains('js-logistics-fee-form') && payload.ok !== true)) {
                     throw new Error(payload.message || 'Lưu thông tin kho thất bại.');
                 }
 
@@ -2101,6 +2103,8 @@
                 }
 
                 if (form.classList.contains('js-logistics-fee-form') && submitBtn) {
+                    form.dataset.savedPacking = new URLSearchParams(formData).toString();
+                    if (packingValues(form) !== form.dataset.savedPacking) return;
                     submitBtn.classList.remove('wh-warning-action-btn');
                     submitBtn.classList.add('btn-secondary');
                 }
@@ -2225,6 +2229,34 @@
                     inputs.find(input => parseInt(input.max || '0', 10) > 0)?.focus();
                 });
                 refreshSizeMix();
+            });
+
+            scope.querySelectorAll('.js-logistics-fee-form').forEach(function (details) {
+                const total = details.elements.namedItem('package_count');
+                const counts = [...details.querySelectorAll('.js-item-bags')];
+                if (total) {
+                    const updateTotal = () => {
+                        const sum = counts.reduce((n, input) => n + (input.valueAsNumber || 0), 0);
+                        if (sum > 0) total.value = sum;
+                        else if (total.readOnly) total.value = '';
+                        total.readOnly = sum > 0;
+                        total.disabled = sum > 0;
+                    };
+                    counts.forEach(input => input.addEventListener('input', updateTotal));
+                    updateTotal();
+                }
+                details.dataset.savedPacking = packingValues(details);
+                const complete = details.closest('.js-order-card')?.querySelector('.js-complete-packing-form');
+                complete?.addEventListener('submit', async event => {
+                    if (packingValues(details) === details.dataset.savedPacking && !details.querySelector('button').disabled) return;
+                    event.preventDefault();
+                    if (details.querySelector('button').disabled || !details.reportValidity()) return;
+                    const submitter = event.submitter;
+                    await submitLogisticsForm(details);
+                    if (packingValues(details) === details.dataset.savedPacking) {
+                        complete.requestSubmit(submitter || undefined);
+                    }
+                });
             });
 
             scope.querySelectorAll('.js-logistics-fee-form input, .js-logistics-fee-form textarea').forEach(function (input) {
