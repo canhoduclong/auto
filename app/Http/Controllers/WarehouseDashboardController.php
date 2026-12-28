@@ -4045,9 +4045,10 @@ class WarehouseDashboardController extends Controller
         }
 
         if ($request->boolean('packing_details')) {
+            $rules['partial_bags'] = ['sometimes', 'boolean'];
             $rules['package_count'] = ['nullable', 'integer', 'min:1', 'max:10000'];
-            $rules['item_package_counts'] = ['sometimes', 'required', 'array'];
-            $rules['item_package_counts.*'] = ['nullable', 'integer', 'min:1', 'max:10000'];
+            $rules['item_package_counts'] = ['required_if:partial_bags,1', 'array', 'min:1'];
+            $rules['item_package_counts.*'] = [$request->boolean('partial_bags') ? 'required' : 'nullable', 'integer', 'min:1', 'max:10000'];
             $rules['packing_specification'] = ['nullable', 'string', 'max:500'];
         }
 
@@ -4068,6 +4069,12 @@ class WarehouseDashboardController extends Controller
                 $items = $lockedOrder->items()->lockForUpdate()->get()->keyBy('id');
                 $counts = $validated['item_package_counts'] ?? null;
                 $specification = trim((string) ($validated['packing_specification'] ?? '')) ?: null;
+
+                if (!empty($validated['partial_bags'])) {
+                    // Keep the other lines as currently saved under the order lock.
+                    $counts += $items->pluck('package_count', 'id')->all();
+                    $specification = $lockedOrder->packing_specification;
+                }
 
                 if ($counts !== null) {
                     if (array_diff_key($items->all(), $counts) || array_diff_key($counts, $items->all())) {

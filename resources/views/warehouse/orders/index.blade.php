@@ -1998,8 +1998,6 @@
             item?.remove();
         });
 
-        const packingValues = form => new URLSearchParams(new FormData(form)).toString();
-
         async function submitLogisticsForm(form, options = {}) {
             const submitBtn = form.querySelector('.js-logistics-submit-btn, .js-packed-quantity-submit');
             const clearBtn = form.querySelector('.js-clear-item-weight, .js-clear-packed-quantity');
@@ -2009,7 +2007,7 @@
             if (clearBtn) clearBtn.disabled = true;
 
             try {
-                const formData = new FormData(form);
+                const formData = options.formData ?? new FormData(form);
                 if (options.clearItemWeight) {
                     formData.set('clear_item_weight', '1');
                     formData.delete('item_actual_weight');
@@ -2103,9 +2101,7 @@
                     }
                 }
 
-                if (form.classList.contains('js-bags-form')) {
-                    form.dataset.savedPacking = new URLSearchParams(formData).toString();
-                }
+                return true;
             } catch (error) {
                 if (typeof showToast === 'function') {
                     showToast(error.message || 'Có lỗi xảy ra khi lưu.', 'error');
@@ -2231,31 +2227,59 @@
 
             scope.querySelectorAll('.js-bags-form').forEach(function (form) {
                 const complete = form.closest('.js-order-card')?.querySelector('.js-complete-packing-form');
-                // Preserve legacy order totals until the operator explicitly edits the line counts.
-                if (form.dataset.hasTotal === '1') form.dataset.savedPacking = packingValues(form);
-                const buttons = [...form.elements].filter(el => el.type === 'submit');
+                const inputs = [...form.elements].filter(el => el.matches('[data-bag-count]'));
+                const buttons = [...form.elements].filter(el => el.tagName === 'BUTTON');
                 let saving = false;
-                async function saveBags() {
-                    if (saving || !form.reportValidity()) return false;
+                function lockLine(input, locked) {
+                    input.disabled = locked;
+                    input.parentElement.querySelector('[data-save-bags]').classList.toggle('d-none', locked);
+                    input.parentElement.querySelector('[data-edit-bags]').classList.toggle('d-none', !locked);
+                }
+                inputs.forEach(input => {
+                    input.addEventListener('input', () => form.dataset.legacyTotal = '0');
+                    input.addEventListener('keydown', event => {
+                        if (event.key === 'Enter') {
+                            event.preventDefault();
+                            saveBags([input]);
+                        }
+                    });
+                    input.parentElement.querySelector('[data-edit-bags]').addEventListener('click', () => {
+                        lockLine(input, false);
+                        input.focus();
+                        input.select();
+                    });
+                });
+                async function saveBags(lines) {
+                    if (saving || !lines.length || !lines.every(input => input.reportValidity())) return false;
+                    const data = new FormData(form);
+                    inputs.forEach(input => {
+                        if (!lines.includes(input)) data.delete(input.name);
+                    });
                     saving = true;
                     buttons.forEach(button => button.disabled = true);
+                    lines.forEach(input => input.readOnly = true);
                     try {
-                        await submitLogisticsForm(form);
-                        return form.dataset.savedPacking === packingValues(form);
+                        if (!await submitLogisticsForm(form, {formData: data})) return false;
+                        lines.forEach(input => lockLine(input, true));
+                        form.dataset.legacyTotal = '0';
+                        return true;
                     } finally {
                         saving = false;
+                        lines.forEach(input => input.readOnly = false);
                         buttons.forEach(button => button.disabled = false);
                     }
                 }
                 form.addEventListener('submit', event => {
                     event.preventDefault();
-                    saveBags();
+                    const input = event.submitter?.parentElement.querySelector('[data-bag-count]');
+                    if (input && !input.disabled) saveBags([input]);
                 });
                 complete?.addEventListener('submit', async event => {
-                    if (!saving && form.dataset.savedPacking === packingValues(form)) return;
+                    const pending = inputs.filter(input => !input.disabled);
+                    if (!saving && (!pending.length || form.dataset.legacyTotal === '1')) return;
                     event.preventDefault();
                     const submitter = event.submitter;
-                    if (await saveBags()) complete.requestSubmit(submitter || undefined);
+                    if (await saveBags(pending)) complete.requestSubmit(submitter || undefined);
                 });
             });
 

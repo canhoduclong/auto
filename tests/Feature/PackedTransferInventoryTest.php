@@ -116,9 +116,9 @@ class PackedTransferInventoryTest extends TestCase
         auth()->user()->setRelation('roles', collect());
         DB::table('orders')->insert(['id' => 1, 'status' => 'packing', 'code' => 'TEST']);
         DB::table('order_items')->insert(['id' => 10, 'order_id' => 1]);
-        $save = function ($counts, $total = null) {
+        $save = function ($counts, $total = null, $partial = false) {
             $request = \Illuminate\Http\Request::create('/', 'POST', [
-                'packing_details' => 1, 'item_package_counts' => $counts, 'package_count' => $total,
+                'packing_details' => 1, 'partial_bags' => (int) $partial, 'item_package_counts' => $counts, 'package_count' => $total,
             ], [], [], ['HTTP_ACCEPT' => 'application/json']);
             return Order::withoutEvents(fn () => app(\App\Http\Controllers\WarehouseDashboardController::class)
                 ->updateLogistics($request, Order::findOrFail(1))->getData(true)['order']['package_count']);
@@ -126,6 +126,10 @@ class PackedTransferInventoryTest extends TestCase
         self::assertSame(4, $save([10 => '4']));
         self::assertSame(4, OrderItem::findOrFail(10)->package_count);
         DB::table('order_items')->insert(['id' => 11, 'order_id' => 1]);
+        self::assertSame(5, $save([11 => '1'], partial: true));
+        self::assertSame(4, OrderItem::findOrFail(10)->package_count);
+        self::assertSame(3, $save([10 => '2'], partial: true));
+        self::assertSame(1, OrderItem::findOrFail(11)->package_count);
         self::assertSame(7, $save([10 => '4', 11 => '3']));
         self::assertSame(7, Order::findOrFail(1)->package_count);
         self::assertSame(5, $save([10 => null, 11 => null], 5));

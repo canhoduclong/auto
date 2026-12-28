@@ -472,11 +472,11 @@
                             @php $canEditBags = $canProcessThisOrder && ($isReadyToPack || $isPacking) && !$isPendingSaleConfirmation; @endphp
                             @if($canEditBags)
                                 <form id="bags-{{ $order->id }}" class="js-bags-form" method="POST"
-                                      data-has-total="{{ $order->package_count > 0 ? '1' : '0' }}"
+                                      data-legacy-total="{{ $order->package_count > 0 && !$order->items->contains(fn ($line) => $line->package_count !== null) ? '1' : '0' }}"
                                       action="{{ route(($orderRoutePrefix ?? 'warehouse') . '.orders.logistics', $order) }}">
                                     @csrf
                                     <input type="hidden" name="packing_details" value="1">
-                                    <input type="hidden" name="packing_specification" value="{{ $order->packing_specification }}">
+                                    <input type="hidden" name="partial_bags" value="1">
                                 </form>
                             @endif
                             <div class="wh-item-table-wrap mt-2">
@@ -553,9 +553,12 @@
                                                         <div class="wh-compact-form justify-content-center js-packing-only {{ $isPacking ? '' : 'd-none' }}">
                                                             <input form="bags-{{ $order->id }}" name="item_package_counts[{{ $item->id }}]"
                                                                    class="form-control form-control-sm" style="width:64px" type="number" inputmode="numeric"
-                                                                   min="1" max="10000" step="1" required value="{{ $bags ?? 1 }}"
+                                                                   min="1" max="10000" step="1" required value="{{ $bags ?? 1 }}" @disabled($bags !== null) data-bag-count
                                                                    aria-label="Số bọc {{ $variant?->name ?? $item->product?->name }}" title="Số bọc" placeholder="Số bọc">
-                                                            <button form="bags-{{ $order->id }}" class="btn btn-sm btn-success" type="submit" title="Lưu số bọc của đơn">Lưu</button>
+                                                            <button form="bags-{{ $order->id }}" class="btn btn-sm btn-success {{ $bags !== null ? 'd-none' : '' }}" type="submit" formnovalidate data-save-bags title="Lưu số bọc">Lưu</button>
+                                                            <button form="bags-{{ $order->id }}" class="btn btn-sm btn-outline-success {{ $bags === null ? 'd-none' : '' }}" type="button" data-edit-bags title="Nhập lại số bọc" aria-label="Nhập lại số bọc">
+                                                                <i class="bi bi-arrow-counterclockwise"></i>
+                                                            </button>
                                                         </div>
                                                         <span class="js-ready-only {{ $isPacking ? 'd-none' : '' }}">{{ $bags ?? 1 }} bọc</span>
                                                     @else
