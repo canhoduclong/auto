@@ -10,6 +10,10 @@
                     ?->whereIn('action', ['start_packing', 'admin_reopen_packing', 'complete_packing', 'warehouse_complete_packing'])
                     ->sortByDesc('id')
                     ->first();
+                $reopenedForEditing = $isPacking && $activePackingHistory?->action === 'admin_reopen_packing'
+                    && $order->histories->where('id', '>', $activePackingHistory->id)->whereIn('action', [
+                        'warehouse_update_packing_details', 'warehouse_update_packed_quantity', 'warehouse_update_logistics',
+                    ])->isEmpty();
                 if ($activePackingHistory?->action !== 'start_packing') $activePackingHistory = null;
                 $activePackerName = $activePackingHistory?->user?->short_name
                     ?: $activePackingHistory?->user?->name;
@@ -469,8 +473,8 @@
                         </div>
 
                         <div class="wh-section pb-0"> 
-                            @php $canEditBags = $canProcessThisOrder && ($isReadyToPack || $isPacking) && !$isPendingSaleConfirmation; @endphp
-                            @if($canEditBags)
+                            @php $canEditPacking = $canProcessThisOrder && ($isReadyToPack || $isPacking) && !$isPendingSaleConfirmation; @endphp
+                            @if($canEditPacking)
                                 <form id="bags-{{ $order->id }}" class="js-bags-form" method="POST"
                                       data-legacy-total="{{ $order->package_count > 0 && !$order->items->contains(fn ($line) => $line->package_count !== null) ? '1' : '0' }}"
                                       action="{{ route(($orderRoutePrefix ?? 'warehouse') . '.orders.logistics', $order) }}">
@@ -500,6 +504,7 @@
                                             $variant = $item->variant;
                                             $orderedQty = (int) $item->quantity;
                                             $isCutPackingItem = $item->variant?->product?->product_type === \App\Models\Product::TYPE_CUT;
+                                            $quantityLocked = !$reopenedForEditing && $item->packed_quantity !== null;
                                             $canSetPackedQuantity = $isCutPackingItem || $order->allowsWarehouseQuantityChange((int) $item->product_id);
                                             $unitPrice = (float) ($item->price ?? 0);
                                             $unitLabel = $variant?->product?->unit_label ?? '--'; 
@@ -548,15 +553,15 @@
                                                     <strong>{{ number_format($orderedQty) }}</strong>
                                                 </div>
                                                 <div class="wh-item-cell">
-                                                    @php $bags = $item->package_count ?? ($loop->count === 1 ? $order->package_count : null); @endphp
-                                                    @if($canEditBags)
+                                                    @php $bags = $item->package_count ?? ($loop->count === 1 ? $order->package_count : null); $bagsLocked = !$reopenedForEditing && $bags !== null; @endphp
+                                                    @if($canEditPacking)
                                                         <div class="wh-compact-form justify-content-center js-packing-only {{ $isPacking ? '' : 'd-none' }}">
                                                             <input form="bags-{{ $order->id }}" name="item_package_counts[{{ $item->id }}]"
                                                                    class="form-control form-control-sm" style="width:64px" type="number" inputmode="numeric"
-                                                                   min="1" max="10000" step="1" required value="{{ $bags ?? 1 }}" @disabled($bags !== null) data-bag-count
+                                                                   min="1" max="10000" step="1" required value="{{ $bags ?? 1 }}" @disabled($bagsLocked) data-bag-count
                                                                    aria-label="Số bọc {{ $variant?->name ?? $item->product?->name }}" title="Số bọc" placeholder="Số bọc">
-                                                            <button form="bags-{{ $order->id }}" class="btn btn-sm btn-success {{ $bags !== null ? 'd-none' : '' }}" type="submit" formnovalidate data-save-bags title="Lưu số bọc">Lưu</button>
-                                                            <button form="bags-{{ $order->id }}" class="btn btn-sm btn-outline-success {{ $bags === null ? 'd-none' : '' }}" type="button" data-edit-bags title="Nhập lại số bọc" aria-label="Nhập lại số bọc">
+                                                            <button form="bags-{{ $order->id }}" class="btn btn-sm btn-success {{ $bagsLocked ? 'd-none' : '' }}" type="submit" formnovalidate data-save-bags title="Lưu số bọc">Lưu</button>
+                                                            <button form="bags-{{ $order->id }}" class="btn btn-sm btn-outline-success {{ !$bagsLocked ? 'd-none' : '' }}" type="button" data-edit-bags title="Nhập lại số bọc" aria-label="Nhập lại số bọc">
                                                                 <i class="bi bi-arrow-counterclockwise"></i>
                                                             </button>
                                                         </div>
@@ -566,17 +571,18 @@
                                                     @endif
                                                 </div>
                                                 <div class="wh-item-cell">
-                                                    @if($canProcessThisOrder && !$isPackedReadonly && !$isPendingSaleConfirmation && $canSetPackedQuantity)
-                                                        <form action="{{ route(($orderRoutePrefix ?? 'warehouse') . '.orders.logistics', $order) }}" method="POST" class="js-packed-quantity-form wh-compact-form justify-content-center">
+                                                    @if($canEditPacking && $canSetPackedQuantity)
+                                                        <form action="{{ route(($orderRoutePrefix ?? 'warehouse') . '.orders.logistics', $order) }}" method="POST" class="js-packed-quantity-form wh-compact-form justify-content-center js-packing-only {{ $isPacking ? '' : 'd-none' }}">
                                                             @csrf
                                                             <input type="hidden" name="item_id" value="{{ $item->id }}">
                                                             <input type="hidden" name="packed_quantity_only" value="1">
-                                                            <input type="number" name="item_packed_quantity" class="form-control form-control-sm" min="1" max="100000" step="1" required value="{{ $item->packed_quantity ?? $orderedQty }}" aria-label="Số lượng đóng thực tế" style="width:72px" {{ $item->packed_quantity !== null ? 'disabled' : '' }}>
-                                                            <button class="btn btn-sm btn-success js-packed-quantity-submit {{ $item->packed_quantity !== null ? 'd-none' : '' }}" type="submit">Lưu</button>
-                                                            <button class="btn btn-sm btn-outline-success js-clear-packed-quantity {{ $item->packed_quantity === null ? 'd-none' : '' }}" type="submit" formnovalidate title="Làm lại số lượng đóng thực tế">
+                                                            <input type="number" name="item_packed_quantity" class="form-control form-control-sm" min="1" max="100000" step="1" required value="{{ $item->packed_quantity ?? $orderedQty }}" aria-label="Số lượng đóng thực tế" style="width:72px" {{ $quantityLocked ? 'disabled' : '' }}>
+                                                            <button class="btn btn-sm btn-success js-packed-quantity-submit {{ $quantityLocked ? 'd-none' : '' }}" type="submit">Lưu</button>
+                                                            <button class="btn btn-sm btn-outline-success js-clear-packed-quantity {{ !$quantityLocked ? 'd-none' : '' }}" type="button" title="Nhập lại số lượng đóng thực tế" aria-label="Nhập lại số lượng đóng thực tế">
                                                                 <i class="bi bi-arrow-counterclockwise"></i>
                                                             </button>
                                                         </form>
+                                                        <strong class="js-ready-only js-readonly-quantity {{ $isPacking ? 'd-none' : '' }}">{{ number_format((int) ($item->packed_quantity ?? $orderedQty)) }}</strong>
                                                     @else
                                                         <strong>{{ number_format((int) ($item->packed_quantity ?? $orderedQty)) }}</strong>
                                                     @endif
@@ -584,7 +590,7 @@
                                                 <div class="wh-item-cell"><strong>{{ $item->display_total_label }}</strong></div>
                                                 
                                                
-                                                @if(!$isPackedReadonly && $canProcessThisOrder)
+                                                @if($canEditPacking)
                                                     @php
                                                         // Chỉ hiển thị khối lượng đã được kho lưu; không tự điền
                                                         // theo khối lượng chuẩn để buộc nhập số cân thực tế.
@@ -594,7 +600,7 @@
                                                     @endphp
                                                     @if($pricedByKg)
                                                         @php
-                                                            $isItemLogisticsSaved = !is_null($lineTotal);
+                                                            $isItemLogisticsSaved = !$reopenedForEditing && !is_null($itemActualWeight);
                                                         @endphp
                                                         <div class="wh-item-action js-packing-only {{ $isPacking ? '' : 'd-none' }}">
                                                             <form action="{{ route(($orderRoutePrefix ?? 'warehouse') . '.orders.logistics', $order) }}" method="POST" class="js-logistics-item-form wh-compact-form justify-content-end">
@@ -610,12 +616,12 @@
                                                                     {{ $isItemLogisticsSaved ? 'disabled' : '' }}>
                                                                 <button class="btn btn-sm btn-success js-logistics-submit-btn {{ $isItemLogisticsSaved ? 'd-none' : '' }}" type="submit">Lưu</button>
                                                                 <button class="btn btn-sm btn-outline-success js-clear-item-weight {{ $isItemLogisticsSaved ? '' : 'd-none' }}"
-                                                                        type="submit" formnovalidate title="Làm lại kg thực tế">
+                                                                        type="button" title="Nhập lại khối lượng" aria-label="Nhập lại khối lượng">
                                                                     <i class="bi bi-arrow-counterclockwise"></i>
                                                                 </button>
                                                             </form>
                                                         </div>
-                                                        <div class="wh-readonly-item js-ready-only {{ $isPacking ? 'd-none' : '' }}">{{ $displayActualWeight }}</div>
+                                                        <div class="wh-readonly-item js-item-readonly-kg js-ready-only {{ $isPacking ? 'd-none' : '' }}">{{ $displayActualWeight }}</div>
                                                     @else
                                                         <div class="wh-readonly-item">{{ $displayActualWeight }}</div>
                                                     @endif
@@ -666,7 +672,7 @@
                                                             <div class="col-md-4">
                                                                 <div class="small js-packing-size-summary mb-1"></div>
                                                                 <button class="btn btn-warning btn-sm js-packing-size-submit" type="submit">
-                                                                    <i class="bi bi-save2 me-1"></i>Lưu cơ cấu thực đóng
+                                                                    <i class="bi bi-save2 me-1"></i>Áp dụng cơ cấu
                                                                 </button>
                                                                 <button class="btn btn-outline-secondary btn-sm js-packing-size-reset" type="button"
                                                                         title="Khôi phục cơ cấu khi mở trang để nhập lại">

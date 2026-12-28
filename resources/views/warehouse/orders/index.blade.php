@@ -2008,14 +2008,6 @@
 
             try {
                 const formData = options.formData ?? new FormData(form);
-                if (options.clearItemWeight) {
-                    formData.set('clear_item_weight', '1');
-                    formData.delete('item_actual_weight');
-                }
-                if (options.clearPackedQuantity) {
-                    formData.set('clear_packed_quantity', '1');
-                    formData.delete('item_packed_quantity');
-                }
                 const response = await fetch(form.action, {
                     method: 'POST',
                     headers: {
@@ -2033,7 +2025,7 @@
                     payload = {};
                 }
 
-                if (!response.ok || payload.ok === false || (form.classList.contains('js-bags-form') && payload.ok !== true)) {
+                if (!response.ok || payload.ok !== true) {
                     throw new Error(payload.message || 'Lưu thông tin kho thất bại.');
                 }
 
@@ -2041,64 +2033,20 @@
                     showToast(payload.message || 'Đã lưu thông tin kho.', 'success');
                 }
 
+                const row = form.closest('.wh-item-table-row');
                 if (form.classList.contains('js-logistics-item-form')) {
-                    const row = form.closest('.wh-item-table-row');
-                    if (row) {
-                        const unitPrice = parseFloat(row.dataset.unitPrice || '0');
-                        const weightUnit = row.dataset.weightUnit || 'kg';
-                        const weightInput = form.querySelector('input[name="item_actual_weight"]');
-                        const actualWeight = parseFloat(weightInput?.value || '0');
-                        const amountCell = row.querySelector('.js-item-total-amount strong');
-
-                        if (payload.cleared) {
-                            if (weightInput) weightInput.disabled = false;
-                            if (amountCell) amountCell.textContent = '---';
-                            if (submitBtn) {
-                                submitBtn.textContent = 'Lưu';
-                                submitBtn.classList.remove('btn-secondary', 'wh-warning-action-btn');
-                                submitBtn.classList.add('btn-success');
-                                submitBtn.classList.remove('d-none');
-                            }
-                            clearBtn?.classList.add('d-none');
-                            weightInput?.focus();
-                            weightInput?.select();
-                        } else if (amountCell) {
-                            if (!Number.isNaN(actualWeight)) {
-                                const lineTotal = payload.item_total !== undefined ? Number(payload.item_total) : Math.round(unitPrice * actualWeight);
-                                amountCell.textContent = new Intl.NumberFormat('vi-VN').format(lineTotal) + 'đ';
-                            } else {
-                                amountCell.textContent = '---';
-                            }
-                        }
-
-                        const readonlyKg = row.querySelector('.js-item-readonly-kg');
-                        if (readonlyKg) {
-                            readonlyKg.textContent = payload.cleared
-                                ? '---'
-                                : (!Number.isNaN(actualWeight) && actualWeight > 0 ? (formatCompactDecimal(actualWeight) + ' kg') : '---');
-                        }
-
-                        if (!payload.cleared && submitBtn && amountCell && amountCell.textContent.trim() !== '---') {
-                            if (weightInput) weightInput.disabled = true;
-                            submitBtn.classList.add('d-none');
-                            clearBtn?.classList.remove('d-none');
-                        }
-                    }
+                    const weight = Number(formData.get('item_actual_weight'));
+                    const amount = payload.item_total ?? Math.round(Number(row.dataset.unitPrice) * weight);
+                    row.querySelector('.js-item-total-amount strong').textContent = new Intl.NumberFormat('vi-VN').format(amount) + 'đ';
+                    row.querySelector('.js-item-readonly-kg').textContent = formatCompactDecimal(weight) + ' kg';
                 }
-
                 if (form.classList.contains('js-packed-quantity-form')) {
-                    const quantityInput = form.querySelector('input[name="item_packed_quantity"]');
-                    if (payload.cleared_packed_quantity) {
-                        if (quantityInput) quantityInput.disabled = false;
-                        submitBtn?.classList.remove('d-none');
-                        clearBtn?.classList.add('d-none');
-                        quantityInput?.focus();
-                        quantityInput?.select();
-                    } else {
-                        if (quantityInput) quantityInput.disabled = true;
-                        submitBtn?.classList.add('d-none');
-                        clearBtn?.classList.remove('d-none');
-                    }
+                    row.querySelector('.js-readonly-quantity').textContent = new Intl.NumberFormat('vi-VN').format(payload.packed_quantity);
+                }
+                if (submitBtn && clearBtn) {
+                    form.querySelector('input[type="number"]').disabled = true;
+                    submitBtn.classList.add('d-none');
+                    clearBtn.classList.remove('d-none');
                 }
 
                 return true;
@@ -2232,6 +2180,7 @@
                 let saving = false;
                 function lockLine(input, locked) {
                     input.disabled = locked;
+                    if (locked) input.closest('.wh-item-cell').querySelector('.js-ready-only').textContent = input.value + ' bọc';
                     input.parentElement.querySelector('[data-save-bags]').classList.toggle('d-none', locked);
                     input.parentElement.querySelector('[data-edit-bags]').classList.toggle('d-none', !locked);
                 }
@@ -2284,14 +2233,26 @@
             });
 
             scope.querySelectorAll('.js-logistics-item-form, .js-packed-quantity-form').forEach(function (form) {
-                form.addEventListener('submit', function (event) {
+                const input = form.querySelector('input[type="number"]');
+                const edit = form.querySelector('.js-clear-item-weight, .js-clear-packed-quantity');
+                const save = form.querySelector('.js-logistics-submit-btn, .js-packed-quantity-submit');
+                edit.addEventListener('click', () => {
+                    input.disabled = false;
+                    edit.classList.add('d-none');
+                    save.classList.remove('d-none');
+                    input.focus();
+                    input.select();
+                });
+                form.addEventListener('submit', async event => {
                     event.preventDefault();
-                    const clearRequested = event.submitter?.classList.contains('js-clear-item-weight');
-                    const clearPackedQuantity = event.submitter?.classList.contains('js-clear-packed-quantity');
-                    if (clearRequested && !window.confirm('Gỡ số kg đã lưu cho mặt hàng này để nhập lại?')) return;
-                    const weightInput = form.querySelector('.js-weight-input');
-                    if (!clearRequested && weightInput && !validateWeightInput(weightInput)) return;
-                    submitLogisticsForm(form, { clearItemWeight: clearRequested, clearPackedQuantity });
+                    if (input.disabled || input.readOnly || save.disabled) return;
+                    if (input.matches('.js-weight-input') && !validateWeightInput(input)) return;
+                    input.readOnly = true;
+                    try {
+                        await submitLogisticsForm(form);
+                    } finally {
+                        input.readOnly = false;
+                    }
                 });
             });
 
