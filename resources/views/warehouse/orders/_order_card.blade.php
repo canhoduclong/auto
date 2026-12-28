@@ -469,12 +469,23 @@
                         </div>
 
                         <div class="wh-section pb-0"> 
+                            @php $canEditBags = $canProcessThisOrder && ($isReadyToPack || $isPacking) && !$isPendingSaleConfirmation; @endphp
+                            @if($canEditBags)
+                                <form id="bags-{{ $order->id }}" class="js-bags-form" method="POST"
+                                      data-has-total="{{ $order->package_count > 0 ? '1' : '0' }}"
+                                      action="{{ route(($orderRoutePrefix ?? 'warehouse') . '.orders.logistics', $order) }}">
+                                    @csrf
+                                    <input type="hidden" name="packing_details" value="1">
+                                    <input type="hidden" name="packing_specification" value="{{ $order->packing_specification }}">
+                                </form>
+                            @endif
                             <div class="wh-item-table-wrap mt-2">
                                 <div class="wh-item-table-head">
                                     <div>Ảnh</div>
                                     <div>Sản phẩm</div>
                                     <div class="text-center">Size</div>
                                     <div class="text-center">SL</div>                                    
+                                    <div class="text-center">Quy cách</div>
                                     <div class="text-center">SL đóng</div>
                                     <div class="text-center">Tổng</div>
                                     <div class="text-center">Khối lượng</div>
@@ -535,6 +546,21 @@
                                                 <div class="wh-item-cell"><strong>{{ $formattedVariantSize }}</strong></div>
                                                 <div class="wh-item-cell">
                                                     <strong>{{ number_format($orderedQty) }}</strong>
+                                                </div>
+                                                <div class="wh-item-cell">
+                                                    @php $bags = $item->package_count ?? ($loop->count === 1 ? $order->package_count : null); @endphp
+                                                    @if($canEditBags)
+                                                        <div class="wh-compact-form justify-content-center js-packing-only {{ $isPacking ? '' : 'd-none' }}">
+                                                            <input form="bags-{{ $order->id }}" name="item_package_counts[{{ $item->id }}]"
+                                                                   class="form-control form-control-sm" style="width:64px" type="number" inputmode="numeric"
+                                                                   min="1" max="10000" step="1" required value="{{ $bags ?? 1 }}"
+                                                                   aria-label="Số bọc {{ $variant?->name ?? $item->product?->name }}" title="Số bọc" placeholder="Số bọc">
+                                                            <button form="bags-{{ $order->id }}" class="btn btn-sm btn-success" type="submit" title="Lưu số bọc của đơn">Lưu</button>
+                                                        </div>
+                                                        <span class="js-ready-only {{ $isPacking ? 'd-none' : '' }}">{{ $bags ?? 1 }} bọc</span>
+                                                    @else
+                                                        {{ $bags ? $bags.' bọc' : '—' }}
+                                                    @endif
                                                 </div>
                                                 <div class="wh-item-cell">
                                                     @if($canProcessThisOrder && !$isPackedReadonly && !$isPendingSaleConfirmation && $canSetPackedQuantity)
@@ -653,53 +679,7 @@
                                 </ul>
                             </div> 
 
-                            @if(!$orderCardReadonly && ($isPacking || ($isReadyToPack && $canProcessThisOrder)))
-                                <div class="wh-section mt-2 pt-2 border-top js-packing-only {{ $isPacking ? '' : 'd-none' }}">
-                                    <div class="wh-logistics-title">Số bọc và quy cách bọc</div>
-                                    <form action="{{ route(($orderRoutePrefix ?? 'warehouse') . '.orders.logistics', $order) }}" method="POST" class="js-logistics-fee-form">
-                                        @csrf
-                                        <input type="hidden" name="packing_details" value="1">
-                                        <div class="row g-2 align-items-end">
-                                            @if($order->items->count() > 1)
-                                            <div class="col-md-3">
-                                                <label class="form-label small mb-1" for="order-package-count-{{ $order->id }}">Số bọc đơn</label>
-                                                <input id="order-package-count-{{ $order->id }}" type="number"
-                                                       name="package_count" class="form-control form-control-sm"
-                                                       min="1" max="10000" step="1" inputmode="numeric"
-                                                       value="{{ $order->package_count }}" placeholder="Nhập số bọc">
-                                            </div>
-                                            @endif
-                                            <div class="col-12">
-                                                <div class="row g-2">
-                                                    @foreach($order->items as $packingItem)
-                                                        <div class="col-sm-6 col-lg-4">
-                                                            <label class="form-label small mb-1" for="package-count-{{ $packingItem->id }}">
-                                                                {{ $packingItem->variant?->sku ?? $packingItem->product?->name ?? $packingItem->imported_name ?? 'Dòng '.$loop->iteration }} · Số bọc
-                                                            </label>
-                                                            <input id="package-count-{{ $packingItem->id }}" type="number"
-                                                                   name="item_package_counts[{{ $packingItem->id }}]" class="form-control form-control-sm js-item-bags" placeholder="Nhập số bọc"
-                                                                   min="1" max="10000" step="1" inputmode="numeric"
-                                                                   value="{{ $packingItem->package_count ?? ($loop->count === 1 ? $order->package_count : null) }}">
-                                                        </div>
-                                                    @endforeach
-                                                </div>
-                                            </div>
-                                            <div class="col-md-7">
-                                                <label class="form-label small mb-1">Quy cách bọc</label>
-                                                <textarea name="packing_specification" class="form-control form-control-sm" rows="2" maxlength="500"
-                                                          placeholder="Nếu chưa có số bọc, nhập quy cách: 2 bọc × 5 kg, 1 bọc × 3 kg...">{{ $order->packing_specification }}</textarea>
-                                            </div>
-                                            <div class="col-md-2 d-grid">
-                                                <button class="btn btn-sm {{ $order->package_count || $order->packing_specification ? 'btn-secondary' : 'wh-warning-action-btn' }} js-logistics-submit-btn" type="submit">Lưu</button>
-                                            </div>
-                                        </div>
-                                        @if($order->items->count() > 1 && $order->package_count && !$order->items->contains(fn ($item) => $item->package_count !== null))
-                                            <div class="small text-muted mt-1">Số bọc chung đã lưu {{ number_format($order->package_count, 0, ',', '.') }}. Nhập số thực đóng theo từng mã để thay thế.</div>
-                                        @endif
-                                        <div class="small text-muted mt-1">@if($order->items->count() > 1)Nhập số bọc chung hoặc nhập theo từng mã để tự tính tổng. @endif Số bọc được lưu khi hoàn thành đóng gói và hiển thị trên phiếu giao hàng.</div>
-                                    </form>
-                                </div>
-                            @elseif($isPackedReadonly)
+                            @if($isPackedReadonly)
                                 <div class="wh-section mt-2 pt-2 border-top">
                                     <div class="wh-logistics-title">Đóng gói</div>
                                     <div class="small">

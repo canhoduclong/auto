@@ -275,10 +275,10 @@
     .wh-item-table-head,
     .wh-item-table-row {
         display: grid;
-        grid-template-columns: 48px minmax(170px, 1fr) 52px 52px 132px 80px 140px 76px 100px;
+        grid-template-columns: 48px minmax(170px, 1fr) 52px 52px 120px 132px 80px 140px 76px 100px;
         gap: 8px;
         align-items: center; 
-        min-width: 930px;
+        min-width: 1058px;
     }
     .wh-item-table-head {
         font-size: .72rem;
@@ -1073,11 +1073,12 @@
         }
         .wh-item-table-row > :nth-child(3)::before { content: "Size"; }
         .wh-item-table-row > :nth-child(4)::before { content: "Số lượng"; }
-        .wh-item-table-row > :nth-child(5)::before { content: "SL đóng"; }
-        .wh-item-table-row > :nth-child(6)::before { content: "Tổng"; }
-        .wh-item-table-row > :nth-child(7)::before { content: "Khối lượng"; }
-        .wh-item-table-row > :nth-child(8)::before { content: "Đơn giá"; }
-        .wh-item-table-row > :nth-child(9)::before { content: "Thành tiền"; }
+        .wh-item-table-row > :nth-child(5)::before { content: "Quy cách"; }
+        .wh-item-table-row > :nth-child(6)::before { content: "SL đóng"; }
+        .wh-item-table-row > :nth-child(7)::before { content: "Tổng"; }
+        .wh-item-table-row > :nth-child(8)::before { content: "Khối lượng"; }
+        .wh-item-table-row > :nth-child(9)::before { content: "Đơn giá"; }
+        .wh-item-table-row > :nth-child(10)::before { content: "Thành tiền"; }
         .wh-item-table-row > :nth-child(n+3)::before {
             flex: 0 0 auto;
             color: #64748b;
@@ -2034,7 +2035,7 @@
                     payload = {};
                 }
 
-                if (!response.ok || payload.ok === false || (form.classList.contains('js-logistics-fee-form') && payload.ok !== true)) {
+                if (!response.ok || payload.ok === false || (form.classList.contains('js-bags-form') && payload.ok !== true)) {
                     throw new Error(payload.message || 'Lưu thông tin kho thất bại.');
                 }
 
@@ -2102,11 +2103,8 @@
                     }
                 }
 
-                if (form.classList.contains('js-logistics-fee-form') && submitBtn) {
+                if (form.classList.contains('js-bags-form')) {
                     form.dataset.savedPacking = new URLSearchParams(formData).toString();
-                    if (packingValues(form) !== form.dataset.savedPacking) return;
-                    submitBtn.classList.remove('wh-warning-action-btn');
-                    submitBtn.classList.add('btn-secondary');
                 }
             } catch (error) {
                 if (typeof showToast === 'function') {
@@ -2231,52 +2229,37 @@
                 refreshSizeMix();
             });
 
-            scope.querySelectorAll('.js-logistics-fee-form').forEach(function (details) {
-                const total = details.elements.namedItem('package_count');
-                const counts = [...details.querySelectorAll('.js-item-bags')];
-                if (total) {
-                    const updateTotal = () => {
-                        const sum = counts.reduce((n, input) => n + (input.valueAsNumber || 0), 0);
-                        if (sum > 0) total.value = sum;
-                        else if (total.readOnly) total.value = '';
-                        total.readOnly = sum > 0;
-                        total.disabled = sum > 0;
-                    };
-                    counts.forEach(input => input.addEventListener('input', updateTotal));
-                    updateTotal();
+            scope.querySelectorAll('.js-bags-form').forEach(function (form) {
+                const complete = form.closest('.js-order-card')?.querySelector('.js-complete-packing-form');
+                // Preserve legacy order totals until the operator explicitly edits the line counts.
+                if (form.dataset.hasTotal === '1') form.dataset.savedPacking = packingValues(form);
+                const buttons = [...form.elements].filter(el => el.type === 'submit');
+                let saving = false;
+                async function saveBags() {
+                    if (saving || !form.reportValidity()) return false;
+                    saving = true;
+                    buttons.forEach(button => button.disabled = true);
+                    try {
+                        await submitLogisticsForm(form);
+                        return form.dataset.savedPacking === packingValues(form);
+                    } finally {
+                        saving = false;
+                        buttons.forEach(button => button.disabled = false);
+                    }
                 }
-                details.dataset.savedPacking = packingValues(details);
-                const complete = details.closest('.js-order-card')?.querySelector('.js-complete-packing-form');
-                complete?.addEventListener('submit', async event => {
-                    if (packingValues(details) === details.dataset.savedPacking && !details.querySelector('button').disabled) return;
+                form.addEventListener('submit', event => {
                     event.preventDefault();
-                    if (details.querySelector('button').disabled || !details.reportValidity()) return;
+                    saveBags();
+                });
+                complete?.addEventListener('submit', async event => {
+                    if (!saving && form.dataset.savedPacking === packingValues(form)) return;
+                    event.preventDefault();
                     const submitter = event.submitter;
-                    await submitLogisticsForm(details);
-                    if (packingValues(details) === details.dataset.savedPacking) {
-                        complete.requestSubmit(submitter || undefined);
-                    }
+                    if (await saveBags()) complete.requestSubmit(submitter || undefined);
                 });
             });
 
-            scope.querySelectorAll('.js-logistics-fee-form input, .js-logistics-fee-form textarea').forEach(function (input) {
-                input.addEventListener('input', function () {
-                    const submitBtn = input.closest('form')?.querySelector('.js-logistics-submit-btn');
-                    if (submitBtn) {
-                        submitBtn.classList.remove('btn-secondary');
-                        submitBtn.classList.add('wh-warning-action-btn');
-                    }
-                });
-                input.addEventListener('change', function () {
-                    const submitBtn = input.closest('form')?.querySelector('.js-logistics-submit-btn');
-                    if (submitBtn) {
-                        submitBtn.classList.remove('btn-secondary');
-                        submitBtn.classList.add('wh-warning-action-btn');
-                    }
-                });
-            });
-
-            scope.querySelectorAll('.js-logistics-item-form, .js-logistics-fee-form, .js-packed-quantity-form').forEach(function (form) {
+            scope.querySelectorAll('.js-logistics-item-form, .js-packed-quantity-form').forEach(function (form) {
                 form.addEventListener('submit', function (event) {
                     event.preventDefault();
                     const clearRequested = event.submitter?.classList.contains('js-clear-item-weight');
