@@ -4066,8 +4066,14 @@ class WarehouseDashboardController extends Controller
                     ]);
                 }
 
-                $items = $lockedOrder->items()->lockForUpdate()->get()->keyBy('id');
+                $items = $lockedOrder->items()->with(['product', 'variant.product'])->lockForUpdate()->get()
+                    ->filter(fn ($item) => $item->usesBagCount())->keyBy('id');
                 $counts = $validated['item_package_counts'] ?? null;
+                if ($items->isEmpty() || array_diff_key($counts ?? [], $items->all())) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'item_package_counts' => 'Chỉ nhập số bọc cho dòng hàng hợp lệ. Sản phẩm tính theo Cái không có số bọc.',
+                    ]);
+                }
                 $specification = trim((string) ($validated['packing_specification'] ?? '')) ?: null;
 
                 if (!empty($validated['partial_bags'])) {
@@ -4077,7 +4083,7 @@ class WarehouseDashboardController extends Controller
                 }
 
                 if ($counts !== null) {
-                    if (array_diff_key($items->all(), $counts) || array_diff_key($counts, $items->all())) {
+                    if (array_diff_key($items->all(), $counts)) {
                         throw \Illuminate\Validation\ValidationException::withMessages([
                             'item_package_counts' => 'Danh sách mã hàng đã thay đổi. Vui lòng tải lại đơn để nhập lại số bọc.',
                         ]);

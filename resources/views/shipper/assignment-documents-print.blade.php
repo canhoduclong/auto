@@ -82,7 +82,7 @@
     $oldDebtAmount = $oldDebtCollections[$order->id]['amount'] ?? 0;
     $printSummary = app(\App\Services\WarehousePackedOrderService::class)->deliveryNoteSummary($order, $oldDebtAmount);
     $vatAmount = $printSummary['vat_amount'];
-    $hasItemPackageCounts = $order->items->contains(fn ($item) => $item->package_count !== null);
+    $hasItemPackageCounts = $order->items->contains(fn ($item) => $item->usesBagCount() && $item->package_count !== null);
     $totalWeight = $order->items->sum(fn ($item) => $item->effective_priced_by_kg ? (float) ($item->actual_weight ?? $item->packed_weight ?? $item->total_weight ?? 0) : 0);
     $hasDeliveryNote = filled($order->delivery_time_note);
     $lastContactRow = ($hideOrderNote ?? false) && !$hasDeliveryNote;
@@ -159,7 +159,7 @@
                 <td><strong>{{ $product?->name ?? $item->imported_name ?? '—' }}</strong>@if(filled($item->variant?->name)) - {{ $item->variant->name }}@endif</td>
                 <td class="center">{{ $unit }}</td>
                 <td class="center">{{ number_format((float) ($item->packed_quantity ?? $item->quantity), 0, ',', '.') }}</td>
-                <td class="center">{{ $itemPackageCount !== null ? number_format($itemPackageCount, 0, ',', '.') : '—' }}</td>
+                <td class="center">{{ !$item->usesBagCount() ? '-' : ($itemPackageCount !== null ? number_format($itemPackageCount, 0, ',', '.') : '—') }}</td>
                 <td class="center">{{ $weight !== null ? format_kg((float) $weight) : '—' }}</td>
                 <td></td>
                 <td class="center">{{ number_format((float) $item->price, 0, ',', '.') }}đ</td>
@@ -176,8 +176,8 @@
         @endif
     <table class="totals">
         <tr><td>Tổng số lượng</td><td>{{ number_format((float) $totalQuantity, 0, ',', '.') }}</td></tr>
-        @if($hasItemPackageCounts || ($order->items->count() > 1 && $order->package_count > 0))
-            <tr><td>{{ $hasItemPackageCounts ? 'Tổng số bọc đã ghi' : 'Số bọc chung của đơn' }}</td><td>{{ number_format($hasItemPackageCounts ? $order->items->sum('package_count') : $order->package_count, 0, ',', '.') }}</td></tr>
+        @if($hasItemPackageCounts || ($order->items->count() > 1 && $printSummary['package_count'] > 0))
+            <tr><td>{{ $hasItemPackageCounts ? 'Tổng số bọc đã ghi' : 'Số bọc chung của đơn' }}</td><td>{{ number_format($printSummary['package_count'], 0, ',', '.') }}</td></tr>
         @endif
         <tr><td>Khối lượng thực tế</td><td>{{ $totalWeight > 0 ? format_kg($totalWeight) : '—' }}</td></tr>
         <tr><td>Tiền hàng</td><td>{{ number_format((float) $printSummary['items_subtotal'], 0, ',', '.') }}đ</td></tr>

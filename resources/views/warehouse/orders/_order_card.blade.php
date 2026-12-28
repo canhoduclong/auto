@@ -474,7 +474,8 @@
 
                         <div class="wh-section pb-0"> 
                             @php $canEditPacking = $canProcessThisOrder && ($isReadyToPack || $isPacking) && !$isPendingSaleConfirmation; @endphp
-                            @if($canEditPacking)
+                            @php $bagItems = $order->items->filter(fn ($line) => $line->usesBagCount()); @endphp
+                            @if($canEditPacking && $bagItems->isNotEmpty())
                                 <form id="bags-{{ $order->id }}" class="js-bags-form" method="POST"
                                       data-legacy-total="{{ $order->package_count > 0 && !$order->items->contains(fn ($line) => $line->package_count !== null) ? '1' : '0' }}"
                                       action="{{ route(($orderRoutePrefix ?? 'warehouse') . '.orders.logistics', $order) }}">
@@ -554,7 +555,9 @@
                                                 </div>
                                                 <div class="wh-item-cell">
                                                     @php $bags = $item->package_count ?? ($loop->count === 1 ? $order->package_count : null); $bagsLocked = !$reopenedForEditing && $bags !== null; @endphp
-                                                    @if($canEditPacking)
+                                                    @if(!$item->usesBagCount())
+                                                        <span>-</span>
+                                                    @elseif($canEditPacking)
                                                         <div class="wh-compact-form justify-content-center js-packing-only {{ $isPacking ? '' : 'd-none' }}">
                                                             <input form="bags-{{ $order->id }}" name="item_package_counts[{{ $item->id }}]"
                                                                    class="form-control form-control-sm" style="width:64px" type="number" inputmode="numeric"
@@ -692,8 +695,9 @@
                                 <div class="wh-section mt-2 pt-2 border-top">
                                     <div class="wh-logistics-title">Đóng gói</div>
                                     <div class="small">
-                                        <strong>Số bọc:</strong> {{ $order->package_count ? number_format($order->package_count).' bọc' : 'Chưa cập nhật' }}
-                                        @foreach($order->items as $packingItem)
+                                        @php $totalBags = $order->packingBagCount(); @endphp
+                                        <strong>Số bọc:</strong> {{ $totalBags ? number_format($totalBags).' bọc' : ($bagItems->isEmpty() ? '-' : 'Chưa cập nhật') }}
+                                        @foreach($bagItems as $packingItem)
                                             @if($packingItem->package_count !== null)
                                                 <span class="d-block mt-1">{{ $packingItem->variant?->sku ?? $packingItem->product?->name ?? $packingItem->imported_name ?? 'Dòng '.$loop->iteration }} · {{ number_format($packingItem->package_count, 0, ',', '.') }} bọc</span>
                                             @endif

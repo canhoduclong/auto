@@ -324,6 +324,16 @@ class Order extends Model
         'picked_up', 'delivering', 'shipping', 'in_delivery', 'delivered', 'completed', 'returned',
     ];
 
+    public function packingBagCount(): ?int
+    {
+        // Fall back to a legacy order total only when no line counts were recorded.
+        if ($this->items->contains(fn ($item) => $item->package_count !== null)) {
+            return $this->items->sum(fn ($item) => $item->usesBagCount() ? (int) $item->package_count : 0) ?: null;
+        }
+
+        return $this->items->contains(fn ($item) => $item->usesBagCount()) ? $this->package_count : null;
+    }
+
     public function packingClosedByAccounting(): bool
     {
         return !$this->is_return_order && !$this->needs_operational_completion

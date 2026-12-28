@@ -103,11 +103,27 @@ class PackedTransferInventoryTest extends TestCase
         $order->update(['status' => Order::STATUS_APPROVED]);
     }
 
+    public function test_bag_counts_depend_on_product_unit_and_ignore_old_piece_counts(): void
+    {
+        $order = new Order(['package_count' => 8]);
+        $items = collect(['kg', 'bo', 'con', 'cai', 'Cái'])->map(function ($unit) {
+            $item = new OrderItem(['package_count' => 2]);
+            $item->setRelation('product', new \App\Models\Product(['unit' => $unit]));
+
+            return $item;
+        });
+        $order->setRelation('items', $items);
+        self::assertSame([true, true, true, false, false], $items->map->usesBagCount()->all());
+        self::assertSame(6, $order->packingBagCount());
+        $order->setRelation('items', $items->slice(3));
+        self::assertNull($order->packingBagCount());
+    }
+
     public function test_packing_saves_bags_per_line_and_the_delivery_note_total(): void
     {
         foreach ([
             'orders' => 'status varchar(60), code varchar(60), package_count int, packing_specification text',
-            'order_items' => 'order_id int, package_count int',
+            'order_items' => 'order_id int, product_id int default 1, package_count int',
             'order_histories' => 'order_id int, action varchar(80), role varchar(60), user_id int, status_before varchar(60), status_after varchar(60), note text, source varchar(60)',
         ] as $table => $columns) {
             DB::statement("CREATE TEMPORARY TABLE $table (id BIGINT AUTO_INCREMENT PRIMARY KEY, created_at datetime, updated_at datetime, $columns)");
@@ -134,6 +150,20 @@ class PackedTransferInventoryTest extends TestCase
         self::assertSame(7, Order::findOrFail(1)->package_count);
         self::assertSame(5, $save([10 => null, 11 => null], 5));
         self::assertNull(OrderItem::findOrFail(10)->package_count);
+
+        DB::table('products')->insert(['id' => 2, 'name' => 'Thùng xốp', 'unit' => 'cai']);
+        DB::table('order_items')->where('id', 11)->update(['product_id' => 2, 'package_count' => 1]);
+        self::assertSame(4, $save([10 => '4'], partial: true));
+        self::assertSame(4, Order::findOrFail(1)->packingBagCount());
+        try {
+            $save([11 => '3'], partial: true);
+            self::fail('Piece products cannot be packed by bag.');
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            self::assertArrayHasKey('item_package_counts', $error->errors());
+        }
+        DB::table('order_items')->where('id', 10)->delete();
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $save([11 => '1'], partial: true);
     }
 
     public function test_received_order_requires_explicit_admin_reopening_and_records_both_specifications(): void

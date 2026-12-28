@@ -110,6 +110,13 @@ class OrderItem extends Model
         return 1.0;
     }
 
+    public function usesBagCount(): bool
+    {
+        $unit = $this->product?->unit ?? $this->variant?->product?->unit;
+
+        return !in_array(mb_strtolower(trim((string) $unit)), ['cai', 'cái'], true);
+    }
+
     public function usesPieceUnit(): bool
     {
         return ($this->variant?->product?->unit_label ?? $this->product?->unit_label) === 'Cái';

@@ -76,7 +76,7 @@ class WarehouseOrderAdjustmentService
 
         $updatedOrder = $order->fresh('items');
         if ($hasItemPackageCounts) {
-            $updatedOrder->package_count = $updatedOrder->items->sum('package_count') ?: null;
+            $updatedOrder->package_count = $updatedOrder->items->filter(fn ($item) => $item->usesBagCount())->sum('package_count') ?: null;
         }
         $this->recalculateTotals($updatedOrder);
     }

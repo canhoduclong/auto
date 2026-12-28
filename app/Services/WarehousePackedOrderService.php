@@ -12,7 +12,7 @@ class WarehousePackedOrderService
 
         return $summary + [
             'old_debt_amount' => $oldDebtAmount,
-            'package_count' => $order->package_count,
+            'package_count' => $order->packingBagCount(),
             'vat_percent' => $order->charge_vat ? (float) $order->vat_percent : 0,
             'total_payable' => round($summary['total'] + $oldDebtAmount, 2),
         ];
